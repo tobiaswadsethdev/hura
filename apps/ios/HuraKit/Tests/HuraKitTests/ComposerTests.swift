@@ -77,6 +77,23 @@ struct BackgroundCommandTests {
         #expect(commands[1].ended == Date(timeIntervalSince1970: 5))
         #expect(commands[2].status == "stopped")
     }
+
+    @Test func aCommandItWaitedOnIsNotOneUnlessSentToTheBackground() {
+        let all = entries([
+            #"{"seq":1,"at":1000,"ev":{"kind":"sdk","msg":{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls","description":"List files"}}]}}}}"#,
+            #"{"seq":2,"at":1000,"ev":{"kind":"sdk","msg":{"type":"system","subtype":"task_started","task_id":"b1","tool_use_id":"t1","task_type":"local_bash","description":"List files","is_backgrounded":false}}}"#,
+            #"{"seq":3,"at":1000,"ev":{"kind":"sdk","msg":{"type":"system","subtype":"task_updated","task_id":"b1","patch":{"status":"completed","end_time":2000}}}}"#,
+            #"{"seq":4,"at":1000,"ev":{"kind":"sdk","msg":{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"xcodebuild test","description":"Run the tests"}}]}}}}"#,
+            #"{"seq":5,"at":1000,"ev":{"kind":"sdk","msg":{"type":"system","subtype":"task_started","task_id":"b2","tool_use_id":"t2","task_type":"local_bash","description":"Run the tests","is_backgrounded":false}}}"#,
+            #"{"seq":6,"at":1000,"ev":{"kind":"sdk","msg":{"type":"system","subtype":"task_updated","task_id":"b2","patch":{"is_backgrounded":true}}}}"#,
+            #"{"seq":7,"at":1000,"ev":{"kind":"sdk","msg":{"type":"system","subtype":"task_started","task_id":"b3","task_type":"local_bash","description":"Waited on","is_backgrounded":false}}}"#,
+        ])
+        let commands = BackgroundCommand.all(all)
+        #expect(commands.map(\.id) == ["t2"])
+        #expect(commands[0].taskID == "b2")
+        #expect(commands[0].command == "xcodebuild test")
+        #expect(commands[0].running)
+    }
 }
 
 struct DraftTests {

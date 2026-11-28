@@ -19,6 +19,18 @@ extension View {
             self
         }
     }
+
+    /// Content pinned over the bottom or top of a scroll view, which scrolls
+    /// on beneath it: a bar the system softens the content under, where it
+    /// has Liquid Glass, and a plain inset where it doesn't.
+    @ViewBuilder
+    func glassBar(edge: VerticalEdge, @ViewBuilder content: () -> some View) -> some View {
+        if #available(iOS 26, *) {
+            safeAreaBar(edge: edge, spacing: 0, content: content)
+        } else {
+            safeAreaInset(edge: edge, spacing: 0, content: content)
+        }
+    }
 }
 
 private struct GlassBackground<S: Shape>: ViewModifier {

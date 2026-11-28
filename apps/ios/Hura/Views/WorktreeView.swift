@@ -210,7 +210,8 @@ struct WorktreeView: View {
     /// A conversation, in a tab or as the side chat in its sheet (`nested`),
     /// which has no side chat or edits of its own.
     private func chatView(_ c: Chat, conv: String, nested: Bool) -> some View {
-        ChatView(chat: c, preparing: ["creating", "seeding"].contains(session?.state ?? ""), pull: nested ? nil : pull,
+        ChatView(chat: c, preparing: ["creating", "seeding"].contains(session?.state ?? ""), agent: session?.agent,
+                 pull: nested ? nil : pull,
                  usage: { [server, name] in try? await server.api.poll(name).usage },
                  jump: jump?.conv == conv ? jump?.to : nil, onJumped: { jump = nil },
                  // The server says what is queued to the agent's own
@@ -243,15 +244,25 @@ struct WorktreeView: View {
                 ForEach(tabs, id: \.self) { t in
                     let on = t == tab
                     Button { switchTo(t) } label: {
-                        Label(t.label, glyph: icon(t))
-                            .labelStyle(.titleAndIcon)
-                            .font(.caption.weight(on ? .semibold : .regular))
-                            .lineLimit(1)
-                            .foregroundStyle(on ? Color.ink : Color.dim)
-                            .padding(.horizontal, 10)
-                            .frame(height: 28)
-                            .background(on ? Color.surface2 : .clear, in: RoundedRectangle(cornerRadius: Radius.control))
-                            .contentShape(Rectangle())
+                        Label {
+                            Text(t.label)
+                        } icon: {
+                            // A conversation, or the agent's own terminal,
+                            // wears its agent's mark, as on the desktop.
+                            if t.isTerminal && !t.isAgent {
+                                Image(glyph: icon(t))
+                            } else {
+                                AgentMark(agent: session?.agent, size: 13)
+                            }
+                        }
+                        .labelStyle(.titleAndIcon)
+                        .font(.caption.weight(on ? .semibold : .regular))
+                        .lineLimit(1)
+                        .foregroundStyle(on ? Color.ink : Color.dim)
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(on ? Color.surface2 : .clear, in: RoundedRectangle(cornerRadius: Radius.control))
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(on ? .isSelected : [])

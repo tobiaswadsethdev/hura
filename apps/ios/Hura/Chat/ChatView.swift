@@ -19,6 +19,8 @@ struct ChatView: View {
     /// until it is, and that is not news: the chat says what is happening, so
     /// a banner saying the server cannot be reached would be a false alarm.
     var preparing = false
+    /// The agent the session runs, whose mark is on the model's pill.
+    var agent: String?
     /// The open pull request the session is on: a bar over the composer.
     var pull: PullRequestSummary?
     /// The session's figures, asked for when the context ring is opened: the
@@ -241,7 +243,7 @@ struct ChatView: View {
                 }
                 // Over the transcript rather than under it, which scrolls on
                 // beneath the composer.
-                .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
+                .glassBar(edge: .bottom) { bottom }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
             }
         }
@@ -365,16 +367,19 @@ struct ChatView: View {
         }
         .padding(.top, 8)
         .padding(.bottom, 6)
-        // The canvas behind it, fading in at its top, as T3 Code's composer
-        // sits: the conversation scrolls under it, and showed through the
-        // gaps between the strips and below the card.
+        // Where there is Liquid Glass the conversation scrolls on under the
+        // glass, and the system softens it at the edge. Elsewhere, the canvas
+        // behind it, fading in at its top, as T3 Code's composer sits: the
+        // conversation showed through the gaps between the strips.
         .background {
-            VStack(spacing: 0) {
-                LinearGradient(colors: [Color.canvas.opacity(0), Color.canvas], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 16)
-                Color.canvas
+            if #unavailable(iOS 26) {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [Color.canvas.opacity(0), Color.canvas], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 16)
+                    Color.canvas
+                }
+                .ignoresSafeArea(edges: .bottom)
             }
-            .ignoresSafeArea(edges: .bottom)
         }
     }
 
@@ -397,9 +402,8 @@ struct ChatView: View {
                 .foregroundStyle(stashOpen ? Color.ink : Color.dim)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(Color.surface, in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.line, lineWidth: 1))
                 .contentShape(Capsule())
+                .glass(interactive: true)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Prompts put aside, \(stash.all.count)")
@@ -584,7 +588,7 @@ struct ChatView: View {
         }
     }
 
-    /// T3 Code's composer: one card a step up from the canvas, with the
+    /// T3 Code's composer: one card of glass over the conversation, with the
     /// drawer on its top edge, what is attached, the message, and under it a
     /// line of what it goes with -- attach on the left; the model and its
     /// effort, the permission mode, how full the context is, and the round
@@ -616,7 +620,14 @@ struct ChatView: View {
                     // watch for the keyboard putting it back.
                     guard let just = justSent, !draft.isEmpty else { return }
                     if Date.now.timeIntervalSince(just.at) < 1, ComposerInput.isEcho(draft, of: just.text) {
-                        draft = ""
+                        // On the next turn of the run loop, not in this
+                        // change: emptied here, the draft is "" again as it
+                        // was when it was sent, SwiftUI sees nothing to tell
+                        // the field, and the field keeps the keyboard's text
+                        // while the draft is empty.
+                        DispatchQueue.main.async { [self] in
+                            if ComposerInput.isEcho(draft, of: just.text) { draft = "" }
+                        }
                     } else {
                         justSent = nil
                     }
@@ -627,7 +638,7 @@ struct ChatView: View {
             HStack(spacing: 4) {
                 attachMenu
                 ModeMenu(chat: chat)
-                ModelMenu(chat: chat)
+                ModelMenu(chat: chat, agent: agent)
                 Spacer(minLength: 0)
                 // Text only: a file isn't something the server keeps for later.
                 if onSchedule != nil, later == nil, attached.isEmpty, !isShell, branchFrom == nil {
@@ -651,10 +662,10 @@ struct ChatView: View {
             .padding(.horizontal, 8)
             .padding(.bottom, 8)
         }
-        .background(Color.surface, in: RoundedRectangle(cornerRadius: Radius.composer, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: Radius.composer, style: .continuous))
+        .glass(in: RoundedRectangle(cornerRadius: Radius.composer, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radius.composer, style: .continuous)
-            .strokeBorder(isShell ? Color.accentColor : Color.line, lineWidth: 1))
+            .strokeBorder(isShell ? Color.accentColor : .clear, lineWidth: 1))
         .padding(.horizontal, 12)
         .disabled(chat.phase != .live)
         .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: 10, matching: .images)
@@ -735,7 +746,7 @@ struct ChatView: View {
                 defer { sending = false }
                 do {
                     try await onSchedule(text, at, rule)
-                    draft = ""
+                    empty(sent: text)
                     later = nil
                     cadence = nil
                 } catch {
@@ -751,7 +762,7 @@ struct ChatView: View {
         if let question = sideQuestion, let onSideChat {
             guard !question.isEmpty else { return }
             onSideChat(question)
-            draft = ""
+            empty(sent: draft.trimmingCharacters(in: .whitespacesAndNewlines))
             return
         }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -760,7 +771,7 @@ struct ChatView: View {
             // Forked from what the agent said last before the message; the
             // conversation edited stays as it was.
             onBranch(ChatTranscript.assistantBefore(chat.entries, seq: from), text)
-            draft = ""
+            empty(sent: text)
             branchFrom = nil
             return
         }
@@ -769,9 +780,8 @@ struct ChatView: View {
         // Emptied now rather than once the server has it, so nothing typed
         // during the round trip is wiped with it; put back if it fails and
         // nothing new has been typed.
-        draft = ""
+        empty(sent: text)
         attached = []
-        justSent = (text, .now)
         sending = true
         let steering = steer && working
         Task {
@@ -797,8 +807,7 @@ struct ChatView: View {
         let command = line.trimmingCharacters(in: .whitespacesAndNewlines)
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !command.isEmpty else { return }
-        draft = ""
-        justSent = (text, .now)
+        empty(sent: text)
         sending = true
         Task {
             defer { sending = false }
@@ -832,6 +841,14 @@ struct ChatView: View {
     /// next thing.
     private func putAside() {
         stash.put(draft)
+        empty(sent: draft.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// The box emptied of what was just sent or put aside, watching for a
+    /// moment for the keyboard putting it back: it commits a pending
+    /// prediction or correction after the field is emptied.
+    private func empty(sent text: String) {
+        justSent = (text, .now)
         draft = ""
     }
 
@@ -926,6 +943,7 @@ private struct FollowsReply: View {
 /// chat around it is drawn again with every word Claude writes.
 private struct ModelMenu: View {
     let chat: Chat
+    let agent: String?
 
     @ViewBuilder
     var body: some View {
@@ -958,6 +976,8 @@ private struct ModelMenu: View {
                 }
             } label: {
                 HStack(spacing: 4) {
+                    // Which agent the model is for, as the desktop's pill has it.
+                    AgentMark(agent: agent, size: 15)
                     if let model = modelLabel {
                         Text(model).foregroundStyle(Color.ink)
                     }

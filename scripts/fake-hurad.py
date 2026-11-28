@@ -208,6 +208,10 @@ conversations = {
         tool("t2", "Write", file_path="/sandbox/repo/docs/scripts/build-search-index.ts", content=SEARCH_INDEX),
         result("t2", "File created successfully at: /sandbox/repo/docs/scripts/build-search-index.ts"),
         tool("t3", "Bash", command="npm run docs:build", description="Build the docs with the index"),
+        # Claude Code follows the commands it waits on as tasks too.
+        system("task_started", task_id="b2f9d1", tool_use_id="t3", task_type="local_bash",
+               description="Build the docs with the index", is_backgrounded=False),
+        system("task_updated", task_id="b2f9d1", patch={"status": "completed", "end_time": (now - 600) * 1000}),
         result("t3", "vitepress v2.0.4\n✓ building client + server bundles...\n✓ rendering pages...\n"
                      "✓ indexed 142 pages, 1,206 sections (318 KB, 41 KB gzipped)\nbuild complete in 6.82s."),
         tool("t3b", "Bash", command="npm run docs:dev -- --port 5173", description="Serve the docs with search",
@@ -215,13 +219,13 @@ conversations = {
         result("t3b", "Command running in background with ID: b7k2x9. "
                       "Output is being written to: /tmp/claude-1000/tasks/b7k2x9.output"),
         system("task_started", task_id="b7k2x9", tool_use_id="t3b", task_type="local_bash",
-               description="Serve the docs with search"),
+               description="Serve the docs with search", is_backgrounded=True),
         tool("t3c", "Bash", command="npx lychee docs --offline", description="Check the docs' links",
              run_in_background=True),
         result("t3c", "Command running in background with ID: b4m1q8. "
                       "Output is being written to: /tmp/claude-1000/tasks/b4m1q8.output"),
         system("task_started", task_id="b4m1q8", tool_use_id="t3c", task_type="local_bash",
-               description="Check the docs' links"),
+               description="Check the docs' links", is_backgrounded=True),
         system("task_notification", task_id="b4m1q8", status="completed",
                summary="Checked 1,206 links in 142 pages: none broken.",
                output_file="/tmp/claude-1000/tasks/b4m1q8.output"),

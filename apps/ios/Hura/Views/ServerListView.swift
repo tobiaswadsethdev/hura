@@ -42,6 +42,12 @@ struct ServerListView: View {
                 }
             }
             .navigationTitle("Servers")
+            // A session has the whole screen, and is always second on the
+            // path, behind its server. Said here, from the path, rather than
+            // only by the session: the path is shorter the moment back is
+            // tapped, so the tab bar comes back with the way back instead of
+            // a beat after it.
+            .toolbar(path.count > 1 ? .hidden : .visible, for: .tabBar)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button { pairing = true } label: { Label("Pair", systemImage: "qrcode.viewfinder") }
