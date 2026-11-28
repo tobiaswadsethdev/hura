@@ -28,4 +28,11 @@ verdict: PullVerdict | null,
  * Who gave the verdict, which a review with nothing written has no
  * comment to say.
  */
-author: IssuePerson | null, at: string | null, comments: Array<PullComment>, can_reply: boolean, };
+author: IssuePerson | null, at: string | null, comments: Array<PullComment>, can_reply: boolean, 
+/**
+ * What resolving it, or opening it again, is addressed to, when this
+ * account may: GitHub's node id for the thread, Azure DevOps' thread
+ * number. `None` for an entry that is not a thread, and from a hura
+ * cloud that predates it.
+ */
+resolve: string | null, };

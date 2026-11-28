@@ -2514,6 +2514,18 @@ main { position: relative; }
 .pull-thread.resolved .pull-thread-at { color: var(--dimmer); }
 .pull-reply { margin-top: 8px; padding: 0; border: 0; background: none; color: var(--dim); font: inherit; font-size: 12px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .pull-reply:hover { color: var(--text); }
+.pull-reply:disabled { opacity: 0.5; cursor: default; }
+.pull-thread-top { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.pull-thread-top .pull-thread-head { flex: 1; }
+.pull-thread-top:has(.pull-thread-head[aria-expanded="true"]) { margin-bottom: 8px; }
+.pull-thread-top .pull-thread-head[aria-expanded="true"] { margin-bottom: 0; }
+.pull-thread-actions { display: flex; gap: 14px; margin-top: 8px; }
+.pull-thread-actions .pull-reply { margin-top: 0; }
+/* A thread's tools are one comment's, not the whole thread's. */
+.ticket-comments-list .pull-comment:not(:hover):not(:focus-within) .comment-tools { opacity: 0; }
+/* After the time rather than splitting the row's room with it. */
+.pull-comment .comment-tools { margin-left: 0; }
+.pull-conversation-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; font-size: 12px; }
 
 /* The files: a line each, and then one of them, both sides. */
 .pull-files li button {
@@ -2544,6 +2556,13 @@ main { position: relative; }
 .pull-file-head .hint { flex: none; color: var(--dimmer); font-size: 11px; }
 .pull-file-sides { margin: 0; color: var(--dimmer); font-size: 11px; }
 .pull-monaco { height: max(320px, calc(100vh - 340px)); overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-md); }
+.pull-file-talk { flex: none; display: inline-flex; align-items: center; gap: 3px; color: var(--dimmer); font-size: 11px; font-variant-numeric: tabular-nums; }
+.pull-file-talk.open { color: var(--attention); }
+.pull-file-talk .lucide { width: 12px; height: 12px; }
+.pull-line-compose { margin-top: 0; }
+.pull-line-at { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin: 0; font-size: 12px; }
+.pull-line-at code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 11.5px; color: var(--dim); }
+.pull-file-threads { margin-top: 4px; }
 .pull-go { max-width: 100%; }
 
 /* A tracker's rich text. Prose in the UI font at a reading size; code in the

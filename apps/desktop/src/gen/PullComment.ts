@@ -15,4 +15,20 @@ id: string, author: IssuePerson | null,
 /**
  * Markdown.
  */
-body: string, created: string | null, };
+body: string, created: string | null, 
+/**
+ * Only when it was changed after it was written.
+ */
+edited: string | null, 
+/**
+ * As its author wrote it, for one that is yours and the forge lets you
+ * rewrite: see [`pull_edit_comment`]. `body` has its images where the
+ * clients can fetch them, signed for a while, which is not what to save
+ * back. `None` for anybody else's.
+ */
+written: string | null, 
+/**
+ * Yours, and the forge lets you delete it. Not a review's own text,
+ * which GitHub keeps once the review is given.
+ */
+deletable: boolean, };

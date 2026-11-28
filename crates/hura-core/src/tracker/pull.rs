@@ -3,9 +3,11 @@
 //! The sidebar's row says where a pull request stands. This says what it is:
 //! the description, every check by name, who has reviewed it and how, the
 //! conversation, and the files it changes with both sides of each. It also
-//! does what a reviewer does without needing the forge's page: comment,
-//! reply to a thread, approve, ask for changes, and merge it, now or once it
-//! can (GitHub's auto-merge, Azure DevOps' auto-complete).
+//! does what a reviewer does without needing the forge's page: comment, on
+//! the pull request or on a line of one of its files, reply to a thread,
+//! resolve one, rewrite or delete a comment of your own, approve, ask for
+//! changes, and merge it, now or once it can (GitHub's auto-merge, Azure
+//! DevOps' auto-complete).
 //!
 //! Read and written with the tracker's own token, like the rest of this
 //! module. GitHub is one GraphQL request for the pull request and REST for the
@@ -169,6 +171,12 @@ pub struct PullThread {
     pub at: Option<String>,
     pub comments: Vec<PullComment>,
     pub can_reply: bool,
+    /// What resolving it, or opening it again, is addressed to, when this
+    /// account may: GitHub's node id for the thread, Azure DevOps' thread
+    /// number. `None` for an entry that is not a thread, and from a hura
+    /// cloud that predates it.
+    #[serde(default)]
+    pub resolve: Option<String>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -187,6 +195,32 @@ pub struct PullComment {
     /// Markdown.
     pub body: String,
     pub created: Option<String>,
+    /// Only when it was changed after it was written.
+    #[serde(default)]
+    pub edited: Option<String>,
+    /// As its author wrote it, for one that is yours and the forge lets you
+    /// rewrite: see [`pull_edit_comment`]. `body` has its images where the
+    /// clients can fetch them, signed for a while, which is not what to save
+    /// back. `None` for anybody else's.
+    #[serde(default)]
+    pub written: Option<String>,
+    /// Yours, and the forge lets you delete it. Not a review's own text,
+    /// which GitHub keeps once the review is given.
+    #[serde(default)]
+    pub deletable: bool,
+}
+
+/// A line of one of its files, for a comment that starts a thread there.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullLine {
+    /// As [`PullFile::path`] has it.
+    pub path: String,
+    /// Counted from one, in the file as it is on the side `old` names.
+    pub line: u32,
+    /// On the file as it was: a line the pull request removes.
+    #[serde(default)]
+    pub old: bool,
 }
 
 /// The files a pull request changes, and the two commits it is measured
@@ -541,6 +575,256 @@ pub fn pull_comment(
     Ok(())
 }
 
+/// Start a thread on one line of one of its files.
+///
+/// On the pull request's head as it is now: GitHub wants the commit named,
+/// and a line in a file that has moved on since is outdated from the start.
+pub fn pull_line_comment(
+    stored: &Stored,
+    repo: &str,
+    id: &str,
+    body: &str,
+    on: &PullLine,
+) -> Result<(), String> {
+    if body.trim().is_empty() {
+        return Err("that comment is empty".into());
+    }
+    let path = on.path.trim_start_matches('/');
+    if path.is_empty() || path.chars().any(char::is_control) || on.line == 0 {
+        return Err(format!("`{}:{}` is not a line of a file", on.path, on.line));
+    }
+    let (source, token) = connect(stored, id)?;
+    match source.kind {
+        Kind::GitHub => {
+            let (owner, name) = github_repo(repo)?;
+            let n = number(id)?;
+            let auth = format!("Bearer {token}");
+            let pr = get(
+                &format!("https://api.github.com/repos/{owner}/{name}/pulls/{n}"),
+                &auth,
+                &[],
+            )?;
+            let head = pr
+                .get("head")
+                .map(|h| string(h, "sha"))
+                .filter(|h| is_sha(h))
+                .ok_or("github did not say which commit the pull request is at")?;
+            send(
+                "POST",
+                &format!("https://api.github.com/repos/{owner}/{name}/pulls/{n}/comments"),
+                &auth,
+                Some(&json!({
+                    "body": body,
+                    "commit_id": head,
+                    "path": path,
+                    "line": on.line,
+                    "side": if on.old { "LEFT" } else { "RIGHT" },
+                })),
+            )?;
+        }
+        Kind::AzureDevOps => {
+            let auth = azure_auth(token);
+            let pr = azure_pull(source, &auth, id)?;
+            let at = AzureAt::of(source, &pr)?;
+            let spot = json!({ "line": on.line, "offset": 1 });
+            let (start, end) = if on.old {
+                ("leftFileStart", "leftFileEnd")
+            } else {
+                ("rightFileStart", "rightFileEnd")
+            };
+            send(
+                "POST",
+                &at.pull_url(id, "threads", ""),
+                &auth,
+                Some(&json!({
+                    "comments": [{ "content": body, "parentCommentId": 0, "commentType": 1 }],
+                    "status": 1,
+                    "threadContext": { "filePath": format!("/{path}"), start: spot, end: spot },
+                })),
+            )?;
+        }
+        Kind::Jira | Kind::Fizzy => unreachable!("connect refuses trackers without pull requests"),
+    }
+    Ok(())
+}
+
+/// Which of a pull request's comments a [`PullComment::id`] names, checked,
+/// since its parts go into URL paths.
+enum CommentId<'a> {
+    /// GitHub: a comment on the conversation, which is the issue's.
+    Issue(&'a str),
+    /// GitHub: a comment on a line.
+    Line(&'a str),
+    /// GitHub: what a review said with its verdict.
+    Review(&'a str),
+    /// Azure DevOps: a thread and a comment in it.
+    Thread(&'a str, &'a str),
+}
+
+fn comment_id(kind: Kind, comment: &str) -> Result<CommentId<'_>, String> {
+    let bad = || format!("`{comment}` is not one of its comments");
+    match kind {
+        Kind::GitHub => {
+            let (prefix, n) = comment.split_at_checked(1).ok_or_else(bad)?;
+            if !is_number(n) {
+                return Err(bad());
+            }
+            match prefix {
+                "c" => Ok(CommentId::Issue(n)),
+                "t" => Ok(CommentId::Line(n)),
+                "r" => Ok(CommentId::Review(n)),
+                _ => Err(bad()),
+            }
+        }
+        _ => match comment.split_once('/') {
+            Some((t, c)) if is_number(t) && is_number(c) => Ok(CommentId::Thread(t, c)),
+            _ => Err(bad()),
+        },
+    }
+}
+
+/// Rewrite a comment of yours. `comment` is its [`PullComment::id`].
+pub fn pull_edit_comment(
+    stored: &Stored,
+    repo: &str,
+    id: &str,
+    comment: &str,
+    body: &str,
+) -> Result<(), String> {
+    if body.trim().is_empty() {
+        return Err("that comment is empty; delete it instead".into());
+    }
+    let (source, token) = connect(stored, id)?;
+    match (source.kind, comment_id(source.kind, comment)?) {
+        (Kind::GitHub, which) => {
+            let (owner, name) = github_repo(repo)?;
+            let n = number(id)?;
+            let base = format!("https://api.github.com/repos/{owner}/{name}");
+            let (method, url) = match which {
+                CommentId::Issue(c) => ("PATCH", format!("{base}/issues/comments/{c}")),
+                CommentId::Line(c) => ("PATCH", format!("{base}/pulls/comments/{c}")),
+                CommentId::Review(r) => ("PUT", format!("{base}/pulls/{n}/reviews/{r}")),
+                CommentId::Thread(..) => unreachable!("comment_id reads GitHub's ids"),
+            };
+            send(
+                method,
+                &url,
+                &format!("Bearer {token}"),
+                Some(&json!({ "body": body })),
+            )?;
+        }
+        (Kind::AzureDevOps, CommentId::Thread(t, c)) => {
+            let auth = azure_auth(token);
+            let pr = azure_pull(source, &auth, id)?;
+            let at = AzureAt::of(source, &pr)?;
+            send(
+                "PATCH",
+                &at.pull_url(id, &format!("threads/{t}/comments/{c}"), ""),
+                &auth,
+                Some(&json!({ "content": body })),
+            )?;
+        }
+        _ => unreachable!("comment_id reads each forge's own ids"),
+    }
+    Ok(())
+}
+
+/// Delete a comment of yours. A review's text is not one: GitHub keeps it
+/// with the verdict, and only rewriting it is allowed.
+pub fn pull_delete_comment(
+    stored: &Stored,
+    repo: &str,
+    id: &str,
+    comment: &str,
+) -> Result<(), String> {
+    let (source, token) = connect(stored, id)?;
+    match (source.kind, comment_id(source.kind, comment)?) {
+        (Kind::GitHub, which) => {
+            let (owner, name) = github_repo(repo)?;
+            let base = format!("https://api.github.com/repos/{owner}/{name}");
+            let url = match which {
+                CommentId::Issue(c) => format!("{base}/issues/comments/{c}"),
+                CommentId::Line(c) => format!("{base}/pulls/comments/{c}"),
+                CommentId::Review(_) => {
+                    return Err("github keeps what a review said; it can only be rewritten".into());
+                }
+                CommentId::Thread(..) => unreachable!("comment_id reads GitHub's ids"),
+            };
+            send("DELETE", &url, &format!("Bearer {token}"), None)?;
+        }
+        (Kind::AzureDevOps, CommentId::Thread(t, c)) => {
+            let auth = azure_auth(token);
+            let pr = azure_pull(source, &auth, id)?;
+            let at = AzureAt::of(source, &pr)?;
+            send(
+                "DELETE",
+                &at.pull_url(id, &format!("threads/{t}/comments/{c}"), ""),
+                &auth,
+                None,
+            )?;
+        }
+        _ => unreachable!("comment_id reads each forge's own ids"),
+    }
+    Ok(())
+}
+
+const GITHUB_RESOLVE: &str = r#"mutation($id: ID!) {
+  resolveReviewThread(input: { threadId: $id }) { clientMutationId }
+}"#;
+
+const GITHUB_UNRESOLVE: &str = r#"mutation($id: ID!) {
+  unresolveReviewThread(input: { threadId: $id }) { clientMutationId }
+}"#;
+
+/// Resolve a thread, or with `resolved` false, open it again. `thread` is
+/// its [`PullThread::resolve`]. Azure DevOps has several ways of being done
+/// with a thread; this is the one its own button picks, fixed.
+///
+/// No repository: GitHub's node id is the thread's wherever it is, and
+/// Azure DevOps' record of the pull request says which it is in.
+pub fn pull_resolve(stored: &Stored, id: &str, thread: &str, resolved: bool) -> Result<(), String> {
+    let (source, token) = connect(stored, id)?;
+    match source.kind {
+        Kind::GitHub => {
+            // A node id is base64-ish; it goes in a GraphQL variable, not a
+            // path, but nothing else is worth sending.
+            let node = !thread.is_empty()
+                && thread.len() <= 128
+                && thread.bytes().all(|b| {
+                    b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'=' | b'+' | b'/')
+                });
+            if !node {
+                return Err(format!("`{thread}` is not a thread"));
+            }
+            graphql(
+                token,
+                if resolved {
+                    GITHUB_RESOLVE
+                } else {
+                    GITHUB_UNRESOLVE
+                },
+                json!({ "id": thread }),
+            )?;
+        }
+        Kind::AzureDevOps => {
+            if !is_number(thread) {
+                return Err(format!("`{thread}` is not a thread"));
+            }
+            let auth = azure_auth(token);
+            let pr = azure_pull(source, &auth, id)?;
+            let at = AzureAt::of(source, &pr)?;
+            send(
+                "PATCH",
+                &at.pull_url(id, &format!("threads/{thread}"), ""),
+                &auth,
+                Some(&json!({ "status": if resolved { "fixed" } else { "active" } })),
+            )?;
+        }
+        Kind::Jira | Kind::Fizzy => unreachable!("connect refuses trackers without pull requests"),
+    }
+    Ok(())
+}
+
 /// Give a review: approve, ask for changes, or one of Azure DevOps' votes.
 ///
 /// `body` goes with it. GitHub refuses a request for changes without one,
@@ -859,10 +1143,10 @@ const GITHUB_PULL: &str = r#"query($owner: String!, $name: String!, $number: Int
         ... on CheckRun { name status conclusion detailsUrl isRequired(pullRequestNumber: $number) checkSuite { workflowRun { workflow { name } } } }
         ... on StatusContext { context state targetUrl description isRequired(pullRequestNumber: $number) }
       } } } } } }
-      comments(last: 100) { totalCount nodes { databaseId author { login ... on User { name } } body bodyHTML createdAt } }
-      reviews(last: 100) { totalCount nodes { databaseId state body bodyHTML submittedAt author { login ... on User { name } } } }
-      reviewThreads(last: 100) { totalCount nodes { isResolved isOutdated path line originalLine viewerCanReply
-        comments(first: 50) { nodes { databaseId author { login ... on User { name } } body bodyHTML createdAt } } } }
+      comments(last: 100) { totalCount nodes { databaseId author { login ... on User { name } } body bodyHTML createdAt lastEditedAt viewerCanUpdate viewerCanDelete } }
+      reviews(last: 100) { totalCount nodes { databaseId state body bodyHTML submittedAt lastEditedAt viewerCanUpdate author { login ... on User { name } } } }
+      reviewThreads(last: 100) { totalCount nodes { id isResolved isOutdated path line originalLine viewerCanReply viewerCanResolve viewerCanUnresolve
+        comments(first: 50) { nodes { databaseId author { login ... on User { name } } body bodyHTML createdAt lastEditedAt viewerCanUpdate viewerCanDelete } } } }
     }
   }
 }"#;
@@ -1117,11 +1401,21 @@ fn parse_github(data: &Value, source: &Source) -> Result<PullDetail, String> {
             .map(|id| format!("{prefix}{id}"))
             .unwrap_or_default()
     };
-    let comment = |prefix: &str, c: &Value| PullComment {
-        id: github_id(prefix, c),
-        author: c.get("author").and_then(|a| github_person(a, &viewer)),
-        body: github_body(c),
-        created: text_of(c, "createdAt"),
+    let can = |c: &Value, key: &str| c.get(key).and_then(Value::as_bool).unwrap_or(false);
+    // Yours only, as with a ticket's: GitHub lets a maintainer rewrite
+    // anybody's, and this is not the place for that.
+    let comment = |prefix: &str, c: &Value| {
+        let author = c.get("author").and_then(|a| github_person(a, &viewer));
+        let mine = author.as_ref().is_some_and(|a| a.me);
+        PullComment {
+            id: github_id(prefix, c),
+            author,
+            body: github_body(c),
+            created: text_of(c, "createdAt"),
+            edited: text_of(c, "lastEditedAt"),
+            written: (mine && can(c, "viewerCanUpdate")).then(|| string(c, "body")),
+            deletable: mine && can(c, "viewerCanDelete"),
+        }
     };
     let mut conversation: Vec<PullThread> = Vec::new();
     for c in nodes(p, "comments") {
@@ -1137,6 +1431,7 @@ fn parse_github(data: &Value, source: &Source) -> Result<PullDetail, String> {
             at: c.created.clone(),
             comments: vec![c],
             can_reply: false,
+            resolve: None,
         });
     }
     for r in nodes(p, "reviews") {
@@ -1148,6 +1443,7 @@ fn parse_github(data: &Value, source: &Source) -> Result<PullDetail, String> {
             continue;
         }
         let author = r.get("author").and_then(|a| github_person(a, &viewer));
+        let mine = author.as_ref().is_some_and(|a| a.me);
         let at = text_of(r, "submittedAt");
         conversation.push(PullThread {
             id: String::new(),
@@ -1166,9 +1462,13 @@ fn parse_github(data: &Value, source: &Source) -> Result<PullDetail, String> {
                     author,
                     body,
                     created: at,
+                    edited: text_of(r, "lastEditedAt"),
+                    written: (mine && can(r, "viewerCanUpdate")).then(|| string(r, "body")),
+                    deletable: false,
                 }]
             },
             can_reply: false,
+            resolve: None,
         });
     }
     for t in nodes(p, "reviewThreads") {
@@ -1182,6 +1482,15 @@ fn parse_github(data: &Value, source: &Source) -> Result<PullDetail, String> {
             .map(|id| id.to_string())
             .unwrap_or_default();
         let comments: Vec<PullComment> = comments.into_iter().map(|c| comment("t", c)).collect();
+        let resolved = can(t, "isResolved");
+        let may = can(
+            t,
+            if resolved {
+                "viewerCanUnresolve"
+            } else {
+                "viewerCanResolve"
+            },
+        );
         conversation.push(PullThread {
             can_reply: !first_id.is_empty()
                 && t.get("viewerCanReply")
@@ -1190,18 +1499,13 @@ fn parse_github(data: &Value, source: &Source) -> Result<PullDetail, String> {
             id: first_id,
             path: text_of(t, "path"),
             line: u32_of(t, "line").or_else(|| u32_of(t, "originalLine")),
-            resolved: t
-                .get("isResolved")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            outdated: t
-                .get("isOutdated")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
+            resolved,
+            outdated: can(t, "isOutdated"),
             verdict: None,
             author: comments[0].author.clone(),
             at: comments[0].created.clone(),
             comments,
+            resolve: text_of(t, "id").filter(|_| may),
         });
     }
     // RFC 3339 in UTC throughout, so the text sorts as the time does.
@@ -1810,21 +2114,33 @@ fn azure_thread(t: &Value, me: &AzureMe) -> Option<PullThread> {
             at,
             comments: Vec::new(),
             can_reply: false,
+            resolve: None,
         });
     }
     let id = t.get("id").and_then(Value::as_u64)?.to_string();
     let comments: Vec<PullComment> = comments
         .into_iter()
         .filter(|c| !system(c))
-        .map(|c| PullComment {
-            id: c
-                .get("id")
-                .and_then(Value::as_u64)
-                .map(|n| format!("{id}/{n}"))
-                .unwrap_or_default(),
-            author: c.get("author").and_then(|a| azure_person(a, me)),
-            body: pictures::html_images(&string(c, "content")),
-            created: text_of(c, "publishedDate"),
+        .map(|c| {
+            let author = c.get("author").and_then(|a| azure_person(a, me));
+            let mine = author.as_ref().is_some_and(|a| a.me);
+            let created = text_of(c, "publishedDate");
+            PullComment {
+                id: c
+                    .get("id")
+                    .and_then(Value::as_u64)
+                    .map(|n| format!("{id}/{n}"))
+                    .unwrap_or_default(),
+                author,
+                body: pictures::html_images(&string(c, "content")),
+                // To the second: the two are written with different
+                // fractions of one when nothing was changed.
+                edited: text_of(c, "lastContentUpdatedDate")
+                    .filter(|e| created.as_ref().is_none_or(|c| e.get(..19) != c.get(..19))),
+                created,
+                written: mine.then(|| string(c, "content")),
+                deletable: mine,
+            }
         })
         .collect();
     if comments.is_empty() {
@@ -1849,6 +2165,7 @@ fn azure_thread(t: &Value, me: &AzureMe) -> Option<PullThread> {
         _ => false,
     };
     Some(PullThread {
+        resolve: Some(id.clone()),
         id,
         path,
         line,
@@ -2088,16 +2405,19 @@ mod tests {
             "targetUrl": "https://netlify.example/1", "description": "Deploy ready", "isRequired": false }
         ] } } } }] },
         "comments": { "totalCount": 1, "nodes": [
-          { "databaseId": 900, "author": { "login": "tobias", "name": "Tobias" }, "body": "Looks close.", "createdAt": "2026-10-02T09:00:00Z" }
+          { "databaseId": 900, "author": { "login": "tobias", "name": "Tobias" }, "body": "Looks close.", "createdAt": "2026-10-02T09:00:00Z",
+            "lastEditedAt": "2026-10-02T09:05:00Z", "viewerCanUpdate": true, "viewerCanDelete": true }
         ] },
         "reviews": { "totalCount": 3, "nodes": [
           { "state": "COMMENTED", "body": "", "submittedAt": "2026-10-01T12:00:00Z", "author": { "login": "ada", "name": "Ada Lovelace" } },
           { "databaseId": 77, "state": "CHANGES_REQUESTED", "body": "One thing first.", "submittedAt": "2026-10-02T12:00:00Z", "author": { "login": "ada", "name": "Ada Lovelace" } }
         ] },
         "reviewThreads": { "totalCount": 1, "nodes": [
-          { "isResolved": false, "isOutdated": true, "path": "src/upload.rs", "line": null, "originalLine": 42, "viewerCanReply": true,
+          { "id": "PRRT_kwDOA", "isResolved": false, "isOutdated": true, "path": "src/upload.rs", "line": null, "originalLine": 42,
+            "viewerCanReply": true, "viewerCanResolve": true, "viewerCanUnresolve": false,
             "comments": { "nodes": [
-              { "databaseId": 1974078574, "author": { "login": "ada", "name": "Ada Lovelace" }, "body": "Why three?", "createdAt": "2026-10-01T12:00:00Z" },
+              { "databaseId": 1974078574, "author": { "login": "ada", "name": "Ada Lovelace" }, "body": "Why three?", "createdAt": "2026-10-01T12:00:00Z",
+                "viewerCanUpdate": true, "viewerCanDelete": true },
               { "databaseId": 1974078575, "author": { "login": "sam", "name": "Sam Rivera" }, "body": "Measured.", "createdAt": "2026-10-01T13:00:00Z" }
             ] } }
         ] }
@@ -2229,6 +2549,60 @@ mod tests {
             .flat_map(|t| t.comments.iter().map(|c| c.id.as_str()))
             .collect();
         assert_eq!(ids, ["t1974078574", "t1974078575", "c900", "r77"]);
+    }
+
+    #[test]
+    fn only_your_own_github_comments_are_yours_to_change() {
+        let d = github_detail();
+        let thread = &d.conversation[0];
+        assert_eq!(thread.resolve.as_deref(), Some("PRRT_kwDOA"));
+        let ada = &thread.comments[0];
+        assert!(
+            ada.written.is_none() && !ada.deletable,
+            "a maintainer may, but not from here"
+        );
+        let mine = &d.conversation[1].comments[0];
+        assert_eq!(mine.written.as_deref(), Some("Looks close."));
+        assert!(mine.deletable);
+        assert_eq!(mine.edited.as_deref(), Some("2026-10-02T09:05:00Z"));
+    }
+
+    #[test]
+    fn a_github_thread_is_resolvable_only_as_github_says() {
+        let mut v: Value = serde_json::from_str(GITHUB_DETAIL).unwrap();
+        let t = &mut v["repository"]["pullRequest"]["reviewThreads"]["nodes"][0];
+        t["isResolved"] = json!(true);
+        let d = parse_github(&v, &github_source()).unwrap();
+        assert_eq!(
+            d.conversation[0].resolve, None,
+            "resolving and reopening are each a permission"
+        );
+    }
+
+    #[test]
+    fn a_comment_id_is_read_as_its_forge_writes_it() {
+        assert!(matches!(
+            comment_id(Kind::GitHub, "c900"),
+            Ok(CommentId::Issue("900"))
+        ));
+        assert!(matches!(
+            comment_id(Kind::GitHub, "t1974078574"),
+            Ok(CommentId::Line("1974078574"))
+        ));
+        assert!(matches!(
+            comment_id(Kind::GitHub, "r77"),
+            Ok(CommentId::Review("77"))
+        ));
+        assert!(matches!(
+            comment_id(Kind::AzureDevOps, "111990/2"),
+            Ok(CommentId::Thread("111990", "2"))
+        ));
+        for bad in ["", "c", "x900", "c9/0", "c../1", "é1"] {
+            assert!(comment_id(Kind::GitHub, bad).is_err(), "{bad}");
+        }
+        for bad in ["", "111990", "111990/", "1/2/3", "../2"] {
+            assert!(comment_id(Kind::AzureDevOps, bad).is_err(), "{bad}");
+        }
     }
 
     #[test]
@@ -2385,8 +2759,10 @@ mod tests {
               "threadContext": { "filePath": "/src/Grid.cs", "rightFileStart": { "line": 12, "offset": 1 } },
               "comments": [
                   { "id": 1, "content": "Is this sorted?", "commentType": "text", "publishedDate": "2026-10-30T09:00:00Z",
+                    "lastContentUpdatedDate": "2026-10-30T09:00:00.12Z",
                     "author": { "displayName": "Josef Andersson Engman", "id": "j-1" } },
                   { "id": 2, "content": "It is now.", "commentType": "text", "publishedDate": "2026-10-30T09:30:00Z",
+                    "lastContentUpdatedDate": "2026-10-30T09:45:00Z",
                     "author": { "displayName": "Tobias Wadseth", "id": "me-1" } },
                   { "id": 3, "content": "gone", "commentType": "text", "isDeleted": true,
                     "author": { "displayName": "Tobias Wadseth", "id": "me-1" } }
@@ -2545,7 +2921,17 @@ mod tests {
             ["111990/1", "111990/2"],
             "Azure DevOps counts comments per thread"
         );
+        assert_eq!(thread.resolve.as_deref(), Some("111990"));
+        assert_eq!(thread.comments[0].edited, None);
+        assert_eq!(
+            thread.comments[1].edited.as_deref(),
+            Some("2026-10-30T09:45:00Z")
+        );
+        assert!(thread.comments[0].written.is_none() && !thread.comments[0].deletable);
+        assert_eq!(thread.comments[1].written.as_deref(), Some("It is now."));
+        assert!(thread.comments[1].deletable);
         let vote = &d.conversation[1];
+        assert_eq!(vote.resolve, None);
         assert_eq!(vote.verdict, Some(PullVerdict::Approved));
         assert_eq!(
             vote.author.as_ref().map(|a| a.name.as_str()),

@@ -142,6 +142,14 @@ struct TicketView: View {
                             Button("Edit") { rewriting = c }
                         }
                     }
+                    // The same, where a long press finds it, as on a pull
+                    // request's comments.
+                    .contextMenu {
+                        if c.author?.me == true {
+                            Button("Edit", systemImage: "pencil") { rewriting = c }
+                            Button("Delete", systemImage: "trash", role: .destructive) { deleting = c }
+                        }
+                    }
                 }
                 CommentBox(prompt: "Add a comment (Markdown)", text: $draft, busy: busy == "comment") {
                     let text = draft

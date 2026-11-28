@@ -62,8 +62,9 @@ pub use issue::{
 pub use pictures::pull_image;
 pub use pull::{
     PullAutoMerge, PullCheck, PullCheckState, PullComment, PullDetail, PullFile, PullFiles,
-    PullMerge, PullMerging, PullReviewer, PullState, PullThread, PullVerdict, pull,
-    pull_auto_merge, pull_comment, pull_file, pull_files, pull_merge, pull_vote,
+    PullLine, PullMerge, PullMerging, PullReviewer, PullState, PullThread, PullVerdict, pull,
+    pull_auto_merge, pull_comment, pull_delete_comment, pull_edit_comment, pull_file, pull_files,
+    pull_line_comment, pull_merge, pull_resolve, pull_vote,
 };
 pub use pulls::{Checks, PullRequest, Review};
 

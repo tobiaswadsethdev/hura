@@ -3,16 +3,18 @@
 // The row says where a pull request stands; this says what it is: its
 // description, every check by name, who has reviewed it and how, the
 // conversation, and the files it changes with both sides of each. It also
-// does what a reviewer does without needing the forge's page: comment, reply
-// to a thread, approve, ask for changes, and merge it, now or once it can
-// (GitHub's auto-merge, Azure DevOps' auto-complete). Resolving a thread and
-// suggesting a change stay on the forge, one click away in the header.
+// does what a reviewer does without needing the forge's page: comment on it or
+// on a line of a file, reply to a thread and resolve it, rewrite or delete
+// what you said, approve, ask for changes, and merge it, now or once it can
+// (GitHub's auto-merge, Azure DevOps' auto-complete). Suggesting a change
+// stays on the forge, one click away in the header.
 //
 // Three tabs rather than one long page, because a pull request with a hundred
 // threads and forty files is three different things to read, and the
 // overview is what it is opened for most of the time.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import * as monaco from "monaco-editor/editor/editor.api";
 
 import { api, messageOf } from "./api";
 import { useConfirm } from "./Confirm";
@@ -23,6 +25,8 @@ import type { PullCheck } from "./gen/PullCheck";
 import type { PullDetail } from "./gen/PullDetail";
 import type { PullFile } from "./gen/PullFile";
 import type { PullFiles } from "./gen/PullFiles";
+import type { PullComment } from "./gen/PullComment";
+import type { PullLine } from "./gen/PullLine";
 import type { PullMerge } from "./gen/PullMerge";
 import type { PullRequest as Pull } from "./gen/PullRequest";
 import type { PullThread } from "./gen/PullThread";
@@ -31,14 +35,19 @@ import type { Session } from "./gen/Session";
 import {
   Back,
   Close,
+  Comments,
+  Diff,
+  Edit,
   Elsewhere,
   Failing,
+  Forget,
   Minus,
   NotText,
   Passing,
   Pending,
   PullDraft,
   PullRequest,
+  Quote,
   Refresh,
   Review,
   Send,
@@ -58,6 +67,28 @@ import { MarkdownBox } from "./TicketEdit";
 export type PullStart = "work" | "review";
 
 type Tab = "overview" | "conversation" | "files";
+
+/// What the conversation and the files do to it, from wherever a thread is
+/// shown: the conversation, or under the file it is on.
+type Talk = {
+  /// The tracker, for the images in what was said.
+  tracker: string;
+  /// Which change is in flight: a comment's or a thread's id, `comment`,
+  /// `line`.
+  working: string | null;
+  reply: (thread: string, body: string) => Promise<boolean>;
+  edit: (comment: string, body: string) => Promise<boolean>;
+  remove: (comment: PullComment) => void;
+  /// `thread` is a `PullThread.resolve`.
+  resolve: (thread: string, resolved: boolean) => Promise<boolean>;
+};
+
+/// A path as both sides of a pull request write it: Azure DevOps starts
+/// them with `/`, in its threads and its files alike, and GitHub does not.
+const bare = (path: string) => path.replace(/^\//, "");
+
+/// Something said on a line, or on the pull request but with replies.
+const isThread = (t: PullThread) => t.path != null || t.can_reply || t.resolve != null;
 
 export function PullPanel({
   server,
@@ -94,6 +125,8 @@ export function PullPanel({
   const [failed, setFailed] = useState<string | null>(null);
   /// What became of the last sending of its comments to the agent.
   const [told, setTold] = useState<string | null>(null);
+  /// A thread's file, to open once the files tab is up, and its line.
+  const [focus, setFocus] = useState<{ path: string; line: number | null } | null>(null);
   const [where, setWhere] = useState(projects[0]?.name ?? "");
   const project = projects.find((p) => p.name === where) ?? projects[0];
   const panel = useRef<HTMLElement>(null);
@@ -143,6 +176,28 @@ export function PullPanel({
   const comment = (body: string, thread: string | null) =>
     change(thread ?? "comment", () => api.pullComment(pull.tracker, pull.repo, pull.id, body, thread));
   const { ask, dialog } = useConfirm();
+  const talk: Talk = {
+    tracker: pull.tracker,
+    working,
+    reply: (thread, body) => comment(body, thread),
+    edit: (id, body) =>
+      change(id, () => api.pullEditComment(pull.tracker, pull.repo, pull.id, id, body)),
+    remove: (c) =>
+      ask({
+        title: "Delete this comment?",
+        body: (
+          <>
+            Your comment on <code>{pullName(pull)}</code> goes from {forge}, for everybody. There is
+            no undo.
+          </>
+        ),
+        confirm: "Delete",
+        onConfirm: () =>
+          void change(c.id, () => api.pullDeleteComment(pull.tracker, pull.repo, pull.id, c.id)),
+      }),
+    resolve: (thread, resolved) =>
+      change(thread, () => api.pullResolve(pull.tracker, pull.id, thread, resolved)),
+  };
 
   /// What its reviewers said, to the agent of the worktree that owns it.
   /// Only what that agent has not been sent: the server remembers, so this
@@ -234,7 +289,11 @@ export function PullPanel({
         {(
           [
             ["overview", "Overview", null],
-            ["conversation", "Conversation", d ? d.conversation.length : pull.comments],
+            [
+              "conversation",
+              "Conversation",
+              d ? d.conversation.filter((t) => !t.resolved).length : pull.comments,
+            ],
             ["files", "Files", d?.changed_files ?? null],
           ] as const
         ).map(([key, label, count]) => (
@@ -289,9 +348,28 @@ export function PullPanel({
         />
       )}
       {d && tab === "conversation" && (
-        <Conversation detail={d} forge={forge} working={working} onComment={comment} />
+        <Conversation
+          detail={d}
+          forge={forge}
+          talk={talk}
+          onComment={(body) => comment(body, null)}
+          onShow={(path, line) => {
+            setFocus({ path, line });
+            setTab("files");
+          }}
+        />
       )}
-      {tab === "files" && <Files pull={pull} />}
+      {tab === "files" && (
+        <Files
+          pull={pull}
+          detail={d}
+          focus={focus}
+          talk={talk}
+          onLineComment={(body, on) =>
+            change("line", () => api.pullLineComment(pull.tracker, pull.repo, pull.id, body, on))
+          }
+        />
+      )}
 
       <footer className="ticket-panel-foot">
         {session ? (
@@ -693,36 +771,75 @@ function ReviewBox({
 function Conversation({
   detail: d,
   forge,
-  working,
+  talk,
   onComment,
+  onShow,
 }: {
   detail: PullDetail;
   forge: string;
-  working: string | null;
-  onComment: (body: string, thread: string | null) => Promise<boolean>;
+  talk: Talk;
+  onComment: (body: string) => Promise<boolean>;
+  onShow: (path: string, line: number | null) => void;
 }) {
   const [draft, setDraft] = useState("");
-  const send = () => void onComment(draft, null).then((ok) => ok && setDraft(""));
+  // Settled threads are most of a long review, and what is read for is
+  // what is still open.
+  const [hide, setHide] = useState(false);
+  const compose = useRef<HTMLDivElement>(null);
+  const send = () => void onComment(draft).then((ok) => ok && setDraft(""));
+  const threads = d.conversation.filter(isThread);
+  const resolved = threads.filter((t) => t.resolved).length;
+  const shown = hide ? d.conversation.filter((t) => !t.resolved) : d.conversation;
+
+  /// GitHub has no replies to a comment on the pull request itself, so the
+  /// way to answer one is the forge's own: quote it in a new one.
+  const quote = (body: string) => {
+    const quoted = body
+      .trim()
+      .split("\n")
+      .map((l) => (l ? `> ${l}` : ">"))
+      .join("\n");
+    setDraft((now) => `${now.trim() ? `${now.trimEnd()}\n\n` : ""}${quoted}\n\n`);
+    const box = compose.current?.querySelector("textarea");
+    box?.focus();
+    box?.scrollIntoView({ block: "nearest" });
+  };
 
   return (
     <section className="ticket-section">
       {d.older > 0 && <p className="hint">{d.older} older ones are only on {forge}.</p>}
+      {threads.length > 0 && (
+        <div className="pull-conversation-bar">
+          <span className="hint">
+            {threads.length - resolved} open {threads.length - resolved === 1 ? "thread" : "threads"}
+            {resolved > 0 && `, ${resolved} resolved`}
+          </span>
+          {resolved > 0 && (
+            <label className="tick">
+              <input type="checkbox" checked={hide} onChange={(e) => setHide(e.target.checked)} />
+              <span>Hide resolved</span>
+            </label>
+          )}
+        </div>
+      )}
       {d.conversation.length === 0 && <Nobody>Nothing said yet</Nobody>}
+      {d.conversation.length > 0 && shown.length === 0 && <Nobody>Every thread is resolved</Nobody>}
       <ol className="ticket-comments-list pull-conversation">
-        {d.conversation.map((t, i) => (
+        {shown.map((t, i) => (
           <Entry
             key={`${t.id}:${t.at}:${i}`}
-            tracker={d.tracker}
             thread={t}
-            working={working}
-            onReply={(body) => onComment(body, t.id)}
+            talk={talk}
+            onQuote={quote}
+            onShow={onShow}
           />
         ))}
       </ol>
       <div
+        ref={compose}
         className="comment-compose"
         onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && draft.trim() && !working) {
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && draft.trim() && !talk.working) {
             e.preventDefault();
             send();
           }
@@ -737,7 +854,7 @@ function Conversation({
         <div className="comment-compose-actions">
           <button
             className="go"
-            disabled={working !== null || draft.trim().length === 0}
+            disabled={talk.working !== null || draft.trim().length === 0}
             onClick={send}
           >
             Comment
@@ -748,90 +865,119 @@ function Conversation({
   );
 }
 
-/// One entry: a review's verdict, a comment, or a thread on a line.
+/// One entry: a review's verdict, a comment, or a thread, on a line or on
+/// the pull request.
 ///
 /// A resolved thread starts shut, showing where it was and who started it:
 /// it was settled, and a long review is mostly settled threads.
 function Entry({
-  tracker,
   thread: t,
-  working,
-  onReply,
+  talk,
+  onQuote,
+  onShow,
 }: {
-  tracker: string;
   thread: PullThread;
-  working: string | null;
-  onReply: (body: string) => Promise<boolean>;
+  talk: Talk;
+  /// Only where there is a composer to quote into.
+  onQuote?: (body: string) => void;
+  /// Only where the file is not already what is shown.
+  onShow?: (path: string, line: number | null) => void;
 }) {
   const [open, setOpen] = useState(!t.resolved);
   const [replying, setReplying] = useState(false);
   const [draft, setDraft] = useState("");
+  // Resolved from here, it folds away as it would have on opening; opened
+  // again, it opens.
+  useEffect(() => setOpen(!t.resolved), [t.resolved]);
 
-  const comments = (
-    <>
-      {t.comments.map((c, i) => (
-        <div key={i} className={`pull-comment${c.author?.me ? " mine" : ""}`}>
-          <div className="comment-head">
-            {c.author ? <Who person={c.author} /> : <Nobody>Someone</Nobody>}
-            <span className="comment-when" title={c.created ?? undefined}>
-              {ago(c.created)}
-            </span>
-          </div>
-          <Markdown text={c.body} forge={tracker} />
-        </div>
-      ))}
-    </>
-  );
-
-  if (!t.path) {
+  if (!isThread(t)) {
     // A review's verdict, with what was written with it, or a comment.
     return (
       <li className={t.verdict ? "pull-verdict-entry" : undefined}>
-        {t.verdict && (
+        {t.comments.length === 0 ? (
           <div className="comment-head">
             {t.author ? <Who person={t.author} /> : <Nobody>Someone</Nobody>}
-            <VerdictWord verdict={t.verdict} />
+            {t.verdict && <VerdictWord verdict={t.verdict} />}
             <span className="comment-when" title={t.at ?? undefined}>
               {ago(t.at)}
             </span>
           </div>
+        ) : (
+          t.comments.map((c, i) => (
+            <Said key={c.id || i} comment={c} verdict={t.verdict} talk={talk} onQuote={onQuote} />
+          ))
         )}
-        {t.verdict
-          ? t.comments.map((c, i) => <Markdown key={i} text={c.body} forge={tracker} />)
-          : comments}
       </li>
     );
   }
 
+  // A thread on the pull request rather than a line has nothing to say
+  // over it until it is resolved, when it folds like the rest.
+  const head = t.path != null || t.resolved;
+  const shown = !head || open;
+  const sendReply = () =>
+    void talk.reply(t.id, draft).then((ok) => ok && (setDraft(""), setReplying(false)));
+  const resolving = t.resolve !== null && talk.working === t.resolve;
+
   return (
     <li className={`pull-thread${t.resolved ? " resolved" : ""}`}>
-      <button className="pull-thread-head" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <code className="pull-thread-at" title={t.path}>
-          {t.path.replace(/^\//, "")}
-          {t.line != null && `:${t.line}`}
-        </code>
-        {t.resolved && <span className="tag">resolved</span>}
-        {t.outdated && <span className="tag">outdated</span>}
-        {!open && t.comments[0]?.author && (
-          <span className="hint">
-            {t.comments[0].author.name}
-            {t.comments.length > 1 && ` and ${t.comments.length - 1} more`}
-          </span>
-        )}
-      </button>
-      {open && comments}
-      {open && t.can_reply && !replying && (
-        <button className="link pull-reply" onClick={() => setReplying(true)}>
-          Reply
-        </button>
+      {head && (
+        <div className="pull-thread-top">
+          <button className="pull-thread-head" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+            {t.path != null ? (
+              <code className="pull-thread-at" title={t.path}>
+                {bare(t.path)}
+                {t.line != null && `:${t.line}`}
+              </code>
+            ) : (
+              <span className="pull-thread-at">On the pull request</span>
+            )}
+            {t.resolved && <span className="tag">resolved</span>}
+            {t.outdated && <span className="tag">outdated</span>}
+            {!open && t.comments[0]?.author && (
+              <span className="hint">
+                {t.comments[0].author.name}
+                {t.comments.length > 1 && ` and ${t.comments.length - 1} more`}
+              </span>
+            )}
+          </button>
+          {t.path != null && onShow && (
+            <button
+              className="quiet-icon"
+              title="Show It in the File"
+              onClick={() => onShow(t.path!, t.line)}
+            >
+              <Diff aria-label="Show in the file" />
+            </button>
+          )}
+        </div>
       )}
-      {open && replying && (
+      {shown && t.comments.map((c, i) => <Said key={c.id || i} comment={c} talk={talk} />)}
+      {shown && !replying && (t.can_reply || t.resolve !== null) && (
+        <div className="pull-thread-actions">
+          {t.can_reply && (
+            <button className="pull-reply" onClick={() => setReplying(true)}>
+              Reply
+            </button>
+          )}
+          {t.resolve !== null && (
+            <button
+              className="pull-reply"
+              disabled={talk.working !== null}
+              onClick={() => void talk.resolve(t.resolve!, !t.resolved)}
+            >
+              {resolving ? "…" : t.resolved ? "Reopen" : "Resolve"}
+            </button>
+          )}
+        </div>
+      )}
+      {shown && replying && (
         <div
           className="comment-compose"
           onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && draft.trim() && !working) {
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && draft.trim() && !talk.working) {
               e.preventDefault();
-              void onReply(draft).then((ok) => ok && (setDraft(""), setReplying(false)));
+              sendReply();
             }
           }}
         >
@@ -846,12 +992,25 @@ function Entry({
             <button className="quiet" onClick={() => setReplying(false)}>
               Cancel
             </button>
+            {t.resolve !== null && !t.resolved && (
+              <button
+                className="quiet"
+                disabled={talk.working !== null || draft.trim().length === 0}
+                title="Reply, then mark the thread resolved"
+                onClick={() =>
+                  void talk
+                    .reply(t.id, draft)
+                    .then((ok) => ok && talk.resolve(t.resolve!, true))
+                    .then((ok) => ok && (setDraft(""), setReplying(false)))
+                }
+              >
+                Reply and Resolve
+              </button>
+            )}
             <button
               className="go"
-              disabled={working !== null || draft.trim().length === 0}
-              onClick={() =>
-                void onReply(draft).then((ok) => ok && (setDraft(""), setReplying(false)))
-              }
+              disabled={talk.working !== null || draft.trim().length === 0}
+              onClick={sendReply}
             >
               Reply
             </button>
@@ -862,13 +1021,119 @@ function Entry({
   );
 }
 
+/// One comment: who and when, what they said, and for your own, rewriting
+/// or deleting it in place.
+function Said({
+  comment: c,
+  verdict,
+  talk,
+  onQuote,
+}: {
+  comment: PullComment;
+  /// The review this was said with.
+  verdict?: PullVerdict | null;
+  talk: Talk;
+  onQuote?: (body: string) => void;
+}) {
+  const [rewriting, setRewriting] = useState<string | null>(null);
+  const busy = talk.working !== null;
+  const tools = rewriting === null && (onQuote || c.written !== null || c.deletable);
+
+  return (
+    <div className={`pull-comment${c.author?.me ? " mine" : ""}`}>
+      <div className="comment-head">
+        {c.author ? <Who person={c.author} /> : <Nobody>Someone</Nobody>}
+        {verdict && <VerdictWord verdict={verdict} />}
+        <span className="comment-when" title={c.created ?? undefined}>
+          {talk.working === c.id ? "…" : ago(c.created)}
+          {c.edited && <span title={`Edited ${c.edited}`}> · edited</span>}
+        </span>
+        {tools && (
+          <span className="comment-tools">
+            {onQuote && (
+              <button
+                className="quiet-icon"
+                title="Quote It in a Comment"
+                onClick={() => onQuote(c.body)}
+              >
+                <Quote aria-label="Quote" />
+              </button>
+            )}
+            {c.written !== null && (
+              <button
+                className="quiet-icon"
+                title="Edit Your Comment"
+                disabled={busy}
+                onClick={() => setRewriting(c.written)}
+              >
+                <Edit aria-label="Edit" />
+              </button>
+            )}
+            {c.deletable && (
+              <button
+                className="quiet-icon danger"
+                title="Delete Your Comment"
+                disabled={busy}
+                onClick={() => talk.remove(c)}
+              >
+                <Forget aria-label="Delete" />
+              </button>
+            )}
+          </span>
+        )}
+      </div>
+      {rewriting !== null ? (
+        <div className="comment-compose">
+          <MarkdownBox
+            rows={4}
+            autoFocus
+            value={{ text: rewriting, lost: [] }}
+            onChange={setRewriting}
+          />
+          <div className="comment-compose-actions">
+            <button className="quiet" disabled={busy} onClick={() => setRewriting(null)}>
+              Cancel
+            </button>
+            <button
+              className="go"
+              disabled={busy || rewriting.trim().length === 0}
+              onClick={() =>
+                void talk.edit(c.id, rewriting).then((ok) => ok && setRewriting(null))
+              }
+            >
+              Save
+            </button>
+          </div>
+        </div>
+      ) : (
+        <Markdown text={c.body} forge={talk.tracker} />
+      )}
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------- files
 
-/// The files it changes, and one of them at a time, both sides.
+/// The files it changes, and one of them at a time, both sides, with the
+/// threads on it and a comment on any of its lines.
 ///
 /// Read when the tab is first opened rather than with the pull request: the
 /// list is a request of its own, and most of the time it is not looked at.
-function Files({ pull }: { pull: Pull }) {
+function Files({
+  pull,
+  detail,
+  focus,
+  talk,
+  onLineComment,
+}: {
+  pull: Pull;
+  /// For the threads on each file; null until the pull request is read.
+  detail: PullDetail | null;
+  /// A file to open, from a thread in the conversation.
+  focus: { path: string; line: number | null } | null;
+  talk: Talk;
+  onLineComment: (body: string, on: PullLine) => Promise<boolean>;
+}) {
   const [files, setFiles] = useState<PullFiles | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<number | null>(null);
@@ -883,6 +1148,15 @@ function Files({ pull }: { pull: Pull }) {
       live = false;
     };
   }, [pull.tracker, pull.repo, pull.id]);
+
+  useEffect(() => {
+    if (!files || !focus) return;
+    const at = files.files.findIndex((f) => bare(f.path) === bare(focus.path));
+    if (at >= 0) setOpen(at);
+  }, [files, focus]);
+
+  const threadsOn = (path: string) =>
+    detail?.conversation.filter((t) => t.path != null && bare(t.path) === bare(path)) ?? [];
 
   if (error) return <p className="error">{error}</p>;
   if (!files) return <Waiting />;
@@ -918,7 +1192,16 @@ function Files({ pull }: { pull: Pull }) {
             Next
           </button>
         </header>
-        <FileSides key={`${file.path}:${open}`} tracker={pull.tracker} files={files} file={file} />
+        <FileSides
+          key={`${file.path}:${open}`}
+          tracker={pull.tracker}
+          files={files}
+          file={file}
+          threads={threadsOn(file.path)}
+          line={focus && bare(focus.path) === bare(file.path) ? focus.line : null}
+          talk={talk}
+          onLineComment={onLineComment}
+        />
       </section>
     );
   }
@@ -929,31 +1212,75 @@ function Files({ pull }: { pull: Pull }) {
         <p className="hint">The forge lists only the first {files.files.length}; the rest are on its page.</p>
       )}
       <ul className="pull-files">
-        {files.files.map((f, i) => (
-          <li key={`${f.path}:${i}`}>
-            <button onClick={() => setOpen(i)} title={f.old_path ? `${f.old_path} → ${f.path}` : f.path}>
-              <span className={`pull-file-change ${f.change}`} aria-label={f.change}>
-                {f.change[0]!.toUpperCase()}
-              </span>
-              <span className="pull-file-path">{f.path.replace(/^\//, "")}</span>
-              {f.additions != null && f.deletions != null && (
-                <span className="pull-size">
-                  <span className="added">+{f.additions}</span>{" "}
-                  <span className="removed">−{f.deletions}</span>
+        {files.files.map((f, i) => {
+          const threads = threadsOn(f.path);
+          const unresolved = threads.filter((t) => !t.resolved).length;
+          return (
+            <li key={`${f.path}:${i}`}>
+              <button onClick={() => setOpen(i)} title={f.old_path ? `${f.old_path} → ${f.path}` : f.path}>
+                <span className={`pull-file-change ${f.change}`} aria-label={f.change}>
+                  {f.change[0]!.toUpperCase()}
                 </span>
-              )}
-            </button>
-          </li>
-        ))}
+                <span className="pull-file-path">{bare(f.path)}</span>
+                {threads.length > 0 && (
+                  <span
+                    className={`pull-file-talk${unresolved > 0 ? " open" : ""}`}
+                    title={`${threads.length} ${threads.length === 1 ? "thread" : "threads"}, ${unresolved} open`}
+                  >
+                    <Comments aria-hidden />
+                    {unresolved > 0 ? unresolved : threads.length}
+                  </span>
+                )}
+                {f.additions != null && f.deletions != null && (
+                  <span className="pull-size">
+                    <span className="added">+{f.additions}</span>{" "}
+                    <span className="removed">−{f.deletions}</span>
+                  </span>
+                )}
+              </button>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
 }
 
-function FileSides({ tracker, files, file }: { tracker: string; files: PullFiles; file: PullFile }) {
+/// A line number in either margin, which is what is clicked to comment on a
+/// line: a click in the text is for selecting it.
+const GUTTER = new Set([
+  monaco.editor.MouseTargetType.GUTTER_LINE_NUMBERS,
+  monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN,
+  monaco.editor.MouseTargetType.GUTTER_LINE_DECORATIONS,
+]);
+
+function FileSides({
+  tracker,
+  files,
+  file,
+  threads,
+  line,
+  talk,
+  onLineComment,
+}: {
+  tracker: string;
+  files: PullFiles;
+  file: PullFile;
+  threads: PullThread[];
+  /// One to scroll to once it is shown.
+  line: number | null;
+  talk: Talk;
+  onLineComment: (body: string, on: PullLine) => Promise<boolean>;
+}) {
   const [sides, setSides] = useState<FileDiff | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [now, setNow] = useState<monaco.editor.ICodeEditor | null>(null);
+  const [writing, setWriting] = useState<{ line: number; old: boolean; excerpt: string } | null>(
+    null,
+  );
+  const [draft, setDraft] = useState("");
   const host = useRef<HTMLDivElement>(null);
+  const compose = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let live = true;
@@ -976,9 +1303,72 @@ function FileSides({ tracker, files, file }: { tracker: string; files: PullFiles
       // A review reads the changes. Unchanged stretches fold away, and open
       // when clicked.
       hideUnchangedRegions: { enabled: true },
+      // Where a thread's mark is drawn, and a wider place to click to start
+      // one than the line numbers alone.
+      glyphMargin: true,
     });
-    return shown.dispose;
+    const clicks = (
+      [
+        [shown.now, false],
+        [shown.was, true],
+      ] as const
+    ).flatMap(([editor, old]) =>
+      editor
+        ? [
+            editor.onMouseDown((e) => {
+              const at = e.target.position?.lineNumber;
+              const model = editor.getModel();
+              if (!at || !model || !GUTTER.has(e.target.type)) return;
+              setWriting({ line: at, old, excerpt: model.getLineContent(at) });
+            }),
+          ]
+        : [],
+    );
+    setNow(shown.now ?? shown.was);
+    return () => {
+      clicks.forEach((c) => c.dispose());
+      shown.dispose();
+      setNow(null);
+    };
   }, [sides, file.path]);
+
+  // The threads, in the margin of the side they are counted on: the file as
+  // it is now, which is where both forges put a thread unless it is on a
+  // line the pull request removes.
+  useEffect(() => {
+    if (!now) return;
+    const marked = threads.filter((t) => t.line != null && t.line > 0);
+    const collection = now.createDecorationsCollection(
+      marked.map((t) => ({
+        range: new monaco.Range(t.line!, 1, t.line!, 1),
+        options: {
+          isWholeLine: true,
+          className: t.resolved ? undefined : "commented-line",
+          glyphMarginClassName: "commented-glyph",
+          glyphMarginHoverMessage: {
+            value: t.comments.map((c) => `**${c.author?.name ?? "Someone"}**: ${c.body}`).join("\n\n"),
+          },
+        },
+      })),
+    );
+    return () => collection.clear();
+  }, [now, threads]);
+
+  useEffect(() => {
+    if (now && line) now.revealLineInCenter(line);
+  }, [now, line]);
+
+  // Under an editor as tall as the panel, so brought up to be seen.
+  useEffect(() => {
+    if (writing) compose.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [writing]);
+
+  const send = () => {
+    if (!writing) return;
+    void onLineComment(draft, { path: file.path, line: writing.line, old: writing.old }).then(
+      (ok) => ok && (setWriting(null), setDraft("")),
+    );
+  };
 
   if (error) return <p className="error">{error}</p>;
   if (!sides) return <Waiting />;
@@ -988,9 +1378,61 @@ function FileSides({ tracker, files, file }: { tracker: string; files: PullFiles
   return (
     <>
       <p className="hint pull-file-sides">
-        {sides.original_label} → {sides.modified_label}
+        {sides.original_label} → {sides.modified_label} · click a line number to comment on it
       </p>
       <div className="monaco pull-monaco" ref={host} />
+      {writing && (
+        <div
+          ref={compose}
+          className="comment-compose pull-line-compose"
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && draft.trim() && !talk.working) {
+              e.preventDefault();
+              send();
+            }
+            if (e.key === "Escape") {
+              e.preventDefault();
+              setWriting(null);
+            }
+          }}
+        >
+          <p className="pull-line-at">
+            <span className="hint">
+              Line {writing.line}
+              {writing.old && " as it was"}
+            </span>
+            <code>{writing.excerpt.trim()}</code>
+          </p>
+          <MarkdownBox
+            rows={3}
+            autoFocus
+            placeholder="Comment on this line, in Markdown. Ctrl+Enter sends it."
+            value={{ text: draft, lost: [] }}
+            onChange={setDraft}
+          />
+          <div className="comment-compose-actions">
+            <button className="quiet" onClick={() => setWriting(null)}>
+              Cancel
+            </button>
+            <button
+              className="go"
+              disabled={talk.working !== null || draft.trim().length === 0}
+              onClick={send}
+            >
+              {talk.working === "line" ? "…" : "Comment"}
+            </button>
+          </div>
+        </div>
+      )}
+      {threads.length > 0 && (
+        <ol className="ticket-comments-list pull-conversation pull-file-threads">
+          {[...threads]
+            .sort((a, b) => (a.line ?? 0) - (b.line ?? 0))
+            .map((t, i) => (
+              <Entry key={`${t.id}:${t.at}:${i}`} thread={t} talk={talk} />
+            ))}
+        </ol>
+      )}
     </>
   );
 }

@@ -1493,6 +1493,68 @@ fn pull_comment(
     )
 }
 
+/// A comment that starts a thread on a line of one of its files.
+#[tauri::command(async)]
+fn pull_line_comment(
+    tracker: String,
+    repo: String,
+    id: String,
+    body: String,
+    on: hura_core::tracker::PullLine,
+) -> Result<(), Failed> {
+    on_tracker(
+        "pull_line_comment",
+        &tracker,
+        json!({ "repo": repo, "id": id, "body": body, "on": on }),
+    )
+}
+
+/// A comment of yours, rewritten. `comment` is its `PullComment::id`.
+#[tauri::command(async)]
+fn pull_edit_comment(
+    tracker: String,
+    repo: String,
+    id: String,
+    comment: String,
+    body: String,
+) -> Result<(), Failed> {
+    on_tracker(
+        "pull_edit_comment",
+        &tracker,
+        json!({ "repo": repo, "id": id, "comment": comment, "body": body }),
+    )
+}
+
+#[tauri::command(async)]
+fn pull_delete_comment(
+    tracker: String,
+    repo: String,
+    id: String,
+    comment: String,
+) -> Result<(), Failed> {
+    on_tracker(
+        "pull_delete_comment",
+        &tracker,
+        json!({ "repo": repo, "id": id, "comment": comment }),
+    )
+}
+
+/// Resolve a thread, or with `resolved` false, open it again. `thread` is
+/// its `PullThread::resolve`.
+#[tauri::command(async)]
+fn pull_resolve(
+    tracker: String,
+    id: String,
+    thread: String,
+    resolved: bool,
+) -> Result<(), Failed> {
+    on_tracker(
+        "pull_resolve",
+        &tracker,
+        json!({ "id": id, "thread": thread, "resolved": resolved }),
+    )
+}
+
 /// A review: approve, ask for changes, or one of Azure DevOps' votes.
 #[tauri::command(async)]
 fn pull_vote(
@@ -2057,6 +2119,10 @@ fn main() {
             pull_files,
             pull_file,
             pull_comment,
+            pull_line_comment,
+            pull_edit_comment,
+            pull_delete_comment,
+            pull_resolve,
             pull_vote,
             pull_merge,
             pull_auto_merge,

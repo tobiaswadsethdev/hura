@@ -622,6 +622,9 @@ mod tests {
             author: who,
             body: body.into(),
             created: None,
+            edited: None,
+            written: None,
+            deletable: false,
         }
     }
 
@@ -637,6 +640,7 @@ mod tests {
             at: None,
             comments,
             can_reply: true,
+            resolve: None,
         }
     }
 
