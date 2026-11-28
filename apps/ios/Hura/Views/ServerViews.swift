@@ -78,7 +78,7 @@ struct ServerView: View {
     @State private var defaulting: Project?
     @State private var showingUsage = false
     @State private var screen: ServerScreen?
-    @State private var openPull: PullRequestSummary?
+    @Environment(\.openPull) private var openPull
     @State private var error: String?
     /// Whether the list is being put in order: every worktree gets a handle
     /// to drag it by, and the projects are listed at the top to be dragged
@@ -217,7 +217,6 @@ struct ServerView: View {
             case .about: AboutView(server: server)
             }
         }
-        .navigationDestination(item: $openPull) { LinkedPullView(pull: $0) }
         .modifier(projectScreens)
         .modifier(GroupNamingAlert(naming: $naming, name: $groupName, done: named))
         .sheet(isPresented: $addingProject) {
@@ -539,7 +538,7 @@ struct ServerView: View {
             // rather than at the top of the screen.
             .contextMenu {
                 if let pull {
-                    Button("Open \(pullName(pull))", glyph: .pullRequest) { openPull = pull }
+                    Button("Open \(pullName(pull))", glyph: .pullRequest) { openPull?(pull) }
                 }
                 Button("Rename", systemImage: "pencil") {
                     newTitle = s.title ?? ""
