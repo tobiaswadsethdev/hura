@@ -71,12 +71,15 @@ struct AgentsStrip: View {
                 }
             }
             .buttonStyle(.plain)
+            .glassGroup(spacing: 6)
             .padding(.horizontal, 12)
-            .padding(.vertical, 2)
+            // Room for the glass's edge and shadow, which the scroll view
+            // would otherwise clip.
+            .padding(.vertical, 4)
         }
     }
 
-    /// A pill on the canvas, a card's surface with its hairline.
+    /// A pill of glass over the conversation, as the composer is.
     private func chip(@ViewBuilder status: () -> some View, @ViewBuilder title: () -> some View) -> some View {
         HStack(spacing: 5) {
             status()
@@ -87,9 +90,8 @@ struct AgentsStrip: View {
         .foregroundStyle(Color.ink)
         .padding(.horizontal, 11)
         .padding(.vertical, 7)
-        .background(Color.surface, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.line, lineWidth: 1))
         .contentShape(Capsule())
+        .glass(interactive: true)
     }
 
     /// Running ones first, then the most recently finished.

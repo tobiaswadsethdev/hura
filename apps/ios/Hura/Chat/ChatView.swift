@@ -241,7 +241,7 @@ struct ChatView: View {
                 }
                 // Over the transcript rather than under it, which scrolls on
                 // beneath the composer.
-                .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
+                .glassBar(edge: .bottom) { bottom }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
             }
         }
@@ -365,16 +365,19 @@ struct ChatView: View {
         }
         .padding(.top, 8)
         .padding(.bottom, 6)
-        // The canvas behind it, fading in at its top, as T3 Code's composer
-        // sits: the conversation scrolls under it, and showed through the
-        // gaps between the strips and below the card.
+        // Where there is Liquid Glass the conversation scrolls on under the
+        // glass, and the system softens it at the edge. Elsewhere, the canvas
+        // behind it, fading in at its top, as T3 Code's composer sits: the
+        // conversation showed through the gaps between the strips.
         .background {
-            VStack(spacing: 0) {
-                LinearGradient(colors: [Color.canvas.opacity(0), Color.canvas], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 16)
-                Color.canvas
+            if #unavailable(iOS 26) {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [Color.canvas.opacity(0), Color.canvas], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 16)
+                    Color.canvas
+                }
+                .ignoresSafeArea(edges: .bottom)
             }
-            .ignoresSafeArea(edges: .bottom)
         }
     }
 
@@ -397,9 +400,8 @@ struct ChatView: View {
                 .foregroundStyle(stashOpen ? Color.ink : Color.dim)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(Color.surface, in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.line, lineWidth: 1))
                 .contentShape(Capsule())
+                .glass(interactive: true)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Prompts put aside, \(stash.all.count)")
@@ -584,7 +586,7 @@ struct ChatView: View {
         }
     }
 
-    /// T3 Code's composer: one card a step up from the canvas, with the
+    /// T3 Code's composer: one card of glass over the conversation, with the
     /// drawer on its top edge, what is attached, the message, and under it a
     /// line of what it goes with -- attach on the left; the model and its
     /// effort, the permission mode, how full the context is, and the round
@@ -651,10 +653,10 @@ struct ChatView: View {
             .padding(.horizontal, 8)
             .padding(.bottom, 8)
         }
-        .background(Color.surface, in: RoundedRectangle(cornerRadius: Radius.composer, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: Radius.composer, style: .continuous))
+        .glass(in: RoundedRectangle(cornerRadius: Radius.composer, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radius.composer, style: .continuous)
-            .strokeBorder(isShell ? Color.accentColor : Color.line, lineWidth: 1))
+            .strokeBorder(isShell ? Color.accentColor : .clear, lineWidth: 1))
         .padding(.horizontal, 12)
         .disabled(chat.phase != .live)
         .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: 10, matching: .images)
