@@ -20,6 +20,7 @@ import type { PullDetail } from "./gen/PullDetail";
 import type { PullMerge } from "./gen/PullMerge";
 import type { PullFile } from "./gen/PullFile";
 import type { PullFiles } from "./gen/PullFiles";
+import type { PullLine } from "./gen/PullLine";
 import type { PullVerdict } from "./gen/PullVerdict";
 import type { EditForm } from "./gen/EditForm";
 import type { FieldChange } from "./gen/FieldChange";
@@ -391,6 +392,16 @@ export const api = {
     }),
   pullComment: (tracker: string, repo: string, id: string, body: string, thread: string | null) =>
     invoke<void>("pull_comment", { tracker, repo, id, body, thread }),
+  pullLineComment: (tracker: string, repo: string, id: string, body: string, on: PullLine) =>
+    invoke<void>("pull_line_comment", { tracker, repo, id, body, on }),
+  /// `comment` is a `PullComment.id`.
+  pullEditComment: (tracker: string, repo: string, id: string, comment: string, body: string) =>
+    invoke<void>("pull_edit_comment", { tracker, repo, id, comment, body }),
+  pullDeleteComment: (tracker: string, repo: string, id: string, comment: string) =>
+    invoke<void>("pull_delete_comment", { tracker, repo, id, comment }),
+  /// `thread` is a `PullThread.resolve`; `resolved` false opens it again.
+  pullResolve: (tracker: string, id: string, thread: string, resolved: boolean) =>
+    invoke<void>("pull_resolve", { tracker, id, thread, resolved }),
   pullVote: (tracker: string, repo: string, id: string, verdict: PullVerdict, body: string) =>
     invoke<void>("pull_vote", { tracker, repo, id, verdict, body }),
   pullMerge: (tracker: string, repo: string, id: string, how: PullMerge, head: string | null, deleteBranch: boolean) =>

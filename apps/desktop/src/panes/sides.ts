@@ -32,6 +32,9 @@ export type Shown = {
   /// The editor showing the file as it is now, to comment on; none when the
   /// file is gone.
   now: monaco.editor.ICodeEditor | null;
+  /// The one showing it as it was, for a pull request's comment on a line it
+  /// removes; none when the file is new.
+  was: monaco.editor.ICodeEditor | null;
   dispose: () => void;
 };
 
@@ -58,9 +61,12 @@ export function showSides(
     ]);
     return {
       now: added ? editor : null,
+      was: added ? null : editor,
+      // The editor before its model: Monaco objects to a model going while
+      // an editor still shows it.
       dispose: () => {
-        model.dispose();
         editor.dispose();
+        model.dispose();
       },
     };
   }
@@ -80,10 +86,11 @@ export function showSides(
   editor.setModel({ original, modified });
   return {
     now: editor.getModifiedEditor(),
+    was: editor.getOriginalEditor(),
     dispose: () => {
+      editor.dispose();
       original.dispose();
       modified.dispose();
-      editor.dispose();
     },
   };
 }

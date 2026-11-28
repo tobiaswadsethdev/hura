@@ -453,19 +453,63 @@ public struct FieldChange: Encodable, Equatable, Sendable {
 
 // MARK: A pull request
 
-public struct PullComment: Decodable, Equatable, Sendable {
+public struct PullComment: Decodable, Equatable, Identifiable, Sendable {
     /// The forge's id for it, unique across a pull request's kinds of
     /// comment. Nil from a hura cloud that predates it.
     public var id: String?
     public var author: IssuePerson?
     public var body: String
     public var created: String?
+    /// Only when it was changed after it was written.
+    public var edited: String?
+    /// As its author wrote it, for one that is yours to rewrite: `body` has
+    /// its images signed for reading, which is not what to save back. Nil
+    /// for anybody else's.
+    public var written: String?
+    /// Yours, and the forge lets you delete it.
+    public var deletable: Bool
 
-    public init(id: String?, author: IssuePerson?, body: String, created: String? = nil) {
+    public init(id: String?, author: IssuePerson?, body: String, created: String? = nil, edited: String? = nil,
+                written: String? = nil, deletable: Bool = false) {
         self.id = id
         self.author = author
         self.body = body
         self.created = created
+        self.edited = edited
+        self.written = written
+        self.deletable = deletable
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, author, body, created, edited, written, deletable
+    }
+
+    /// `deletable` is missing from a hura cloud that predates it.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id)
+        author = try c.decodeIfPresent(IssuePerson.self, forKey: .author)
+        body = try c.decode(String.self, forKey: .body)
+        created = try c.decodeIfPresent(String.self, forKey: .created)
+        edited = try c.decodeIfPresent(String.self, forKey: .edited)
+        written = try c.decodeIfPresent(String.self, forKey: .written)
+        deletable = try c.decodeIfPresent(Bool.self, forKey: .deletable) ?? false
+    }
+}
+
+/// A line of one of a pull request's files, for a comment that starts a
+/// thread there.
+public struct PullLine: Encodable, Equatable, Sendable {
+    public var path: String
+    /// Counted from one, on the side `old` names.
+    public var line: Int
+    /// On the file as it was: a line the pull request removes.
+    public var old: Bool
+
+    public init(path: String, line: Int, old: Bool) {
+        self.path = path
+        self.line = line
+        self.old = old
     }
 }
 
@@ -480,11 +524,18 @@ public struct PullThread: Decodable, Equatable, Identifiable, Sendable {
     public var at: String?
     public var comments: [PullComment]
     public var canReply: Bool
+    /// What resolving it, or opening it again, is addressed to, when this
+    /// account may. Nil for an entry that is not a thread.
+    public var resolve: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, path, line, resolved, outdated, verdict, author, at, comments
+        case id, path, line, resolved, outdated, verdict, author, at, comments, resolve
         case canReply = "can_reply"
     }
+
+    /// Said on a line, or on the pull request but with replies: a comment
+    /// on GitHub's conversation has neither, and is answered by quoting it.
+    public var isThread: Bool { path != nil || canReply || resolve != nil }
 }
 
 public struct PullCheck: Decodable, Equatable, Sendable {
@@ -724,6 +775,30 @@ extension TrackerCore {
         var args: [String: JSONValue] = ["tracker": .string(t.source.name), "repo": .string(repo), "id": .string(id), "body": .string(body)]
         if let thread { args["thread"] = .string(thread) }
         _ = try await call("pull_comment", args)
+    }
+
+    /// A comment that starts a thread on a line of one of its files.
+    public static func pullLineComment(_ t: StoredTracker, repo: String, id: String, body: String, on: PullLine) async throws {
+        _ = try await call("pull_line_comment", ["tracker": .string(t.source.name), "repo": .string(repo), "id": .string(id),
+                                                 "body": .string(body), "on": json(on)])
+    }
+
+    /// A comment of yours, rewritten. `comment` is its `PullComment.id`.
+    public static func pullEditComment(_ t: StoredTracker, repo: String, id: String, comment: String, body: String) async throws {
+        _ = try await call("pull_edit_comment", ["tracker": .string(t.source.name), "repo": .string(repo), "id": .string(id),
+                                                 "comment": .string(comment), "body": .string(body)])
+    }
+
+    public static func pullDeleteComment(_ t: StoredTracker, repo: String, id: String, comment: String) async throws {
+        _ = try await call("pull_delete_comment", ["tracker": .string(t.source.name), "repo": .string(repo), "id": .string(id),
+                                                   "comment": .string(comment)])
+    }
+
+    /// Resolve a thread, or with `resolved` false, open it again. `thread`
+    /// is its `PullThread.resolve`.
+    public static func pullResolve(_ t: StoredTracker, id: String, thread: String, resolved: Bool) async throws {
+        _ = try await call("pull_resolve", ["tracker": .string(t.source.name), "id": .string(id), "thread": .string(thread),
+                                            "resolved": .bool(resolved)])
     }
 
     /// `approved`, `suggestions`, `changes-requested`, `waiting`, `rejected`

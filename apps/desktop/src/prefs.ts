@@ -17,6 +17,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { CODE_SIZE, type CustomTheme, sanitizeTheme, ZOOM } from "./look";
+import { PULL_SORTS, TICKET_SORTS, type PullSort, type TicketSort } from "./inboxSort";
 import type { Appearance } from "./theme";
 
 /// One key, so a stray `hura.theme` from some future build cannot be mistaken
@@ -71,6 +72,9 @@ export type Prefs = {
   /// Which of the two the sidebar shows: your tickets or your pull requests.
   /// One at a time, so neither is scrolled past to reach the other.
   inboxView: InboxView;
+  /// The orders the tickets and pull requests pages are read in.
+  ticketSort: TicketSort;
+  pullSort: PullSort;
   /// Light, dark, or the system's. See `theme.ts`.
   appearance: Appearance;
   /// Terminals dark even when the window is light. See `theme.ts`.
@@ -146,6 +150,8 @@ export const DEFAULTS: Prefs = {
   treeOpen: true,
   inboxShut: [],
   inboxView: "tickets",
+  ticketSort: "updated",
+  pullSort: "updated",
   // The system's, as on the phone. Somebody who has run this window in dark for
   // as long as it had no other gets the same window unless their Mac is light.
   appearance: "system",
@@ -199,6 +205,8 @@ export function sanitize(stored: unknown): Prefs {
       : DEFAULTS.inboxShut,
     inboxView:
       raw.inboxView === "tickets" || raw.inboxView === "pulls" ? raw.inboxView : DEFAULTS.inboxView,
+    ticketSort: TICKET_SORTS.find((o) => o.value === raw.ticketSort)?.value ?? DEFAULTS.ticketSort,
+    pullSort: PULL_SORTS.find((o) => o.value === raw.pullSort)?.value ?? DEFAULTS.pullSort,
     appearance:
       raw.appearance === "system" || raw.appearance === "light" || raw.appearance === "dark"
         ? raw.appearance

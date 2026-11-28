@@ -101,6 +101,31 @@ struct TrackerCoreTests {
         #expect(pullRemarks(d).map { $0.said[0].body } == ["not yet"])
     }
 
+    /// What is yours to change, and which threads can be resolved, as
+    /// hura-core writes them -- and nothing of either from a hura cloud
+    /// that predates them, the shape `thread` above writes.
+    @Test func readsWhatIsYoursToChangeAndWhatCanBeResolved() throws {
+        let fresh = #"{"id":"5","path":"/a.rs","line":3,"resolved":false,"outdated":false,"verdict":null,"author":null,"at":null,"comments":[{"id":"5/1","author":{"name":"Tobias","me":true},"body":"![x](signed)","created":null,"edited":"2026-11-02T10:00:00Z","written":"![x](raw)","deletable":true}],"can_reply":true,"resolve":"5"}"#
+        let d = try pullDetail("[\(fresh),\(thread([("c1", "Ada", false, "old cloud")]))]")
+        let t = d.conversation[0]
+        #expect(t.resolve == "5")
+        #expect(t.comments[0].written == "![x](raw)")
+        #expect(t.comments[0].deletable)
+        #expect(t.comments[0].edited != nil)
+        let old = d.conversation[1]
+        #expect(old.resolve == nil)
+        #expect(old.comments[0].written == nil)
+        #expect(!old.comments[0].deletable)
+        #expect(old.isThread, "it can be replied to")
+    }
+
+    @Test func sendsALineAsHuraCoreReadsIt() throws {
+        let v = try TrackerCore.json(PullLine(path: "src/a.rs", line: 12, old: true))
+        #expect(v["path"]?.string == "src/a.rs")
+        #expect(v["line"] == .number(12))
+        #expect(v["old"] == .bool(true))
+    }
+
     @Test func sendsAnEditableAsHuraCoreReadsIt() throws {
         let v = try TrackerCore.json(FieldChange(id: "assignee", edit: .user(UserChoice(accountID: "a1", name: "Ann"), assignable: true)))
         #expect(v["edit"]?["kind"]?.string == "user")

@@ -148,6 +148,8 @@ import {
   Unplug,
   X,
   TextSelect,
+  TextQuote,
+  ArrowDownUp,
   MoveUp as MoveUpGlyph,
   MoveDown as MoveDownGlyph,
   Ellipsis,
@@ -319,6 +321,10 @@ export const MoveDown = MoveDownGlyph;
 export const Edit = Pencil;
 /// A ticket's comments, beside how many there are.
 export const Comments = MessageSquare;
+/// Quoting what somebody said into a new comment of your own.
+export const Quote = TextQuote;
+/// The order a list is read in, chosen from a menu.
+export const Sort = ArrowDownUp;
 /// The tickets screen's other half: trackers, their tokens and filters. Not
 /// the settings gear, which is the header's own destination.
 export const Setup = SlidersHorizontal;

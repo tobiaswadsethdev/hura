@@ -142,6 +142,14 @@ struct TicketView: View {
                             Button("Edit") { rewriting = c }
                         }
                     }
+                    // The same, where a long press finds it, as on a pull
+                    // request's comments.
+                    .contextMenu {
+                        if c.author?.me == true {
+                            Button("Edit", systemImage: "pencil") { rewriting = c }
+                            Button("Delete", systemImage: "trash", role: .destructive) { deleting = c }
+                        }
+                    }
                 }
                 CommentBox(prompt: "Add a comment (Markdown)", text: $draft, busy: busy == "comment") {
                     let text = draft
@@ -238,21 +246,6 @@ struct TicketView: View {
     }
 }
 
-extension ISO8601DateFormatter {
-    /// Trackers write their times with and without fractions of a second.
-    static func lenient(_ s: String) -> Date? {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = f.date(from: s) { return d }
-        f.formatOptions = [.withInternetDateTime]
-        if let d = f.date(from: s) { return d }
-        // Jira: 2026-10-30T21:00:00.000+0100
-        let j = DateFormatter()
-        j.locale = Locale(identifier: "en_US_POSIX")
-        j.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSSZ"
-        return j.date(from: s)
-    }
-}
 
 /// Writing a comment in Markdown, and what converting it would lose.
 struct CommentEditor: View {

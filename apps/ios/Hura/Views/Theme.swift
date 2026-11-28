@@ -239,7 +239,10 @@ struct CommentBox: View {
     let prompt: String
     @Binding var text: String
     let busy: Bool
+    /// Where focus is put from outside: a quote, say, brings the words here.
+    var focus: FocusState<Bool>.Binding?
     let send: () -> Void
+    @FocusState private var own: Bool
 
     private var ready: Bool { !busy && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -247,6 +250,7 @@ struct CommentBox: View {
         HStack(alignment: .bottom, spacing: 8) {
             TextField(prompt, text: $text, axis: .vertical)
                 .lineLimit(1...8)
+                .focused(focus ?? $own)
                 .foregroundStyle(.ink)
                 .padding(.vertical, 5)
             Button(action: send) {

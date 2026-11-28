@@ -14,7 +14,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use super::changes::{self, Seen};
-use super::{FieldChange, Inbox, PullFile, PullMerge, PullVerdict, Source, Stored};
+use super::{FieldChange, Inbox, PullFile, PullLine, PullMerge, PullVerdict, Source, Stored};
 
 /// One request, by its `op`.
 pub fn handle(request: &Value) -> Result<Value, String> {
@@ -97,6 +97,37 @@ pub fn handle(request: &Value) -> Result<Value, String> {
             arg("id")?,
             arg("body")?,
             request["thread"].as_str(),
+        )),
+        // A comment that starts a thread on a line of one of its files.
+        "pull_line_comment" => {
+            let on: PullLine = field(request, "on")?;
+            done(super::pull_line_comment(
+                &stored()?,
+                arg("repo")?,
+                arg("id")?,
+                arg("body")?,
+                &on,
+            ))
+        }
+        "pull_edit_comment" => done(super::pull_edit_comment(
+            &stored()?,
+            arg("repo")?,
+            arg("id")?,
+            arg("comment")?,
+            arg("body")?,
+        )),
+        "pull_delete_comment" => done(super::pull_delete_comment(
+            &stored()?,
+            arg("repo")?,
+            arg("id")?,
+            arg("comment")?,
+        )),
+        // `resolved` false opens it again.
+        "pull_resolve" => done(super::pull_resolve(
+            &stored()?,
+            arg("id")?,
+            arg("thread")?,
+            request["resolved"].as_bool().unwrap_or(true),
         )),
         "pull_vote" => {
             let verdict: PullVerdict = field(request, "verdict")?;

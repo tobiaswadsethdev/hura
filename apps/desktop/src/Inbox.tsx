@@ -34,6 +34,14 @@ import type { PullRequest as Pull } from "./gen/PullRequest";
 import type { Relation } from "./gen/Relation";
 import type { Session } from "./gen/Session";
 import type { Task } from "./gen/Task";
+import {
+  PULL_SORTS,
+  TICKET_SORTS,
+  sortPulls,
+  sortTickets,
+  type PullSort,
+  type TicketSort,
+} from "./inboxSort";
 import type { InboxView } from "./prefs";
 import type { PullStart } from "./Pull";
 import {
@@ -49,13 +57,14 @@ import {
   PullRequest,
   Refresh,
   Review,
+  Sort,
   Start,
   StateDot,
   Tracker,
 } from "./icons";
 import { pullName } from "./inboxNotify";
 import { openExternal } from "./open";
-import { ago, when } from "./Ticket";
+import { ago } from "./Ticket";
 
 /// The groups, in the order they are drawn, and what each is called.
 const GROUPS: { key: string; relation: Relation; label: string }[] = [
@@ -106,6 +115,9 @@ export function InboxBar({
   showing,
   showingPull,
   keys,
+  ticketSort,
+  pullSort,
+  onSort,
   onFold,
   onShut,
   onView,
@@ -143,6 +155,10 @@ export function InboxBar({
   showingPull: Pull | null;
   /// The shortcut that opens and closes this page, for the tooltips.
   keys: { label: string; aria: string };
+  /// The order each page's groups are read in.
+  ticketSort: TicketSort;
+  pullSort: PullSort;
+  onSort: (sort: { ticketSort: TicketSort } | { pullSort: PullSort }) => void;
   /// Close the page.
   onFold: () => void;
   onShut: (shut: string[]) => void;
@@ -158,8 +174,13 @@ export function InboxBar({
   onStart: (project: Project, task: Task) => void;
   onStartPull: (project: Project, pull: Pull, mode: PullStart) => void;
 }) {
-  const tasks = useMemo(() => newestFirst(inbox?.tasks ?? []), [inbox]);
-  const pulls = useMemo(() => newestFirst(inbox?.pulls ?? []), [inbox]);
+  const tasks = useMemo(() => sortTickets(inbox?.tasks ?? [], ticketSort), [inbox, ticketSort]);
+  const pulls = useMemo(() => sortPulls(inbox?.pulls ?? [], pullSort), [inbox, pullSort]);
+  const sortMenu = useButtonMenu();
+  const sortLabel =
+    view === "tickets"
+      ? TICKET_SORTS.find((o) => o.value === ticketSort)?.label
+      : PULL_SORTS.find((o) => o.value === pullSort)?.label;
 
 
   const none = trackers !== null && trackers.length === 0;
@@ -201,6 +222,27 @@ export function InboxBar({
             the agent's: the trackers being re-read is not an agent working. */}
         {reading && <span className="spin inbox-reading" role="status" aria-label="Loading" />}
         <span className="inbox-tools">
+          <button
+            className="quiet-icon"
+            title={`Sort: ${sortLabel}`}
+            disabled={none}
+            onClick={sortMenu(() => [
+              { heading: "Sort By" },
+              ...(view === "tickets"
+                ? TICKET_SORTS.map((o) => ({
+                    label: o.label,
+                    checked: o.value === ticketSort,
+                    run: () => onSort({ ticketSort: o.value }),
+                  }))
+                : PULL_SORTS.map((o) => ({
+                    label: o.label,
+                    checked: o.value === pullSort,
+                    run: () => onSort({ pullSort: o.value }),
+                  }))),
+            ])}
+          >
+            <Sort aria-label="Sort" />
+          </button>
           <button className="quiet-icon" title="Read Them Again" disabled={reading || none} onClick={onRefresh}>
             <Refresh aria-label="Refresh" />
           </button>
@@ -609,11 +651,6 @@ function Worktree({ session, onSelect }: { session: Session; onSelect: (name: st
       <span>{session.title ?? session.name}</span>
     </button>
   );
-}
-
-/// Newest first, by the tracker's own clock. Rows with no time go last.
-function newestFirst<T extends { updated: string | null }>(rows: T[]): T[] {
-  return [...rows].sort((a, b) => (when(b.updated) ?? 0) - (when(a.updated) ?? 0));
 }
 
 /// A Jira key, which a branch named after a ticket starts its last segment

@@ -2,13 +2,122 @@ import HuraKit
 import SwiftUI
 
 /// A pull request in full: what it is, its checks and reviewers, its
-/// conversation (with replies), a review to give, merging it now or once it
-/// can, and its files. Read with
-/// the tracker's own token, as the desktop reads it.
+/// conversation (replies, resolving a thread, rewriting or deleting what you
+/// said), a review to give, merging it now or once it can, and its files,
+/// with a comment on any line of them. Read with the tracker's own token, as
+/// the desktop reads it.
+
 /// A pull request's images, once per launch: it is read again on every
 /// refresh, and its images with it.
 @MainActor enum PullPictures {
     static var cache: [String: Picture] = [:]
+}
+
+/// One pull request as read, shared by its screen and the screens pushed from
+/// it, so that a reply under a file's line is in the conversation, and the
+/// other way round, without either reading it again for itself.
+@MainActor @Observable final class PullStore {
+    var detail: PullDetail?
+    var error: String?
+    /// Which change is in flight: `merge`, `vote`, `comment`, `line`, a
+    /// thread's or a comment's id.
+    var busy: String?
+    @ObservationIgnored private var source: (tracker: StoredTracker, pull: PullRequestSummary)?
+
+    func load(_ tracker: StoredTracker?, _ pull: PullRequestSummary) async {
+        guard let tracker else {
+            error = "No tracker called \(pull.tracker) in your account."
+            return
+        }
+        source = (tracker, pull)
+        do {
+            detail = try await TrackerCore.pull(tracker, repo: pull.repo, id: pull.id)
+            error = nil
+        } catch {
+            self.error = error.userMessage
+        }
+    }
+
+    /// One change, then the pull request read again: the answer to a change
+    /// is whether it worked, and the pull request says what it now is.
+    func act(_ key: String, _ work: @escaping (StoredTracker, PullRequestSummary) async throws -> Void) async throws {
+        guard let source else { return }
+        busy = key
+        defer { busy = nil }
+        try await work(source.tracker, source.pull)
+        await load(source.tracker, source.pull)
+    }
+
+    /// The threads on one file, by its path as either forge writes it.
+    func threads(on path: String) -> [PullThread] {
+        (detail?.conversation ?? []).filter { $0.path.map(barePath) == barePath(path) }
+    }
+}
+
+/// Azure DevOps starts a path with `/`, in its threads and its files alike,
+/// and GitHub does not.
+func barePath(_ path: String) -> String {
+    path.hasPrefix("/") ? String(path.dropFirst()) : path
+}
+
+/// What is being written or deleted from one screen, and what went wrong:
+/// each screen that shows threads has its own, since a sheet belongs to the
+/// screen it is presented from.
+@MainActor @Observable final class PullWriting {
+    var replying: PullThread?
+    var rewriting: PullComment?
+    var deleting: PullComment?
+    var failed: String?
+
+    func run(_ store: PullStore, _ key: String, _ work: @escaping (StoredTracker, PullRequestSummary) async throws -> Void) {
+        Task {
+            do { try await store.act(key, work) } catch { failed = error.userMessage }
+        }
+    }
+}
+
+extension View {
+    /// The sheets for replying, rewriting and deleting, and what went wrong.
+    func pullWriting(_ writing: PullWriting, store: PullStore) -> some View {
+        modifier(PullWritingSheets(writing: writing, store: store))
+    }
+}
+
+private struct PullWritingSheets: ViewModifier {
+    @Bindable var writing: PullWriting
+    let store: PullStore
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: $writing.replying) { t in
+                CommentEditor(title: "Reply", text: "", lost: []) { text in
+                    writing.run(store, t.id) {
+                        try await TrackerCore.pullComment($0, repo: $1.repo, id: $1.id, body: text, thread: t.id)
+                    }
+                }
+            }
+            .sheet(item: $writing.rewriting) { c in
+                CommentEditor(title: "Edit Comment", text: c.written ?? "", lost: []) { text in
+                    guard let id = c.id else { return }
+                    writing.run(store, id) {
+                        try await TrackerCore.pullEditComment($0, repo: $1.repo, id: $1.id, comment: id, body: text)
+                    }
+                }
+            }
+            .confirmationDialog("Delete your comment?", isPresented: Binding(get: { writing.deleting != nil },
+                                                                             set: { if !$0 { writing.deleting = nil } }),
+                                titleVisibility: .visible, presenting: writing.deleting) { c in
+                Button("Delete", role: .destructive) {
+                    guard let id = c.id else { return }
+                    writing.run(store, id) {
+                        try await TrackerCore.pullDeleteComment($0, repo: $1.repo, id: $1.id, comment: id)
+                    }
+                }
+            } message: { _ in
+                Text("It goes from the forge, for everybody. There is no undo.")
+            }
+            .failure($writing.failed)
+    }
 }
 
 struct PullView: View {
@@ -17,13 +126,17 @@ struct PullView: View {
     @Environment(TrackersModel.self) private var trackers
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
-    @State private var detail: PullDetail?
-    @State private var error: String?
+    @State private var store = PullStore()
+    @State private var writing = PullWriting()
     @State private var failed: String?
-    @State private var busy: String?
     @State private var tab = 0
     @State private var draft = ""
-    @State private var replying: PullThread?
+    @FocusState private var composing: Bool
+    /// Settled threads are most of a long review; what is read for is what
+    /// is still open.
+    @AppStorage("pull.hideResolved") private var hideResolved = false
+    /// A thread's file, pushed from the conversation.
+    @State private var spot: FileSpot?
     @State private var voting = false
     @State private var merging: MergeSheet.Mode?
     @State private var cancelling = false
@@ -31,9 +144,11 @@ struct PullView: View {
     @State private var told: String?
 
     private var stored: StoredTracker? { trackers.tracker(named: pull.tracker) }
+    private var detail: PullDetail? { store.detail }
+    private var busy: String? { store.busy }
 
     var body: some View {
-        Loaded(value: detail, error: error) { d in
+        Loaded(value: store.detail, error: store.error) { d in
             CanvasForm {
                 DetailHeader(overline: "\(d.key) · \(d.repo)", title: d.title) {
                     WordChip(d.state, color: d.state == "open" ? Color.ok : nil)
@@ -69,7 +184,7 @@ struct PullView: View {
                 if tab == 0 {
                     conversation(d)
                 } else if let stored {
-                    PullFilesSection(tracker: stored, pull: pull)
+                    PullFilesSection(tracker: stored, pull: pull, store: store)
                 }
             }
         }
@@ -116,11 +231,12 @@ struct PullView: View {
         }
         .task { await load() }
         .refreshable { await load() }
-        .sheet(item: $replying) { t in
-            CommentEditor(title: "Reply", text: "", lost: []) { text in
-                change(t.id) { try await TrackerCore.pullComment($0, repo: pull.repo, id: pull.id, body: text, thread: t.id) }
+        .navigationDestination(item: $spot) { spot in
+            if let stored {
+                PullFileAtPath(tracker: stored, pull: pull, store: store, spot: spot).toolbar(.hidden, for: .tabBar)
             }
         }
+        .pullWriting(writing, store: store)
         .sheet(item: $merging) { mode in
             if let d = detail, let m = d.merging {
                 MergeSheet(mode: mode, kind: d.kind, base: d.base, merging: m) { how, deleteBranch in
@@ -164,9 +280,9 @@ struct PullView: View {
     /// on it, leaving out the ones that agent has been sent before.
     private func tell(_ on: (server: Server, name: String)) {
         guard let stored else { return }
-        busy = "tell"
+        store.busy = "tell"
         Task {
-            defer { busy = nil }
+            defer { store.busy = nil }
             do {
                 let message = try await ReviewToAgent.send(stored, pull: pull, to: on.server, session: on.name)
                 told = message.isEmpty ? "Nothing new: it has been told everything still open." : "Sent to \(on.name)."
@@ -216,12 +332,24 @@ struct PullView: View {
             }
         }
         if let m = d.merging { mergeSection(d, m) }
+        let threads = d.conversation.filter(\.isThread)
+        let resolved = threads.filter(\.resolved).count
+        let shown = hideResolved ? d.conversation.filter { !$0.resolved } : d.conversation
         Section {
             if d.older > 0 {
                 Text("\(d.older) older thread\(d.older == 1 ? "" : "s") not shown").font(.caption).foregroundStyle(.dim)
             }
-            ForEach(d.conversation) { t in thread(t) }
-            CommentBox(prompt: "Comment (Markdown)", text: $draft, busy: busy == "comment") {
+            if d.conversation.isEmpty {
+                Text("Nothing said yet").foregroundStyle(.dim)
+            } else if shown.isEmpty {
+                Text("Every thread is resolved").foregroundStyle(.dim)
+            }
+            ForEach(shown, id: \.rowKey) { t in
+                PullEntryRow(thread: t, store: store, writing: writing,
+                             quote: t.isThread ? nil : { quote($0) },
+                             show: t.path.map { path in { spot = FileSpot(path: path, line: t.line) } })
+            }
+            CommentBox(prompt: "Comment (Markdown)", text: $draft, busy: busy == "comment", focus: $composing) {
                 let body = draft
                 change("comment") {
                     try await TrackerCore.pullComment($0, repo: pull.repo, id: pull.id, body: body, thread: nil)
@@ -229,8 +357,31 @@ struct PullView: View {
                 }
             }
         } header: {
-            Text("Conversation")
+            HStack {
+                Text("Conversation")
+                if !threads.isEmpty {
+                    Text("· \(threads.count - resolved) open").foregroundStyle(.dim)
+                }
+                Spacer()
+                if resolved > 0 {
+                    Button(hideResolved ? "Show Resolved" : "Hide Resolved") { hideResolved.toggle() }
+                        .font(.caption)
+                        .textCase(nil)
+                }
+            }
         }
+    }
+
+    /// GitHub has no replies to a comment on the pull request itself, so the
+    /// way to answer one is the forge's own: quote it in a new one.
+    private func quote(_ c: PullComment) {
+        let quoted = c.body.trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map { $0.isEmpty ? ">" : "> \($0)" }
+            .joined(separator: "\n")
+        let now = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        draft = (now.isEmpty ? "" : now + "\n\n") + quoted + "\n\n"
+        composing = true
     }
 
     @ViewBuilder
@@ -284,50 +435,6 @@ struct PullView: View {
         }
     }
 
-    private func thread(_ t: PullThread) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if t.path != nil || t.resolved || t.outdated || t.verdict != nil || busy == t.id {
-                HStack(spacing: 6) {
-                    if let path = t.path {
-                        Text("\(path)\(t.line.map { ":\($0)" } ?? "")")
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.dim)
-                            .lineLimit(1)
-                            .truncationMode(.head)
-                    }
-                    if t.resolved { WordChip("resolved", color: Color.ok) }
-                    if t.outdated { WordChip("outdated") }
-                    if let v = t.verdict { WordChip(verdictSaid(v), color: verdictColor(v)) }
-                    Spacer()
-                    if busy == t.id { Spinner().foregroundStyle(Color.dim) }
-                }
-            }
-            ForEach(Array(t.comments.enumerated()), id: \.offset) { _, c in
-                VStack(alignment: .leading, spacing: 4) {
-                    Byline(name: c.author?.name ?? "Someone", me: c.author?.me ?? false, when: ago(c.created))
-                    MarkdownText(text: c.body)
-                }
-            }
-        }
-        .padding(.vertical, 2)
-        .swipeActions {
-            if t.canReply { Button("Reply") { replying = t }.tint(Color.accentColor) }
-        }
-        .contextMenu {
-            if t.canReply { Button("Reply", systemImage: "arrowshape.turn.up.left") { replying = t } }
-        }
-    }
-
-    /// A verdict in the colour of what it means for the author.
-    private func verdictColor(_ v: String) -> Color {
-        switch v {
-        case "approved", "suggestions": Color.ok
-        case "changes-requested", "rejected": Color.bad
-        case "waiting": Color.attention
-        default: Color.dim
-        }
-    }
-
     private func checkIcon(_ s: String) -> Glyph {
         switch s {
         case "passing": .passing
@@ -347,30 +454,143 @@ struct PullView: View {
     }
 
     private func load() async {
-        guard let stored else {
-            error = "No tracker called \(pull.tracker) in your account."
-            return
-        }
-        do {
-            detail = try await TrackerCore.pull(stored, repo: pull.repo, id: pull.id)
-            error = nil
-        } catch {
-            self.error = error.userMessage
-        }
+        await store.load(stored, pull)
     }
 
     private func change(_ key: String, _ work: @escaping (StoredTracker) async throws -> Void) {
-        guard let stored else { return }
-        busy = key
         Task {
-            defer { busy = nil }
-            do {
-                try await work(stored)
-                await load()
-            } catch {
-                failed = error.userMessage
+            do { try await store.act(key) { t, _ in try await work(t) } } catch { failed = error.userMessage }
+        }
+    }
+}
+
+/// A file and a line in it, to open from a thread.
+struct FileSpot: Hashable {
+    let path: String
+    let line: Int?
+}
+
+extension PullThread {
+    /// Unique in a conversation, which `id` is not: a comment on GitHub's
+    /// conversation has none.
+    var rowKey: String { "\(id):\(at ?? ""):\(comments.first?.id ?? "")" }
+}
+
+/// One entry of a pull request's conversation: a review's verdict, a comment,
+/// or a thread on a line or on the pull request. A resolved thread starts
+/// folded to where it was and who started it, and opens when tapped.
+///
+/// Swiping replies or resolves; a comment's own menu has the rest: quoting
+/// it, showing it in its file, copying it, and rewriting or deleting yours.
+struct PullEntryRow: View {
+    let thread: PullThread
+    let store: PullStore
+    let writing: PullWriting
+    /// Only where there is a composer to quote into.
+    var quote: ((PullComment) -> Void)?
+    /// Only where the file is not already what is shown.
+    var show: (() -> Void)?
+    @State private var unfolded = false
+
+    private var t: PullThread { thread }
+    private var folded: Bool { t.resolved && !unfolded }
+    private var busy: Bool { store.busy != nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if t.path != nil || (t.isThread && t.resolved) {
+                HStack(spacing: 6) {
+                    if let path = t.path {
+                        Text("\(barePath(path))\(t.line.map { ":\($0)" } ?? "")")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.dim)
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                    } else {
+                        Text("On the pull request").font(.caption).foregroundStyle(.dim)
+                    }
+                    if t.resolved { WordChip("resolved", color: Color.ok) }
+                    if t.outdated { WordChip("outdated") }
+                    Spacer()
+                    if [t.id, t.resolve].contains(store.busy) { Spinner().foregroundStyle(Color.dim) }
+                    if t.resolved {
+                        Image(systemName: folded ? "chevron.right" : "chevron.down")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.dimmer)
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { if t.resolved { withAnimation { unfolded.toggle() } } }
+            }
+            if folded {
+                if let first = t.comments.first {
+                    Text("\(first.author?.name ?? "Someone")\(t.comments.count > 1 ? " and \(t.comments.count - 1) more" : "")")
+                        .font(.caption)
+                        .foregroundStyle(.dim)
+                }
+            } else if t.comments.isEmpty, let v = t.verdict {
+                HStack(spacing: 6) {
+                    Byline(name: t.author?.name ?? "Someone", me: t.author?.me ?? false, when: ago(t.at))
+                    WordChip(verdictSaid(v), color: verdictColor(v))
+                }
+            } else {
+                ForEach(Array(t.comments.enumerated()), id: \.offset) { _, c in said(c) }
             }
         }
+        .swipeActions {
+            if t.canReply, !folded { Button("Reply") { writing.replying = t }.tint(Color.accentColor) }
+            if let r = t.resolve {
+                Button(t.resolved ? "Reopen" : "Resolve") { resolve(r, !t.resolved) }
+                    .tint(t.resolved ? Color.dim : Color.ok)
+                    .disabled(busy)
+            }
+        }
+    }
+
+    private func said(_ c: PullComment) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Byline(name: c.author?.name ?? "Someone", me: c.author?.me ?? false, when: ago(c.created),
+                       note: c.edited != nil ? "· edited" : nil)
+                if let v = t.verdict { WordChip(verdictSaid(v), color: verdictColor(v)) }
+                Spacer()
+                if let id = c.id, store.busy == id { Spinner().foregroundStyle(Color.dim) }
+            }
+            MarkdownText(text: c.body)
+        }
+        .contextMenu {
+            if t.canReply { Button("Reply", systemImage: "arrowshape.turn.up.left") { writing.replying = t } }
+            if let quote { Button("Quote", systemImage: "text.quote") { quote(c) } }
+            if let r = t.resolve {
+                Button(t.resolved ? "Reopen Thread" : "Resolve Thread",
+                       systemImage: t.resolved ? "arrow.uturn.backward.circle" : "checkmark.circle") { resolve(r, !t.resolved) }
+                    .disabled(busy)
+            }
+            if let show { Button("Show in the File", glyph: .diff) { show() } }
+            Button("Copy Text", systemImage: "doc.on.doc") { UIPasteboard.general.string = c.body }
+            if c.written != nil, c.id != nil {
+                Button("Edit", systemImage: "pencil") { writing.rewriting = c }.disabled(busy)
+            }
+            if c.deletable, c.id != nil {
+                Button("Delete", systemImage: "trash", role: .destructive) { writing.deleting = c }.disabled(busy)
+            }
+        }
+    }
+
+    private func resolve(_ thread: String, _ resolved: Bool) {
+        writing.run(store, thread) { t, pull in
+            try await TrackerCore.pullResolve(t, id: pull.id, thread: thread, resolved: resolved)
+        }
+    }
+}
+
+/// A verdict in the colour of what it means for the author.
+func verdictColor(_ v: String) -> Color {
+    switch v {
+    case "approved", "suggestions": Color.ok
+    case "changes-requested", "rejected": Color.bad
+    case "waiting": Color.attention
+    default: Color.dim
     }
 }
 
@@ -521,10 +741,12 @@ private struct VoteSheet: View {
     }
 }
 
-/// A pull request's files, each opening its diff.
+/// A pull request's files, each opening its diff, with how many threads are
+/// on it.
 private struct PullFilesSection: View {
     let tracker: StoredTracker
     let pull: PullRequestSummary
+    let store: PullStore
     @State private var files: PullFiles?
     @State private var error: String?
 
@@ -532,12 +754,22 @@ private struct PullFilesSection: View {
         Section {
             if let files {
                 ForEach(files.files) { f in
+                    let threads = store.threads(on: f.path)
+                    let open = threads.filter { !$0.resolved }.count
                     NavigationLink {
-                        PullFileDiffView(tracker: tracker, files: files, file: f).toolbar(.hidden, for: .tabBar)
+                        PullFileDiffView(tracker: tracker, pull: pull, store: store, files: files, file: f)
+                            .toolbar(.hidden, for: .tabBar)
                     } label: {
                         HStack {
                             ChangeRow(file: ChangedFile(path: f.path, change: f.change))
                             Spacer()
+                            if !threads.isEmpty {
+                                Label("\(open > 0 ? open : threads.count)", glyph: .reviewComment)
+                                    .labelStyle(.titleAndIcon)
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(open > 0 ? Color.warn : Color.dim)
+                                    .accessibilityLabel("\(threads.count) threads, \(open) open")
+                            }
                             if let a = f.additions, let d = f.deletions {
                                 (Text("+\(a)").foregroundStyle(Color.ok) + Text(" −\(d)").foregroundStyle(Color.bad))
                                     .font(.caption.monospacedDigit())
@@ -560,17 +792,59 @@ private struct PullFilesSection: View {
     }
 }
 
+/// The file a thread is on, opened from the conversation: its files read to
+/// find it, then its diff at the thread's line.
+private struct PullFileAtPath: View {
+    let tracker: StoredTracker
+    let pull: PullRequestSummary
+    let store: PullStore
+    let spot: FileSpot
+    @State private var files: PullFiles?
+    @State private var error: String?
+
+    var body: some View {
+        Loaded(value: files, error: error) { files in
+            if let file = files.files.first(where: { barePath($0.path) == barePath(spot.path) }) {
+                PullFileDiffView(tracker: tracker, pull: pull, store: store, files: files, file: file, line: spot.line)
+            } else {
+                ContentUnavailableView("Not among its files", image: Glyph.diff.name,
+                                       description: Text("\(barePath(spot.path)) has changed since, or is past the files the forge lists."))
+            }
+        }
+        .task {
+            do { files = try await TrackerCore.pullFiles(tracker, repo: pull.repo, id: pull.id) } catch {
+                self.error = error.userMessage
+            }
+        }
+    }
+}
+
 /// One file of a pull request, both sides as one column, drawn as the
-/// session's diff is.
+/// session's diff is: its threads under the lines they are on, and a tap on
+/// a line to start one there.
 private struct PullFileDiffView: View {
     let tracker: StoredTracker
+    let pull: PullRequestSummary
+    let store: PullStore
     let files: PullFiles
     let file: PullFile
+    /// One to scroll to once it is shown.
+    var line: Int?
     @State private var diff: FileDiff?
     @State private var model: DiffModel?
     @State private var error: String?
     @State private var jump: String?
+    @State private var writing = PullWriting()
+    /// The threads' sheet's own: its replies are presented from it.
+    @State private var listed = PullWriting()
+    @State private var commenting: UnifiedDiff.Line?
+    @State private var draft = ""
+    @State private var listing = false
+    @FocusState private var typing: Bool
     @AppStorage(DiffModel.hideWhitespaceKey) private var hideWhitespace = true
+    @AppStorage("diff.wrap") private var wrap = false
+
+    private var threads: [PullThread] { store.threads(on: file.path) }
 
     var body: some View {
         Loaded(value: diff, error: error) { diff in
@@ -587,9 +861,14 @@ private struct PullFileDiffView: View {
                         .frame(maxWidth: .infinity)
                         .padding(6)
                         .background(.bar)
-                    DiffLines(model: model, jump: $jump)
-                        // Compared again, its folds are in other places.
-                        .id(hideWhitespace)
+                    DiffLines(model: model, jump: $jump, tap: { line in
+                        draft = ""
+                        commenting = line
+                    }) { line, layout in
+                        remarks(line, layout)
+                    }
+                    // Compared again, its folds are in other places.
+                    .id(hideWhitespace)
                 }
             }
         }
@@ -601,6 +880,9 @@ private struct PullFileDiffView: View {
                     Button("Previous Change", systemImage: "chevron.up") { jump = model?.step(-1, from: jump) }
                     Button("Next Change", systemImage: "chevron.down") { jump = model?.step(1, from: jump) }
                 }
+                if !threads.isEmpty {
+                    Button("Threads", glyph: .reviewComment) { listing = true }
+                }
                 Menu {
                     DiffStyleMenu()
                     Button("Copy Path", systemImage: "doc.on.doc") { UIPasteboard.general.string = file.path }
@@ -609,11 +891,57 @@ private struct PullFileDiffView: View {
                 }
             }
         }
+        .sheet(item: $commenting) { line in
+            NavigationStack {
+                Form {
+                    Section {
+                        Text(line.text).font(.caption.monospaced())
+                    } header: {
+                        Text("\(barePath(file.path)):\(line.new ?? line.old ?? 0)\(line.new == nil ? " (as it was)" : "")")
+                    }
+                    Section {
+                        TextField("Comment (Markdown)", text: $draft, axis: .vertical)
+                            .lineLimit(3...10)
+                            .focused($typing)
+                            .onAppear { typing = true }
+                    } footer: {
+                        Text("Starts a thread on this line of the pull request, for everybody on it.")
+                    }
+                }
+                .navigationTitle("Comment")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { commenting = nil } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Comment") { send(line) }
+                            .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $listing) {
+            NavigationStack {
+                List {
+                    ForEach(threads, id: \.rowKey) { t in
+                        PullEntryRow(thread: t, store: store, writing: listed)
+                    }
+                }
+                .navigationTitle("Threads on \((file.path as NSString).lastPathComponent)")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { listing = false } }
+                }
+                .pullWriting(listed, store: store)
+            }
+        }
+        .pullWriting(writing, store: store)
         .task {
             do {
                 let d = try await TrackerCore.pullFile(tracker, files: files, file: file)
                 model = DiffModel(original: d.original, modified: d.modified, hideWhitespace: hideWhitespace)
                 diff = d
+                if let line { jump = model?.all.first { $0.new == line }?.id }
             } catch {
                 self.error = error.userMessage
             }
@@ -623,6 +951,51 @@ private struct PullFileDiffView: View {
             guard let diff else { return }
             model = DiffModel(original: diff.original, modified: diff.modified, hideWhitespace: hideWhitespace)
             jump = nil
+        }
+    }
+
+    private func send(_ line: UnifiedDiff.Line) {
+        let body = draft
+        // A line the pull request removes is only on the side it was.
+        let on = PullLine(path: file.path, line: line.new ?? line.old ?? 0, old: line.new == nil)
+        commenting = nil
+        writing.run(store, "line") { t, pull in
+            try await TrackerCore.pullLineComment(t, repo: pull.repo, id: pull.id, body: body, on: on)
+        }
+    }
+
+    /// The threads on a line, under it: both forges count a thread's line on
+    /// the file as it is now, unless it is on one the pull request removes.
+    /// Tapped, they open in full, where they are replied to.
+    @ViewBuilder
+    private func remarks(_ line: UnifiedDiff.Line, _ layout: DiffLayout) -> some View {
+        let here = line.new.map { n in threads.filter { $0.line == n } } ?? []
+        ForEach(here, id: \.rowKey) { t in
+            Button { listing = true } label: {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(glyph: .reviewComment).foregroundStyle(t.resolved ? Color.dim : Color.accentColor)
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let first = t.comments.first {
+                            Text("\(first.author?.name ?? "Someone")\(t.comments.count > 1 ? " · \(t.comments.count) comments" : "")\(t.resolved ? " · resolved" : "")")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.dim)
+                            Text(first.body)
+                                .font(.caption)
+                                .lineLimit(t.resolved ? 1 : 4)
+                        }
+                    }
+                    // A width of its own when the diff scrolls sideways:
+                    // there is no edge for the text to wrap at.
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: wrap ? .infinity : 260, alignment: .leading)
+                }
+                .padding(6)
+                .background((t.resolved ? Color.dim : Color.accentColor).opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, layout.indent)
+            .padding(.trailing, 8)
+            .padding(.vertical, 2)
         }
     }
 }
