@@ -19,6 +19,8 @@ struct ChatView: View {
     /// until it is, and that is not news: the chat says what is happening, so
     /// a banner saying the server cannot be reached would be a false alarm.
     var preparing = false
+    /// The agent the session runs, whose mark is on the model's pill.
+    var agent: String?
     /// The open pull request the session is on: a bar over the composer.
     var pull: PullRequestSummary?
     /// The session's figures, asked for when the context ring is opened: the
@@ -636,7 +638,7 @@ struct ChatView: View {
             HStack(spacing: 4) {
                 attachMenu
                 ModeMenu(chat: chat)
-                ModelMenu(chat: chat)
+                ModelMenu(chat: chat, agent: agent)
                 Spacer(minLength: 0)
                 // Text only: a file isn't something the server keeps for later.
                 if onSchedule != nil, later == nil, attached.isEmpty, !isShell, branchFrom == nil {
@@ -941,6 +943,7 @@ private struct FollowsReply: View {
 /// chat around it is drawn again with every word Claude writes.
 private struct ModelMenu: View {
     let chat: Chat
+    let agent: String?
 
     @ViewBuilder
     var body: some View {
@@ -973,6 +976,8 @@ private struct ModelMenu: View {
                 }
             } label: {
                 HStack(spacing: 4) {
+                    // Which agent the model is for, as the desktop's pill has it.
+                    AgentMark(agent: agent, size: 15)
                     if let model = modelLabel {
                         Text(model).foregroundStyle(Color.ink)
                     }

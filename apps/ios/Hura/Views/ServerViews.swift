@@ -951,7 +951,8 @@ private struct GroupNamingAlert: ViewModifier {
 /// A worktree as T3 Code's card: its title at full weight, with its state as
 /// a glyph and a word on the right, or its age when there is nothing to say;
 /// under it the branch and what else is true about it -- its pull request,
-/// that it is not sandboxed, messages waiting to be said to it -- and, when
+/// that it is not sandboxed, messages waiting to be said to it, the mark of
+/// the agent it runs -- and, when
 /// there is something to say, what the agent is waiting on or why it failed.
 struct SessionRow: View {
     let session: Session
@@ -1006,6 +1007,9 @@ struct SessionRow: View {
                         .foregroundStyle(Color.warn)
                         .accessibilityLabel("Worktree on the server, not isolated")
                 }
+                // Which agent it runs, last on the line, as the desktop's
+                // sidebar has it.
+                AgentMark(agent: session.agent, size: 13).opacity(0.6)
             }
             .font(.footnote)
             .foregroundStyle(.dim)
