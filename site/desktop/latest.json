@@ -1,10 +1,10 @@
 {
-  "version": "0.61.1",
-  "pub_date": "2026-11-27T16:04:40Z",
+  "version": "0.61.2",
+  "pub_date": "2026-11-28T18:13:46Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUb0RBL2d2cDFMWHA3OCtIRlBjVTUxOHVIbUgvbllWYllCc0ZBOTlaZUhBNGx5TERtcEpvSCtYajhLVEp6eTV1NFp6Rmh5R2MzcDBXbWZTbFdNZXR2RHhJN28rNThhd1E4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1Nzk1NDgwCWZpbGU6aHVyYV8wLjYxLjFfeDY0LXNldHVwLmV4ZQptT1cwVm9jSW1UbVFYenlZK2tPaXpOV3B0VHRIRytmdHExV0VxT2ZqdXcrRFA3S25NSjBjRjZUK3RRVTkvUmliemsybnUwQnR5cU5CdFBtalVTR2hCQT09Cg==",
-      "url": "https://github.com/tobiaswadsethdev/hura/releases/download/desktop-v0.61.1/hura-desktop-v0.61.1-x86_64-pc-windows-msvc-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUb0RBL2d2cDFMWGlQUlZ0NkNYVUYxbDhqcUlxRnFMczNXZHBOYktGUlc1S1JmM21OYXNCQ3RtdzRSWGlPUXdIdzJGZktmdXJJSGZaMTBwZXFMSlQwNktCN0RwVlRPZkE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1ODg5NjI2CWZpbGU6aHVyYV8wLjYxLjJfeDY0LXNldHVwLmV4ZQpMRlF3MENZeXRoU1FQNjFWc3JFRWZtSURtK3o4OEh3RXFtbFdtNXRndCtid3FtanNpY2wyR1lzWmxIS0pVYnFtWG9UNWZTMDNrdndQd3cyZThmT1dCQT09Cg==",
+      "url": "https://github.com/tobiaswadsethdev/hura/releases/download/desktop-v0.61.2/hura-desktop-v0.61.2-x86_64-pc-windows-msvc-setup.exe"
     }
   }
 }
