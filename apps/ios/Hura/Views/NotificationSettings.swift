@@ -40,7 +40,7 @@ struct NotificationSettings: View {
             .disabled(!canChange)
             if isOn, encrypted {
                 Label("Encrypted end to end", systemImage: "lock.fill")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.dim)
             }
             if isOn {
                 ForEach(shownKinds, id: \.key) { kind in

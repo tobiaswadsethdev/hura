@@ -50,7 +50,7 @@ struct AppSettingsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            CanvasForm {
                 Section {
                     Picker("Appearance", selection: $appearance) {
                         ForEach(Appearance.allCases) { Text($0.label).tag($0) }

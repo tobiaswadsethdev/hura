@@ -34,29 +34,37 @@ struct PullView: View {
 
     var body: some View {
         Loaded(value: detail, error: error) { d in
-            List {
+            CanvasForm {
+                DetailHeader(overline: "\(d.key) · \(d.repo)", title: d.title) {
+                    WordChip(d.state, color: d.state == "open" ? Color.ok : nil)
+                    if d.draft { WordChip("draft") }
+                    if d.conflicts { WordChip("conflicts", color: Color.warn) }
+                    Spacer(minLength: 0)
+                    if let a = d.additions, let r = d.deletions {
+                        Text("+\(a)").foregroundStyle(Color.ok).monospacedDigit()
+                        Text("−\(r)").foregroundStyle(Color.bad).monospacedDigit()
+                    }
+                }
                 Section {
-                    Text(d.title).font(.headline).textSelection(.enabled)
-                    HStack(spacing: 8) {
-                        Text(d.state).font(.caption.weight(.semibold))
-                            .foregroundStyle(d.state == "open" ? Color.ok : d.state == "merged" ? .purple : .secondary)
-                        if d.draft { Text("draft").font(.caption) }
-                        if d.conflicts { Label("conflicts", glyph: .warning).font(.caption).foregroundStyle(Color.warn) }
-                        Spacer()
-                        if let a = d.additions, let r = d.deletions {
-                            Text("+\(a)").foregroundStyle(Color.ok).font(.caption.monospacedDigit())
-                            Text("−\(r)").foregroundStyle(Color.bad).font(.caption.monospacedDigit())
+                    LabeledContent("Branch") {
+                        Text("\(d.branch) → \(d.base)").font(.footnote.monospaced()).lineLimit(1).truncationMode(.middle)
+                    }
+                    if let a = d.author {
+                        LabeledContent("Author") {
+                            HStack(spacing: 6) {
+                                ProjectMonogram(name: a.name, size: 18)
+                                Text(a.me ? "\(a.name) (you)" : a.name)
+                            }
                         }
                     }
-                    LabeledContent("Branch") { Text("\(d.branch) → \(d.base)").font(.caption) }
-                    if let a = d.author { LabeledContent("Author", value: a.me ? "\(a.name) (you)" : a.name) }
-                    ForEach(d.warnings, id: \.self) { Text($0).font(.caption).foregroundStyle(Color.warn) }
+                    ForEach(d.warnings, id: \.self) { Label($0, glyph: .warning).font(.footnote).foregroundStyle(Color.warn) }
                 }
                 Picker("Show", selection: $tab) {
                     Text("Conversation").tag(0)
                     Text("Files\(d.changedFiles.map { " · \($0)" } ?? "")").tag(1)
                 }
                 .pickerStyle(.segmented)
+                .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
                 if tab == 0 {
                     conversation(d)
@@ -172,7 +180,7 @@ struct PullView: View {
     private func conversation(_ d: PullDetail) -> some View {
         Section("Description") {
             if d.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Text("No description").foregroundStyle(.secondary)
+                Text("No description").foregroundStyle(.dim)
             } else {
                 MarkdownText(text: d.body)
             }
@@ -182,8 +190,8 @@ struct PullView: View {
                 ForEach(Array(d.checks.enumerated()), id: \.offset) { _, c in
                     HStack {
                         Image(glyph: checkIcon(c.state)).foregroundStyle(checkColor(c.state))
-                        Text(c.name).font(.callout)
-                        if c.required { Text("required").font(.caption2).foregroundStyle(.secondary) }
+                        Text(c.name).font(.callout).foregroundStyle(.ink)
+                        if c.required { WordChip("required") }
                         Spacer()
                         if let url = c.url.flatMap(URL.init(string:)) {
                             Button { openURL(url) } label: { Image(systemName: "arrow.up.right.square") }.buttonStyle(.borderless)
@@ -195,28 +203,29 @@ struct PullView: View {
         if !d.reviewers.isEmpty {
             Section("Reviewers") {
                 ForEach(Array(d.reviewers.enumerated()), id: \.offset) { _, r in
-                    LabeledContent(r.who.me ? "\(r.who.name) (you)" : r.who.name, value: verdictSaid(r.verdict) + (r.required ? " · required" : ""))
+                    HStack(spacing: 8) {
+                        ProjectMonogram(name: r.who.name, size: 22)
+                        Text(r.who.me ? "\(r.who.name) (you)" : r.who.name).foregroundStyle(.ink).lineLimit(1)
+                        if r.required { WordChip("required") }
+                        Spacer(minLength: 8)
+                        Text(verdictSaid(r.verdict))
+                            .font(.footnote)
+                            .foregroundStyle(verdictColor(r.verdict))
+                    }
                 }
             }
         }
         if let m = d.merging { mergeSection(d, m) }
         Section {
             if d.older > 0 {
-                Text("\(d.older) older thread\(d.older == 1 ? "" : "s") not shown").font(.caption).foregroundStyle(.secondary)
+                Text("\(d.older) older thread\(d.older == 1 ? "" : "s") not shown").font(.caption).foregroundStyle(.dim)
             }
             ForEach(d.conversation) { t in thread(t) }
-            VStack(alignment: .leading) {
-                TextField("Comment (Markdown)", text: $draft, axis: .vertical).lineLimit(2...8)
-                HStack {
-                    Spacer()
-                    Button("Comment") {
-                        let body = draft
-                        change("comment") {
-                            try await TrackerCore.pullComment($0, repo: pull.repo, id: pull.id, body: body, thread: nil)
-                            await MainActor.run { draft = "" }
-                        }
-                    }
-                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy != nil)
+            CommentBox(prompt: "Comment (Markdown)", text: $draft, busy: busy == "comment") {
+                let body = draft
+                change("comment") {
+                    try await TrackerCore.pullComment($0, repo: pull.repo, id: pull.id, body: body, thread: nil)
+                    await MainActor.run { draft = "" }
                 }
             }
         } header: {
@@ -235,16 +244,16 @@ struct PullView: View {
                                  auto.method.map(words.method),
                                  auto.deleteBranch ? "deletes the branch" : nil].compactMap { $0 }
                     if !parts.isEmpty {
-                        Text(parts.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                        Text(parts.joined(separator: " · ")).font(.caption).foregroundStyle(.dim)
                     }
                 }
                 Button(words.cancel, systemImage: "xmark.circle", role: .destructive) { cancelling = true }
                     .disabled(busy != nil)
             }
             if d.draft {
-                Text("A draft can't be merged until it's published.").font(.callout).foregroundStyle(.secondary)
+                Text("A draft can't be merged until it's published.").font(.callout).foregroundStyle(.dim)
             } else if m.methods.isEmpty {
-                Text("This account can't merge it.").font(.callout).foregroundStyle(.secondary)
+                Text("This account can't merge it.").font(.callout).foregroundStyle(.dim)
             } else {
                 if d.conflicts {
                     Label("It conflicts with \(d.base), so it can't merge as it stands.", glyph: .warning)
@@ -276,29 +285,46 @@ struct PullView: View {
     }
 
     private func thread(_ t: PullThread) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                if let path = t.path {
-                    Text("\(path)\(t.line.map { ":\($0)" } ?? "")").font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+        VStack(alignment: .leading, spacing: 8) {
+            if t.path != nil || t.resolved || t.outdated || t.verdict != nil || busy == t.id {
+                HStack(spacing: 6) {
+                    if let path = t.path {
+                        Text("\(path)\(t.line.map { ":\($0)" } ?? "")")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.dim)
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                    }
+                    if t.resolved { WordChip("resolved", color: Color.ok) }
+                    if t.outdated { WordChip("outdated") }
+                    if let v = t.verdict { WordChip(verdictSaid(v), color: verdictColor(v)) }
+                    Spacer()
+                    if busy == t.id { Spinner().foregroundStyle(Color.dim) }
                 }
-                if t.resolved { Text("resolved").font(.caption2).foregroundStyle(Color.ok) }
-                if t.outdated { Text("outdated").font(.caption2).foregroundStyle(.secondary) }
-                if let v = t.verdict { Text(verdictSaid(v)).font(.caption2.weight(.semibold)) }
-                Spacer()
-                if busy == t.id { Spinner().foregroundStyle(Color.dim) }
             }
             ForEach(Array(t.comments.enumerated()), id: \.offset) { _, c in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(c.author.map { $0.me ? "\($0.name) (you)" : $0.name } ?? "Someone").font(.caption.weight(.semibold))
+                VStack(alignment: .leading, spacing: 4) {
+                    Byline(name: c.author?.name ?? "Someone", me: c.author?.me ?? false, when: ago(c.created))
                     MarkdownText(text: c.body)
                 }
             }
         }
+        .padding(.vertical, 2)
         .swipeActions {
             if t.canReply { Button("Reply") { replying = t }.tint(Color.accentColor) }
         }
         .contextMenu {
             if t.canReply { Button("Reply", systemImage: "arrowshape.turn.up.left") { replying = t } }
+        }
+    }
+
+    /// A verdict in the colour of what it means for the author.
+    private func verdictColor(_ v: String) -> Color {
+        switch v {
+        case "approved", "suggestions": Color.ok
+        case "changes-requested", "rejected": Color.bad
+        case "waiting": Color.attention
+        default: Color.dim
         }
     }
 
@@ -316,7 +342,7 @@ struct PullView: View {
         case "passing": Color.ok
         case "failing": Color.bad
         case "pending": Color.working
-        default: .secondary
+        default: Color.dim
         }
     }
 
@@ -420,7 +446,7 @@ private struct MergeSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            CanvasForm {
                 Picker("Merge type", selection: $how) {
                     ForEach(merging.methods, id: \.self) { Text(words.method($0)).tag($0) }
                 }
@@ -468,7 +494,7 @@ private struct VoteSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            CanvasForm {
                 if let mine { Section { LabeledContent("Your vote now", value: verdictSaid(mine)) } }
                 Picker("Verdict", selection: $verdict) {
                     ForEach(offers, id: \.self) { Text(verdictGive($0)).tag($0) }
@@ -513,12 +539,13 @@ private struct PullFilesSection: View {
                             ChangeRow(file: ChangedFile(path: f.path, change: f.change))
                             Spacer()
                             if let a = f.additions, let d = f.deletions {
-                                Text("+\(a) −\(d)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                                (Text("+\(a)").foregroundStyle(Color.ok) + Text(" −\(d)").foregroundStyle(Color.bad))
+                                    .font(.caption.monospacedDigit())
                             }
                         }
                     }
                 }
-                if files.truncated { Text("Only the first files are listed.").font(.caption).foregroundStyle(.secondary) }
+                if files.truncated { Text("Only the first files are listed.").font(.caption).foregroundStyle(.dim) }
             } else if let error {
                 Text(error).foregroundStyle(Color.bad).font(.callout)
             } else {
@@ -554,7 +581,7 @@ private struct PullFileDiffView: View {
                 VStack(spacing: 0) {
                     Text(file.oldPath.map { "\($0) → \(file.path)" } ?? "\(diff.originalLabel) → \(diff.modifiedLabel)")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.dim)
                         .lineLimit(1)
                         .truncationMode(.head)
                         .frame(maxWidth: .infinity)
@@ -624,7 +651,7 @@ struct PullChip: View {
             ChecksMark(checks: pull.checks)
         }
         .font(.caption.weight(.medium))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.dim)
         .fixedSize()
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Pull request \(pullName(pull))")
@@ -641,20 +668,18 @@ struct PullBar: View {
         NavigationLink(value: pull) {
             HStack(spacing: 8) {
                 Image(glyph: .pullRequest)
-                    .foregroundStyle(pull.draft ? Color.secondary : Color.ok)
+                    .foregroundStyle(pull.draft ? Color.dim : Color.ok)
                 Text(pull.key).fontWeight(.semibold)
-                Text(pull.title).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                Text(pull.title).foregroundStyle(.dim).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 4)
                 if pull.conflicts { Image(glyph: .warning).foregroundStyle(Color.warn).accessibilityLabel("Conflicts") }
                 ChecksMark(checks: pull.checks)
                 if let r = pull.review {
-                    Text(reviewWord(r))
-                        .foregroundStyle(r == "approved" ? Color.ok : r == "changes-requested" ? Color.bad : .secondary)
-                        .fixedSize()
+                    ReviewWord(review: r).fixedSize()
                 } else if pull.draft {
-                    Text("draft").foregroundStyle(.secondary)
+                    Text("draft").foregroundStyle(.dim)
                 }
-                Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
+                Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.dimmer)
             }
             .font(.footnote)
             .padding(.horizontal, 14)

@@ -496,6 +496,16 @@ struct ChatView: View {
         e == "xhigh" ? "Extra High" : e.prefix(1).uppercased() + e.dropFirst()
     }
 
+    /// The same, shorter, for the composer's pill when the line has no room
+    /// for the whole: the menu still says it in full.
+    static func shortEffortName(_ e: String) -> String {
+        switch e {
+        case "xhigh": "X-High"
+        case "medium": "Med"
+        default: effortName(e)
+        }
+    }
+
     /// Attach, and put what is written aside: T3 Code's stash is a key on the
     /// desktop, and here one more thing the `+` holds.
     private var attachMenu: some View {
@@ -589,10 +599,10 @@ struct ChatView: View {
     }
 
     /// T3 Code's composer: one card of glass over the conversation, with the
-    /// drawer on its top edge, what is attached, the message, and under it a
-    /// line of what it goes with -- attach on the left; the model and its
-    /// effort, the permission mode, how full the context is, and the round
-    /// send or stop on the right.
+    /// drawer on its top edge, what is attached, the message, and under it
+    /// two lines: attach and send later on the left, the round send or stop
+    /// on the right; and under a hairline the permission mode, the model and
+    /// its effort, and how full the context is.
     private var composer: some View {
         VStack(alignment: .leading, spacing: 0) {
             drawer
@@ -635,32 +645,42 @@ struct ChatView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 14)
                 .padding(.bottom, 10)
+            // Two lines under the message, as one was too many things to
+            // fit: what to do with it -- attach, later, send -- where the
+            // thumb is, and under a hairline what the conversation is set to
+            // and how full it is, which is read more than it is changed.
             HStack(spacing: 4) {
                 attachMenu
-                ModeMenu(chat: chat)
-                ModelMenu(chat: chat, agent: agent)
-                Spacer(minLength: 0)
                 // Text only: a file isn't something the server keeps for later.
                 if onSchedule != nil, later == nil, attached.isEmpty, !isShell, branchFrom == nil {
                     Button { later = .now.addingTimeInterval(60 * 60) } label: {
                         Image(systemName: "calendar.badge.clock")
                             .font(.body)
                             .foregroundStyle(Color.dim)
-                            .frame(width: 30, height: 32)
+                            .frame(width: 32, height: 32)
                     }
                     .accessibilityLabel("Send later")
                 }
+                Spacer(minLength: 0)
                 if chat.status == "compacting" {
                     Text("compacting").font(.caption).foregroundStyle(Color.dim).lineLimit(1)
-                }
-                if chat.loaded {
-                    ContextRing(percentage: chat.contextPercentage, size: chat.contextSize, usage: usage)
                 }
                 sendButton
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 8)
             .padding(.bottom, 8)
+            Divider().overlay(Color.line)
+            HStack(spacing: 2) {
+                ModeMenu(chat: chat)
+                ModelMenu(chat: chat, agent: agent)
+                Spacer(minLength: 0)
+                if chat.loaded {
+                    ContextRing(percentage: chat.contextPercentage, size: chat.contextSize, usage: usage)
+                }
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 6)
         }
         .clipShape(RoundedRectangle(cornerRadius: Radius.composer, style: .continuous))
         .glass(in: RoundedRectangle(cornerRadius: Radius.composer, style: .continuous))
@@ -975,17 +995,9 @@ private struct ModelMenu: View {
                     }
                 }
             } label: {
-                HStack(spacing: 4) {
-                    // Which agent the model is for, as the desktop's pill has it.
-                    AgentMark(agent: agent, size: 15)
-                    if let model = modelLabel {
-                        Text(model).foregroundStyle(Color.ink)
-                    }
-                    if let effort = chat.effort {
-                        Text(ChatView.effortName(effort)).foregroundStyle(Color.dim)
-                    }
-                }
-                .modifier(Chip())
+                ModelLabel(agent: agent, model: modelLabel, effort: chat.effort,
+                           models: chat.models.map(\.displayName), efforts: chat.models.flatMap(\.efforts) + chat.efforts)
+                    .modifier(Chip())
             }
             // The model first, as the pill says it, though the menu opens
             // upwards from the bottom of the screen.
@@ -999,6 +1011,64 @@ private struct ModelMenu: View {
     private var modelLabel: String? {
         guard let model = chat.model else { return chat.models.first?.displayName }
         return chat.models.first { $0.value == model }?.displayName ?? modelName(model)
+    }
+}
+
+/// The pill's words: the model and its effort. As wide as the widest the menu
+/// can make them, so picking another changes the words and not the pill,
+/// which otherwise grew and shrank under the finger. Where the line has no
+/// room for the widest in full, the effort is said shorter, and where it has
+/// none for that, left out.
+private struct ModelLabel: View {
+    let agent: String?
+    let model: String?
+    let effort: String?
+    /// Every model and effort the menu offers, to make room for the widest.
+    let models: [String]
+    let efforts: [String]
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            roomy(ChatView.effortName)
+            roomy(ChatView.shortEffortName)
+            // The model alone, cut short if it must be: the last resort is
+            // laid out in whatever room there is.
+            HStack(spacing: 4) {
+                AgentMark(agent: agent, size: 15)
+                if let model { Text(model).foregroundStyle(Color.ink) }
+            }
+        }
+    }
+
+    /// The words with room kept for the widest model and the widest effort,
+    /// each said by `say`.
+    private func roomy(_ say: @escaping (String) -> String) -> some View {
+        HStack(spacing: 4) {
+            // Which agent the model is for, as the desktop's pill has it.
+            AgentMark(agent: agent, size: 15)
+            HStack(spacing: 4) {
+                ZStack { ForEach(unique(models + [model].compactMap { $0 }), id: \.self) { Text($0) } }
+                let all = unique(efforts + [effort].compactMap { $0 })
+                if !all.isEmpty {
+                    ZStack { ForEach(all, id: \.self) { Text(say($0)) } }
+                }
+            }
+            .hidden()
+            .accessibilityHidden(true)
+            .overlay(alignment: .leading) {
+                HStack(spacing: 4) {
+                    if let model { Text(model).foregroundStyle(Color.ink) }
+                    if let effort { Text(say(effort)).foregroundStyle(Color.dim) }
+                }
+                .fixedSize()
+            }
+        }
+        .fixedSize()
+    }
+
+    private func unique(_ words: [String]) -> [String] {
+        var seen = Set<String>()
+        return words.filter { seen.insert($0).inserted }
     }
 }
 

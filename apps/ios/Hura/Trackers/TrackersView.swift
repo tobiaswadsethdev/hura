@@ -28,38 +28,35 @@ struct TrackersView: View {
     }
 
     private var list: some View {
-        List {
+        CanvasForm {
             Section {
                 if model.trackers.isEmpty {
-                    Text("None yet").foregroundStyle(.secondary)
+                    Text("None yet").foregroundStyle(.dim)
                 }
                 ForEach(model.trackers, id: \.source.name) { t in
                     Button { editing = t.source.name } label: {
-                        HStack {
+                        HStack(spacing: 12) {
+                            GlyphTile(glyph: t.source.kind == "git-hub" || t.source.kind == "azure-dev-ops" ? .pullRequest : .tracker,
+                                      size: 30)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(t.source.name)
-                                Text(where_(t.source)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                Text(t.source.name).foregroundStyle(.ink)
+                                Text(where_(t.source)).font(.caption).foregroundStyle(.dim).lineLimit(1)
                                 if !t.source.jqlFilters.isEmpty {
                                     Text(t.source.jqlFilters.map(\.name).joined(separator: " · "))
-                                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                        .font(.caption).foregroundStyle(.dim).lineLimit(1)
                                 }
                                 if t.hasToken, let hooks = t.webhooks {
-                                    Text(hooks).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                    Text(hooks).font(.caption).foregroundStyle(.dim).lineLimit(2)
                                 }
                             }
                             Spacer()
                             if let who = t.connected {
-                                Text(t.hasToken ? who : "connect again")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(t.hasToken ? Color.ok : Color.bad)
+                                WordChip(t.hasToken ? who : "connect again", color: t.hasToken ? Color.ok : Color.bad)
                             } else {
-                                Text(t.hasToken ? "token stored" : "NO token")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(t.hasToken ? Color.ok : Color.bad)
+                                WordChip(t.hasToken ? "token stored" : "no token", color: t.hasToken ? Color.ok : Color.bad)
                             }
                         }
                     }
-                    .tint(.primary)
                     .swipeActions {
                         Button("Forget", role: .destructive) {
                             Task {
@@ -166,7 +163,7 @@ struct AddTrackerView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            CanvasForm {
                 Picker("Kind", selection: $kind) {
                     Text("GitHub").tag("git-hub")
                     Text("Azure DevOps").tag("azure-dev-ops")
@@ -275,7 +272,7 @@ private struct TrackerSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            CanvasForm {
                 Section {
                     Toggle("Tickets I Created", isOn: $showCreated)
                 } footer: {

@@ -399,7 +399,7 @@ struct WorktreeView: View {
     // MARK: Details
 
     private var details: some View {
-        List {
+        CanvasForm {
             if let session {
                 let report = server.reports[session.name]
                 Section {
@@ -414,7 +414,7 @@ struct WorktreeView: View {
                     LabeledContent("Agent", value: session.isChat ? "Chat" : "Terminal")
                     if session.isWorktree {
                         LabeledContent("Runs") {
-                            Text("On the server, not isolated").foregroundStyle(.orange)
+                            Text("On the server, not isolated").foregroundStyle(Color.warn)
                         }
                     }
                     if let policy = session.policy { LabeledContent("Network policy", value: policy) }
@@ -433,7 +433,7 @@ struct WorktreeView: View {
                 }
                 if let failure = session.failure {
                     Section("Why it failed") {
-                        Text(failure).font(.callout.monospaced()).foregroundStyle(.red).textSelection(.enabled)
+                        Text(failure).font(.callout.monospaced()).foregroundStyle(Color.bad).textSelection(.enabled)
                     }
                 }
                 // A terminal session's prompt is answered in its terminal; a

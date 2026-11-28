@@ -42,7 +42,7 @@ private struct SignInForm: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        Form {
+        CanvasForm {
             Section {
                 if let sentTo = account.codeSentTo {
                     LabeledContent("Sent to", value: sentTo)
@@ -135,12 +135,20 @@ private struct SignedIn: View {
     @State private var exported: URL?
 
     var body: some View {
-        List {
+        CanvasForm {
+            // Who is signed in, as a server's row says what it is.
             Section {
-                LabeledContent("Signed in as", value: account.name)
-                if let plan = account.account?.plan {
-                    LabeledContent("Plan", value: plan.capitalized)
+                HStack(spacing: 12) {
+                    GlyphTile(glyph: .account)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(account.name).font(.headline).foregroundStyle(.ink).lineLimit(1)
+                        Text((account.account?.plan).map { "hura cloud · \($0.capitalized)" } ?? "hura cloud")
+                            .font(.subheadline)
+                            .foregroundStyle(.dim)
+                    }
                 }
+                .padding(.vertical, 2)
+                .accessibilityElement(children: .combine)
             }
             Section("Devices") {
                 ForEach(account.devices) { d in
@@ -197,12 +205,12 @@ private struct DeviceRow: View {
     let device: CloudDevice
 
     var body: some View {
-        HStack {
-            Image(glyph: icon).foregroundStyle(.secondary).frame(width: 24)
+        HStack(spacing: 12) {
+            GlyphTile(glyph: icon, size: 30)
             VStack(alignment: .leading, spacing: 2) {
-                Text(device.name)
+                Text(device.name).foregroundStyle(.ink)
                 Text(device.current ? "This device" : "Last seen \(device.lastSeenAt.formatted(.relative(presentation: .named)))")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.dim)
             }
         }
     }

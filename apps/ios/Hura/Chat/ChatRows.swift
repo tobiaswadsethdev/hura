@@ -45,6 +45,9 @@ struct Elapsed: View {
             if s >= after {
                 Text(ChatFormat.duration(Int64(max(0, s) * 1000)))
                     .font(.caption.monospacedDigit())
+                    // Never wrapped: beside a long label, the label gives way
+                    // and the time keeps its line.
+                    .fixedSize()
                     // Read out once, not every second.
                     .accessibilityHidden(true)
             }

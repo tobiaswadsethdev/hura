@@ -30,7 +30,7 @@ struct TicketView: View {
                     // Its documents' images are attachments of this tracker's.
                     .environment(\.docTracker, stored)
             } else {
-                List {
+                CanvasForm {
                     header
                     Section {
                         Button("Open in the Browser", systemImage: "safari") { openURL(URL(string: task.url)!) }
@@ -80,45 +80,39 @@ struct TicketView: View {
         .failure($failed)
     }
 
+    /// Where it is from and what it is, on the canvas over its fields.
     private var header: some View {
-        Section {
-            Text(task.title).font(.headline)
-            LabeledContent("Status", value: task.status)
-            LabeledContent("Type", value: task.itemType)
-            LabeledContent("Tracker", value: task.tracker)
+        DetailHeader(overline: "\(task.key) · \(task.tracker)", title: task.title) {
+            WordChip(task.status)
+            WordChip(task.itemType)
         }
     }
 
     private func content(_ issue: TrackerIssue) -> some View {
-        List {
+        CanvasForm {
+            DetailHeader(overline: "\(issue.key) · \(issue.tracker)", title: issue.title) {
+                statusMenu(issue)
+                WordChip(issue.itemType)
+                if let p = issue.priority { WordChip(p) }
+                Spacer(minLength: 0)
+                Text(ago(issue.updated)).foregroundStyle(.dimmer)
+            }
             Section {
-                Text(issue.title).font(.headline).textSelection(.enabled)
-                LabeledContent("Status") {
-                    Menu {
-                        ForEach(transitions) { t in
-                            Button(t.name == t.to ? t.to : "\(t.name) → \(t.to)") {
-                                change("status") { try await TrackerCore.transition($0, key: task.key, id: t.id) }
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text(issue.status)
-                            if busy == "status" { Spinner().foregroundStyle(Color.dim) } else { Image(systemName: "chevron.up.chevron.down").font(.caption) }
-                        }
+                LabeledContent("Assignee") { personValue(issue.assignee) }
+                if let r = issue.reporter { LabeledContent("Reporter") { personValue(r) } }
+                if !issue.labels.isEmpty {
+                    LabeledContent("Labels") {
+                        HStack(spacing: 4) { ForEach(issue.labels, id: \.self) { WordChip($0) } }
                     }
-                    .disabled(transitions.isEmpty)
                 }
-                LabeledContent("Type", value: issue.itemType)
-                if let p = issue.priority { LabeledContent("Priority", value: p) }
-                LabeledContent("Assignee", value: issue.assignee.map(person) ?? "Unassigned")
-                if let r = issue.reporter { LabeledContent("Reporter", value: person(r)) }
-                if !issue.labels.isEmpty { LabeledContent("Labels", value: issue.labels.joined(separator: ", ")) }
-                if let parent = issue.parent { LabeledContent("Parent", value: "\(parent.key) \(parent.title)") }
+                if let parent = issue.parent {
+                    LabeledContent("Parent") { Text("\(parent.key) \(parent.title)").lineLimit(1) }
+                }
                 if let due = issue.due { LabeledContent("Due", value: due) }
                 ForEach(issue.custom) { f in
                     if case let .array(blocks) = f.doc, !blocks.isEmpty {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(f.name).foregroundStyle(.secondary)
+                            Text(f.name).foregroundStyle(.dim)
                             DocView(blocks: f.doc)
                         }
                     } else {
@@ -133,14 +127,15 @@ struct TicketView: View {
                 ForEach(issue.comments) { c in
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Text(c.author.map(person) ?? "Someone").font(.caption.weight(.semibold))
-                            Text(when(c.created)).font(.caption).foregroundStyle(.secondary)
-                            if c.edited != nil { Text("· edited").font(.caption).foregroundStyle(.secondary) }
+                            Byline(name: c.author?.name ?? "Someone", me: c.author?.me ?? false, when: when(c.created),
+                                   note: c.edited != nil ? "· edited" : nil)
                             Spacer()
                             if busy == "comment:\(c.id)" { Spinner().foregroundStyle(Color.dim) }
                         }
                         DocView(blocks: c.body)
+                            .foregroundStyle(.ink)
                     }
+                    .padding(.vertical, 2)
                     .swipeActions {
                         if c.author?.me == true {
                             Button("Delete", role: .destructive) { deleting = c }
@@ -148,24 +143,57 @@ struct TicketView: View {
                         }
                     }
                 }
-                VStack(alignment: .leading) {
-                    TextField("Add a comment (Markdown)", text: $draft, axis: .vertical).lineLimit(2...8)
-                    HStack {
-                        Spacer()
-                        Button("Comment") {
-                            let text = draft
-                            change("comment") {
-                                try await TrackerCore.comment($0, key: task.key, markdown: text)
-                                await MainActor.run { draft = "" }
-                            }
-                        }
-                        .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy == "comment")
+                CommentBox(prompt: "Add a comment (Markdown)", text: $draft, busy: busy == "comment") {
+                    let text = draft
+                    change("comment") {
+                        try await TrackerCore.comment($0, key: task.key, markdown: text)
+                        await MainActor.run { draft = "" }
                     }
                 }
             } header: {
                 Text(issue.commentsTotal > issue.comments.count
                      ? "Comments · latest \(issue.comments.count) of \(issue.commentsTotal)"
                      : "Comments · \(issue.comments.count)")
+            }
+        }
+    }
+
+    /// Its status as a chip that moves it: a menu of where it can go.
+    private func statusMenu(_ issue: TrackerIssue) -> some View {
+        Menu {
+            ForEach(transitions) { t in
+                Button(t.name == t.to ? t.to : "\(t.name) → \(t.to)") {
+                    change("status") { try await TrackerCore.transition($0, key: task.key, id: t.id) }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(issue.status)
+                if busy == "status" {
+                    Spinner().foregroundStyle(Color.dim)
+                } else if !transitions.isEmpty {
+                    Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
+                }
+            }
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.ink)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Color.surface2, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.line, lineWidth: 1))
+        }
+        .disabled(transitions.isEmpty)
+        .accessibilityLabel("Status: \(issue.status)")
+        .accessibilityHint(transitions.isEmpty ? "" : "Moves the ticket")
+    }
+
+    private func personValue(_ p: IssuePerson?) -> some View {
+        HStack(spacing: 6) {
+            if let p {
+                ProjectMonogram(name: p.name, size: 18)
+                Text(person(p)).lineLimit(1)
+            } else {
+                Text("Unassigned")
             }
         }
     }
@@ -243,7 +271,7 @@ struct CommentEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            CanvasForm {
                 TextField("Markdown", text: $text, axis: .vertical).lineLimit(5...20)
                 if !lost.isEmpty {
                     Section {
@@ -296,9 +324,9 @@ struct DocImage: View {
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                     .accessibilityLabel(name)
             } else if failed {
-                Label("\(name) (not read)", systemImage: "photo").font(.caption).foregroundStyle(.secondary)
+                Label("\(name) (not read)", systemImage: "photo").font(.caption).foregroundStyle(.dim)
             } else {
-                Label(name, systemImage: "photo").font(.caption).foregroundStyle(.secondary)
+                Label(name, systemImage: "photo").font(.caption).foregroundStyle(.dim)
             }
         }
         .task(id: id) { await load() }
@@ -331,7 +359,7 @@ struct DocView: View {
             if case let .array(list) = blocks, !list.isEmpty {
                 ForEach(Array(list.enumerated()), id: \.offset) { _, b in block(b) }
             } else {
-                Text("Nothing written").foregroundStyle(.secondary)
+                Text("Nothing written").foregroundStyle(.dim)
             }
         }
     }
@@ -364,10 +392,11 @@ struct DocView: View {
                 .font(.caption.monospaced())
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6)))
+                .background(Color.sunken, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).strokeBorder(Color.line, lineWidth: 1)))
         case "quote", "panel":
             return AnyView(HStack(spacing: 8) {
-                Rectangle().fill(Color.secondary.opacity(0.4)).frame(width: 3)
+                Rectangle().fill(Color.lineStrong).frame(width: 3)
                 DocView(blocks: b["content"] ?? .array([]))
             })
         case "expand":

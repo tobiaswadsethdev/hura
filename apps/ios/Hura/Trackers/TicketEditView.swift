@@ -20,7 +20,7 @@ struct TicketEditView: View {
     var body: some View {
         NavigationStack {
             Loaded(value: form, error: form == nil ? error : nil) { form in
-                Form {
+                CanvasForm {
                     if let error { Section { Text(error).foregroundStyle(Color.bad).font(.callout) } }
                     ForEach(form.fields) { f in
                         Section {
@@ -89,7 +89,7 @@ struct TicketEditView: View {
         case let .user(v, assignable):
             UserPicker(tracker: tracker, key: key, assignable: assignable, value: v) { set(f, .user($0, assignable: assignable)) }
         case let .readOnly(v):
-            Text(v).foregroundStyle(.secondary)
+            Text(v).foregroundStyle(.dim)
         }
     }
 
@@ -135,7 +135,7 @@ private struct UserPicker: View {
 
     var body: some View {
         HStack {
-            Text(value?.name ?? "Nobody").foregroundStyle(value == nil ? .secondary : .primary)
+            Text(value?.name ?? "Nobody").foregroundStyle(value == nil ? Color.dim : Color.ink)
             Spacer()
             if value != nil { Button("Clear") { pick(nil) }.font(.caption) }
         }

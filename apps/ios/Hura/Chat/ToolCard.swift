@@ -160,9 +160,9 @@ struct ToolCard: View {
                 }
             }
         } else if call.stopped {
-            Text("stopped").font(.caption).foregroundStyle(Color.dimmer)
+            Text("stopped").font(.caption).foregroundStyle(Color.dimmer).fixedSize()
         } else if call.failed {
-            Text("failed").font(.caption).foregroundStyle(Color.bad)
+            Text("failed").font(.caption).foregroundStyle(Color.bad).fixedSize()
         }
     }
 

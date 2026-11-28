@@ -237,7 +237,8 @@ conversations = {
                   "I'll weight heading matches three times over body text."),
         tool("t4", "Edit", file_path="/sandbox/repo/docs/.vitepress/theme/search.ts", old_string=RANK_OLD, new_string=RANK_NEW),
         result("t4", "The file /sandbox/repo/docs/.vitepress/theme/search.ts has been updated."),
-        tool("t5", "Bash", command="npm test -- search", description="Run the search tests"),
+        # Running, with a title long enough to crowd the time beside it.
+        tool("t5", "Bash", command="npm test -- search", description="Run the search tests with the new heading weights"),
     ],
     "relay-tls": [
         prompt("The relay drops every phone's connection when its certificate renews. Rotate it without dropping anyone.", "u1"),
@@ -296,8 +297,10 @@ ASKS = {
                         "can_remember": False, "default_to_no": False, "agent": None}],
 }
 
-MODELS = [{"value": v, "display_name": d, "description": "", "resolved": None, "efforts": ["low", "medium", "high"]}
-          for v, d in [("opus", "Opus 5.5"), ("sonnet", "Sonnet 5.5"), ("haiku", "Haiku 5.5")]]
+# Opus takes the efforts above high, as Claude Code offers them.
+MODELS = [{"value": v, "display_name": d, "description": "", "resolved": None, "efforts": e}
+          for v, d, e in [("opus", "Opus 5.5", ["low", "medium", "high", "xhigh", "max"]),
+                          ("sonnet", "Sonnet 5.5", ["low", "medium", "high"]), ("haiku", "Haiku 5.5", ["low", "medium", "high"])]]
 
 # A few of Claude Code's own, and a skill, for the composer's `/` menu.
 SLASH_COMMANDS = [{"name": n, "description": d, "argument_hint": h, "aliases": a} for n, d, h, a in [
@@ -701,9 +704,15 @@ class H(BaseHTTPRequestHandler):
                     continue
                 # A message said in a conversation comes back as your prompt and
                 # a one-line answer, so a side chat's first words and an edited
-                # message show; nothing else a chat is told does anything.
+                # message show; a new model, effort or mode comes back as the
+                # chat's state, so the composer's pills can be watched changing.
+                # Nothing else a chat is told does anything.
                 if req.get("do") == "chat" and req.get("id") in chats:
                     cmd = req.get("command", {})
+                    if cmd.get("op") in ("model", "effort", "mode"):
+                        state = chats[req["id"]]["state"]
+                        state[cmd["op"]] = cmd.get(cmd["op"])
+                        send({"is": "chat", "id": req["id"], "frame": {"t": "state", "state": state}})
                     if cmd.get("op") == "send":
                         said = chats[req["id"]]
                         for ev in [prompt(cmd.get("text", ""), f"u-said-{said['seq'] + 1}"),
@@ -740,7 +749,7 @@ class H(BaseHTTPRequestHandler):
                 send({"is": "opened", "id": cid})
                 if kind == "chat":
                     frames = chat_frames(name, cid, ch.get("conv"))
-                    chats[cid] = {"seq": frames[0]["frame"]["seq"]}
+                    chats[cid] = {"seq": frames[0]["frame"]["seq"], "state": frames[1]["frame"]["state"]}
                     for frame in frames: send(frame)
                 elif kind == "status":
                     send({"is": "status", "id": cid, "poll": poll(name)})
@@ -819,6 +828,55 @@ trackers = [
     {"source": {"kind": "git-hub", "name": "github", "repo": None, "hide_created": False, "jql_filters": []},
      "token_set": False, "connected": "@tobias"},
 ]
+# A ticket and a pull request in full, for the screens that open from the
+# inbox: whichever one is asked for, drawn from its row there.
+para = lambda text: {"type": "paragraph", "content": [{"type": "text", "text": text}]}
+me, sam = {"name": "Tobias", "me": True}, {"name": "Sam", "me": False}
+def issue(key):
+    t = next((t for t in inbox["tasks"] if t["key"] == key), inbox["tasks"][0])
+    return {"tracker": t["tracker"], "kind": "jira", "key": key, "title": t["title"], "url": t["url"],
+            "status": t["status"], "stage": "doing", "item_type": t["item_type"], "priority": "High",
+            "assignee": me, "reporter": sam, "labels": ["checkout", "payments"], "parent": {"key": "SHOP-300", "title": "Checkout v2"},
+            "created": iso(200), "updated": t["updated"], "due": None,
+            "description": [para("The total is rounded per line before tax is added, so a cart of many cheap items comes out a few cents off."),
+                            {"type": "heading", "level": 3, "content": [{"type": "text", "text": "To reproduce"}]},
+                            {"type": "list", "ordered": True, "items": [{"content": [para("Add 7 items at $0.33")]}, {"content": [para("Go to checkout")]}]},
+                            {"type": "code", "text": "total = round(sum(lines)) * (1 + tax)"}],
+            "custom": [{"id": "customfield_1", "name": "Story points", "value": "3", "doc": []}],
+            "comments": [{"id": "1", "author": sam, "created": iso(30), "edited": None, "body": [para("Seen it on the Swedish store too; VAT makes it worse.")]},
+                         {"id": "2", "author": me, "created": iso(5), "edited": iso(4), "body": [para("Rounding once, after tax. PR #231.")],
+                          "markdown": {"text": "Rounding once, after tax. PR #231.", "lost": []}}],
+            "comments_total": 2}
+transitions = [{"id": "11", "name": "To Do", "to_id": "1", "to": "To Do", "stage": "todo"},
+               {"id": "31", "name": "Review", "to_id": "3", "to": "In Review", "stage": "doing"},
+               {"id": "41", "name": "Done", "to_id": "4", "to": "Done", "stage": "done"}]
+def pull_detail(n):
+    p = next((p for p in inbox["pulls"] if p["id"] == n), inbox["pulls"][0])
+    mine = not p["review_requested"]
+    return {"tracker": "github", "kind": "git-hub", "id": n, "key": p["key"], "repo": p["repo"], "title": p["title"],
+            "url": p["url"], "state": "open", "draft": p["draft"], "conflicts": p["conflicts"], "fork": False,
+            "author": me if mine else sam, "branch": p["branch"], "base": "main", "created": iso(40), "updated": p["updated"],
+            "body": "Rounds the total once, after tax, instead of each line before it.\n\n- `cart.total()` sums unrounded lines\n- tests for 7 × $0.33 with 25% VAT",
+            "additions": 48, "deletions": 12, "changed_files": 3,
+            "checks": [{"name": "build", "state": "passing", "url": None, "detail": None, "required": True},
+                       {"name": "test (ubuntu)", "state": p["checks"], "url": None, "detail": None, "required": True},
+                       {"name": "lint", "state": "skipped", "url": None, "detail": None, "required": False}],
+            "reviewers": [{"who": sam if mine else me, "verdict": p["review"] or "none", "required": True, "group": False},
+                          {"who": {"name": "payments-team", "me": False}, "verdict": "commented", "required": False, "group": True}],
+            "conversation": [{"id": "t1", "path": None, "line": None, "resolved": False, "outdated": False, "verdict": None,
+                              "author": sam, "at": iso(6), "can_reply": True,
+                              "comments": [{"id": "c1", "author": sam, "body": "Does this change what the receipt shows for a refund?", "created": iso(6)},
+                                           {"id": "c2", "author": me, "body": "No, refunds use the stored total.", "created": iso(5)}]},
+                             {"id": "t2", "path": "src/cart.ts", "line": 42, "resolved": True, "outdated": False, "verdict": None,
+                              "author": sam, "at": iso(4), "can_reply": True,
+                              "comments": [{"id": "c3", "author": sam, "body": "Nit: `Math.round` here, not `toFixed`.", "created": iso(4)}]}],
+            "older": 0, "offers": [] if mine else ["approved", "changes-requested", "commented"], "my_vote": None, "mine": mine,
+            "merging": {"methods": ["squash", "merge"], "auto": None, "can_auto": True, "deletes_branch": True, "head": "4f1c2ab9"},
+            "warnings": []}
+pull_files = {"repo": "acme/storefront", "base": "main", "head": "4f1c2ab9", "truncated": False,
+              "files": [{"path": "src/cart.ts", "old_path": None, "change": "modified", "additions": 20, "deletions": 9},
+                        {"path": "src/cart.test.ts", "old_path": None, "change": "modified", "additions": 26, "deletions": 1},
+                        {"path": "src/money.ts", "old_path": None, "change": "added", "additions": 2, "deletions": 2}]}
 def cloud(method, path, body):
     if path == "/v1/sign-in/email": return {}
     if path in ("/v1/sign-in/email/verify", "/v1/token"):
@@ -833,7 +891,12 @@ def cloud(method, path, body):
     if path == "/v1/trackers": return trackers
     if path == "/v1/connect": return {"git-hub": True, "jira": True}
     if path == "/v1/tracker":
-        if body.get("op") == "inbox": return {"ok": inbox}
+        op = body.get("op")
+        if op == "inbox": return {"ok": inbox}
+        if op == "issue": return {"ok": issue(body.get("key"))}
+        if op == "transitions": return {"ok": transitions}
+        if op == "pull": return {"ok": pull_detail(body.get("id"))}
+        if op == "pull_files": return {"ok": pull_files}
         return {"error": f"the fake cloud has no {body.get('op')}"}
     return {}
 
