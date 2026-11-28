@@ -13,6 +13,8 @@ struct InboxView: View {
     @State private var settings = false
     @State private var starting: WorkOrigin?
     @AppStorage("inboxShowing") private var showing: Showing = .tickets
+    @AppStorage("inboxTicketSort") private var ticketSort: TicketSort = .updated
+    @AppStorage("inboxPullSort") private var pullSort: PullSort = .updated
 
     enum Showing: String, CaseIterable {
         case tickets, pulls
@@ -110,6 +112,24 @@ struct InboxView: View {
                     .pickerStyle(.segmented)
                 }
             }
+            if !trackers.trackers.isEmpty {
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu {
+                        switch showing {
+                        case .tickets:
+                            Picker("Sort By", selection: $ticketSort) {
+                                ForEach(TicketSort.allCases) { Text($0.label).tag($0) }
+                            }
+                        case .pulls:
+                            Picker("Sort By", selection: $pullSort) {
+                                ForEach(PullSort.allCases) { Text($0.label).tag($0) }
+                            }
+                        }
+                    } label: {
+                        Label("Sort", systemImage: "arrow.up.arrow.down")
+                    }
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button { settings = true } label: { Label("Trackers", glyph: .settings) }
             }
@@ -137,7 +157,7 @@ struct InboxView: View {
 
     @ViewBuilder
     private func tickets(_ inbox: Inbox, title: String, holds: (TrackerTask) -> Bool) -> some View {
-        let rows = newestFirst(inbox.tasks.filter(holds))
+        let rows = ticketSort.sorted(inbox.tasks.filter(holds))
         if !rows.isEmpty {
             Section {
                 ShelfHead(label: title, count: rows.count).canvasRow(.head)
@@ -162,7 +182,7 @@ struct InboxView: View {
         if !rows.isEmpty {
             Section {
                 ShelfHead(label: title, count: rows.count).canvasRow(.head)
-                ForEach(newestFirst(rows)) { p in
+                ForEach(pullSort.sorted(rows)) { p in
                     let on = pullSession(p)
                     PullRow(pull: p, session: on?.name)
                         .background { NavigationLink(value: p) { EmptyView() }.opacity(0) }
@@ -189,14 +209,6 @@ struct InboxView: View {
         Button("Open in the Browser", systemImage: "safari") { if let u = URL(string: url) { UIApplication.shared.open(u) } }
         Button("Copy \(copy)", systemImage: "doc.on.doc") { UIPasteboard.general.string = copy }
         Button("Copy Link", systemImage: "link") { UIPasteboard.general.string = url }
-    }
-
-    private func newestFirst<T>(_ rows: [T]) -> [T] where T: Identifiable {
-        rows.sorted { updated($0) > updated($1) }
-    }
-
-    private func updated(_ row: some Identifiable) -> String {
-        (row as? TrackerTask)?.updated ?? (row as? PullRequestSummary)?.updated ?? ""
     }
 
     /// A worktree already on this ticket, on any server.

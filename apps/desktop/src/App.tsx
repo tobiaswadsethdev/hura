@@ -1709,6 +1709,9 @@ export default function App() {
           showing={showing}
           showingPull={showingPull}
           keys={keysOf("tickets")}
+          ticketSort={prefs.ticketSort}
+          pullSort={prefs.pullSort}
+          onSort={setPrefs}
           onFold={() => setScreen(null)}
           onShut={(inboxShut) => setPrefs({ inboxShut })}
           onView={(view) => {
