@@ -618,7 +618,14 @@ struct ChatView: View {
                     // watch for the keyboard putting it back.
                     guard let just = justSent, !draft.isEmpty else { return }
                     if Date.now.timeIntervalSince(just.at) < 1, ComposerInput.isEcho(draft, of: just.text) {
-                        draft = ""
+                        // On the next turn of the run loop, not in this
+                        // change: emptied here, the draft is "" again as it
+                        // was when it was sent, SwiftUI sees nothing to tell
+                        // the field, and the field keeps the keyboard's text
+                        // while the draft is empty.
+                        DispatchQueue.main.async { [self] in
+                            if ComposerInput.isEcho(draft, of: just.text) { draft = "" }
+                        }
                     } else {
                         justSent = nil
                     }
@@ -737,7 +744,7 @@ struct ChatView: View {
                 defer { sending = false }
                 do {
                     try await onSchedule(text, at, rule)
-                    draft = ""
+                    empty(sent: text)
                     later = nil
                     cadence = nil
                 } catch {
@@ -753,7 +760,7 @@ struct ChatView: View {
         if let question = sideQuestion, let onSideChat {
             guard !question.isEmpty else { return }
             onSideChat(question)
-            draft = ""
+            empty(sent: draft.trimmingCharacters(in: .whitespacesAndNewlines))
             return
         }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -762,7 +769,7 @@ struct ChatView: View {
             // Forked from what the agent said last before the message; the
             // conversation edited stays as it was.
             onBranch(ChatTranscript.assistantBefore(chat.entries, seq: from), text)
-            draft = ""
+            empty(sent: text)
             branchFrom = nil
             return
         }
@@ -771,9 +778,8 @@ struct ChatView: View {
         // Emptied now rather than once the server has it, so nothing typed
         // during the round trip is wiped with it; put back if it fails and
         // nothing new has been typed.
-        draft = ""
+        empty(sent: text)
         attached = []
-        justSent = (text, .now)
         sending = true
         let steering = steer && working
         Task {
@@ -799,8 +805,7 @@ struct ChatView: View {
         let command = line.trimmingCharacters(in: .whitespacesAndNewlines)
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !command.isEmpty else { return }
-        draft = ""
-        justSent = (text, .now)
+        empty(sent: text)
         sending = true
         Task {
             defer { sending = false }
@@ -834,6 +839,14 @@ struct ChatView: View {
     /// next thing.
     private func putAside() {
         stash.put(draft)
+        empty(sent: draft.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// The box emptied of what was just sent or put aside, watching for a
+    /// moment for the keyboard putting it back: it commits a pending
+    /// prediction or correction after the field is emptied.
+    private func empty(sent text: String) {
+        justSent = (text, .now)
         draft = ""
     }
 
