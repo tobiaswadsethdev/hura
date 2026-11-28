@@ -9,6 +9,7 @@ import SwiftUI
 struct InboxView: View {
     @Environment(TrackersModel.self) private var trackers
     @Environment(AppModel.self) private var model
+    @State private var path = NavigationPath()
     @State private var settings = false
     @State private var starting: WorkOrigin?
     @AppStorage("inboxShowing") private var showing: Showing = .tickets
@@ -18,13 +19,20 @@ struct InboxView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            if trackers.signedIn {
-                list
-            } else {
-                SignInForTrackers()
-                    .navigationTitle("Inbox")
+        NavigationStack(path: $path) {
+            Group {
+                if trackers.signedIn {
+                    list
+                } else {
+                    SignInForTrackers()
+                        .navigationTitle("Inbox")
+                }
             }
+            // A ticket or a pull request has the whole screen. Said here,
+            // from the path, rather than only by what is pushed: the path is
+            // shorter the moment back is tapped, so the tab bar comes back
+            // with the way back instead of a beat after it.
+            .toolbar(path.isEmpty ? .visible : .hidden, for: .tabBar)
         }
     }
 
