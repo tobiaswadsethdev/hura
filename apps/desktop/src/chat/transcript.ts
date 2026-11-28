@@ -228,10 +228,21 @@ export function build(entries: ChatEntry[]): Built {
   const held = new Map<string, Extract<Item, { kind: "prompt" }>>();
   const agents = new Map<string, Agent & { callId: string | null }>();
   // Claude Code's own account of the background commands, by task id: when
-  // each started, and how it ended.
+  // each started, and how it ended. It follows every Bash call as a task now,
+  // the ones it waits on too; only those sent to the background count. An
+  // older one, without `is_backgrounded`, followed only those.
   const shellTasks = new Map<
     string,
-    { callId: string | null; description: string; started: number; status: Agent["status"]; ended: number | null; output: string | null; summary: string | null }
+    {
+      callId: string | null;
+      description: string;
+      started: number;
+      status: Agent["status"];
+      ended: number | null;
+      output: string | null;
+      summary: string | null;
+      backgrounded: boolean;
+    }
   >();
 
   /// Where a message's items go: inside the call that started its subagent,
@@ -321,8 +332,9 @@ export function build(entries: ChatEntry[]): Built {
   };
 
   /// The commands left running in the background: each Bash call that asked
-  /// for it, with what its result and the task events say about how it went,
-  /// and any `local_bash` task no call came through for.
+  /// for it or was sent there while it ran, with what its result and the task
+  /// events say about how it went, and any background `local_bash` task no
+  /// call came through for.
   function backgroundCommands(): Command[] {
     const out: Command[] = [];
     const seen = new Set<string>();
@@ -333,10 +345,12 @@ export function build(entries: ChatEntry[]): Built {
         .map((c) => String(c.input.shell_id ?? c.input.bash_id ?? "")),
     );
     for (const call of all) {
-      if (call.name !== "Bash" || call.input.run_in_background !== true) continue;
+      if (call.name !== "Bash") continue;
       const said = call.result?.text ?? "";
       const named = /\bID:\s*([\w-]+)/.exec(said)?.[1] ?? null;
       const task = [...shellTasks.entries()].find(([id, t]) => t.callId === call.id || id === named);
+      // One it waited on until it was sent to the background later.
+      if (call.input.run_in_background !== true && !task?.[1].backgrounded) continue;
       const taskId = task?.[0] ?? named;
       if (taskId) seen.add(taskId);
       const t = task?.[1];
@@ -355,7 +369,7 @@ export function build(entries: ChatEntry[]): Built {
       });
     }
     for (const [id, t] of shellTasks) {
-      if (seen.has(id)) continue;
+      if (seen.has(id) || !t.backgrounded) continue;
       out.push({
         id,
         taskId: id,
@@ -507,6 +521,7 @@ export function build(entries: ChatEntry[]): Built {
             ended: null,
             output: text("output_file") || null,
             summary: null,
+            backgrounded: m.is_backgrounded !== false,
           });
           break;
         }
@@ -534,12 +549,18 @@ export function build(entries: ChatEntry[]): Built {
       }
       case "task_updated": {
         const agent = agents.get(text("task_id"));
-        const patch = (m.patch ?? {}) as { status?: string; end_time?: number; description?: string };
+        const patch = (m.patch ?? {}) as {
+          status?: string;
+          end_time?: number;
+          description?: string;
+          is_backgrounded?: boolean;
+        };
         const shell = shellTasks.get(text("task_id"));
         if (shell) {
           if (patch.status) shell.status = status(patch.status);
           if (patch.end_time) shell.ended = patch.end_time;
           if (patch.description) shell.description = patch.description;
+          if (patch.is_backgrounded) shell.backgrounded = true;
         }
         if (!agent) break;
         if (patch.status) agent.status = status(patch.status);

@@ -79,9 +79,10 @@ public struct BackgroundCommand: Identifiable, Equatable, Sendable {
     /// What to call it in a list: what it is for, or the command itself.
     public var title: String { description.isEmpty ? command : description }
 
-    /// Each Bash call that asked to run in the background, with what its
-    /// answer and Claude Code's task events say about how it went, and any
-    /// `local_bash` task no call came through for. Oldest first.
+    /// Each Bash call that asked to run in the background or was sent there
+    /// while it ran, with what its answer and Claude Code's task events say
+    /// about how it went, and any background `local_bash` task no call came
+    /// through for. Oldest first.
     public static func all(_ entries: [TranscriptEntry]) -> [BackgroundCommand] {
         struct Task {
             var call: String?
@@ -91,6 +92,10 @@ public struct BackgroundCommand: Identifiable, Equatable, Sendable {
             var ended: Date?
             var output: String?
             var summary: String?
+            /// Claude Code follows every Bash call as a task now, the ones
+            /// it waits on too; only those sent to the background count.
+            /// An older one, without the field, followed only those.
+            var backgrounded = true
         }
         struct Call {
             var id: String
@@ -124,12 +129,14 @@ public struct BackgroundCommand: Identifiable, Equatable, Sendable {
                     guard t["task_type"]?.string == "local_bash" else { continue }
                     if tasks[id] == nil { order.append(id) }
                     tasks[id] = Task(call: t["tool_use_id"]?.string, description: t["description"]?.string ?? "",
-                                     started: e.at, output: t["output_file"]?.string)
+                                     started: e.at, output: t["output_file"]?.string,
+                                     backgrounded: t["is_backgrounded"]?.bool ?? true)
                 case "task_updated":
                     guard var task = tasks[id] else { continue }
                     if let s = t["patch"]?["status"]?.string { task.status = status(s) }
                     if case let .number(ms)? = t["patch"]?["end_time"] { task.ended = Date(timeIntervalSince1970: ms / 1000) }
                     if let d = t["patch"]?["description"]?.string { task.description = d }
+                    if t["patch"]?["is_backgrounded"]?.bool == true { task.backgrounded = true }
                     tasks[id] = task
                 case "task_notification":
                     guard var task = tasks[id] else { continue }
@@ -150,10 +157,14 @@ public struct BackgroundCommand: Identifiable, Equatable, Sendable {
             .compactMap { $0.input["shell_id"]?.string ?? $0.input["bash_id"]?.string })
         var out: [BackgroundCommand] = []
         var seen = Set<String>()
-        for call in calls where call.name == "Bash" && call.input["run_in_background"]?.bool == true {
+        for call in calls where call.name == "Bash" {
+            let asked = call.input["run_in_background"]?.bool == true
+            let followed = order.first { tasks[$0]?.call == call.id }
+            // One it waited on until it was sent to the background later.
+            guard asked || followed.flatMap({ tasks[$0]?.backgrounded }) == true else { continue }
             let said = results[call.id]?.text ?? ""
             let named = said.firstMatch(of: /\bID:\s*([\w-]+)/).map { String($0.1) }
-            let taskID = order.first { tasks[$0]?.call == call.id } ?? named
+            let taskID = followed ?? named
             if let taskID { seen.insert(taskID) }
             let task = taskID.flatMap { tasks[$0] }
             let failed = results[call.id]?.isError == true && named == nil
@@ -168,7 +179,7 @@ public struct BackgroundCommand: Identifiable, Equatable, Sendable {
                 started: call.at, ended: task?.ended, output: task?.output ?? written, summary: task?.summary))
         }
         for id in order where !seen.contains(id) {
-            guard let t = tasks[id] else { continue }
+            guard let t = tasks[id], t.backgrounded else { continue }
             out.append(BackgroundCommand(id: id, taskID: id, command: "", description: t.description,
                                          status: killed.contains(id) ? "stopped" : t.status, started: t.started,
                                          ended: t.ended, output: t.output, summary: t.summary))
