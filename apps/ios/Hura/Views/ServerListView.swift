@@ -111,7 +111,16 @@ struct ServerListView: View {
                 Text(error ?? "")
             }
         }
+        // On the path, not a destination of the server's own, so the path
+        // says the tab bar is hidden under it. On the stack, which is where
+        // the screens pushed on it take their environment from.
+        .environment(\.openPull) { path.append($0) }
     }
+}
+
+extension EnvironmentValues {
+    /// Opens a pull request over the screen, on the servers' path.
+    @Entry var openPull: ((PullRequestSummary) -> Void)?
 }
 
 enum Route: Hashable {
