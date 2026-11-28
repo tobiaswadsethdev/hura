@@ -74,11 +74,8 @@ struct ServerView: View {
     @State private var renaming: Session?
     @State private var newTitle = ""
     @State private var forgetting: Project?
-    /// A project whose new worktrees' defaults are being set.
-    @State private var defaulting: Project?
-    @State private var showingUsage = false
-    @State private var screen: ServerScreen?
     @Environment(\.openPull) private var openPull
+    @Environment(\.openRoute) private var openRoute
     @State private var error: String?
     /// Whether the list is being put in order: every worktree gets a handle
     /// to drag it by, and the projects are listed at the top to be dragged
@@ -210,14 +207,6 @@ struct ServerView: View {
                 toolbarItems
             }
         }
-        .navigationDestination(item: $screen) { screen in
-            switch screen {
-            case .integrations: IntegrationsView(server: server)
-            case .settings: ServerSettingsView(server: server)
-            case .about: AboutView(server: server)
-            }
-        }
-        .modifier(projectScreens)
         .modifier(GroupNamingAlert(naming: $naming, name: $groupName, done: named))
         .sheet(isPresented: $addingProject) {
             NewProjectView(server: server)
@@ -251,13 +240,9 @@ struct ServerView: View {
         }
     }
 
-    /// A project's defaults and the server's usage, pushed over the list. A
-    /// modifier of their own: on the list's chain they were more than the
-    /// compiler could type in time.
-    private var projectScreens: ProjectScreens {
-        ProjectScreens(server: server, defaulting: $defaulting, showingUsage: $showingUsage) { name in
-            model.pendingRoute = [.server(server.id), .session(serverID: server.id, name: name)]
-        }
+    /// Pushes one of the server's own screens over the list.
+    private func show(_ screen: ServerScreen) {
+        openRoute?(.screen(serverID: server.id, screen))
     }
 
     /// Adding things, and the server's own screens. Away while the list is
@@ -283,10 +268,10 @@ struct ServerView: View {
         }
         ToolbarItem(placement: .primaryAction) {
             Menu {
-                Button("Integrations", glyph: .integrations) { screen = .integrations }
-                Button("Settings", glyph: .settings) { screen = .settings }
-                Button("Usage", glyph: .events) { showingUsage = true }
-                Button("About", glyph: .info) { screen = .about }
+                Button("Integrations", glyph: .integrations) { show(.integrations) }
+                Button("Settings", glyph: .settings) { show(.settings) }
+                Button("Usage", glyph: .events) { show(.usage) }
+                Button("About", glyph: .info) { show(.about) }
                 Divider()
                 Button("Reorder", systemImage: "arrow.up.arrow.down") {
                     withAnimation { editMode = .active }
@@ -364,7 +349,7 @@ struct ServerView: View {
                           toggle: { fold(project.name) },
                           create: { creatingIn = project },
                           newGroup: { name(.new(project: project.name, with: nil)) },
-                          defaults: { defaulting = project },
+                          defaults: { show(.defaults(project: project.name)) },
                           forget: { forgetting = project })
                 .canvasRow(.folder)
             if open {
@@ -799,7 +784,7 @@ private struct ProjectHeader: View {
 
 /// A shelf's head, T3 Code's section header: its name, a hairline, how many,
 /// and a chevron when it folds.
-private struct ShelfHead: View {
+struct ShelfHead: View {
     let label: String
     var count: Int?
     var open: Bool?
@@ -917,8 +902,8 @@ private enum GroupNaming {
     case rename(project: String, WorktreeGroup)
 }
 
-/// The alert that asks a group's name. A modifier of its own, as
-/// `ProjectScreens` is, to spare the list's chain.
+/// The alert that asks a group's name. A modifier of its own, to spare the
+/// list's chain, which is more than the compiler can type in time.
 private struct GroupNamingAlert: ViewModifier {
     @Binding var naming: GroupNaming?
     @Binding var name: String
@@ -1142,15 +1127,3 @@ func agentStatus(_ session: Session, _ report: AgentReport?) -> String {
     }
 }
 
-private struct ProjectScreens: ViewModifier {
-    let server: Server
-    @Binding var defaulting: Project?
-    @Binding var showingUsage: Bool
-    let open: (String) -> Void
-
-    func body(content: Content) -> some View {
-        content
-            .navigationDestination(item: $defaulting) { ProjectDefaultsView(server: server, project: $0) }
-            .navigationDestination(isPresented: $showingUsage) { UsageView(server: server, onOpen: open) }
-    }
-}

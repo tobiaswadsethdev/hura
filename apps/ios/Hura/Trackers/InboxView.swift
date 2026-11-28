@@ -40,7 +40,7 @@ struct InboxView: View {
         List {
             if let inbox = trackers.inbox {
                 ForEach(inbox.warnings, id: \.self) { w in
-                    Label(w, glyph: .warning).font(.caption).foregroundStyle(Color.warn)
+                    Label(w, glyph: .warning).font(.footnote).foregroundStyle(Color.warn).canvasRow(.head)
                 }
                 switch showing {
                 case .tickets:
@@ -60,9 +60,14 @@ struct InboxView: View {
                 }
             }
             if let e = trackers.lastError {
-                Text(e).font(.caption).foregroundStyle(Color.bad)
+                Text(e).font(.footnote).foregroundStyle(Color.bad).canvasRow(.head)
             }
         }
+        // The server list's shape: cards on the canvas, under T3 Code's
+        // section heads.
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Color.canvas)
         .overlay {
             if trackers.trackers.isEmpty {
                 ContentUnavailableView {
@@ -134,10 +139,15 @@ struct InboxView: View {
     private func tickets(_ inbox: Inbox, title: String, holds: (TrackerTask) -> Bool) -> some View {
         let rows = newestFirst(inbox.tasks.filter(holds))
         if !rows.isEmpty {
-            Section(title) {
+            Section {
+                ShelfHead(label: title, count: rows.count).canvasRow(.head)
                 ForEach(rows) { t in
                     let on = ticketSession(t)
-                    NavigationLink(value: t) { TicketRow(task: t, session: on?.name) }
+                    TicketRow(task: t, session: on?.name)
+                        // Behind the card, so the list draws no chevron, as
+                        // a server's worktrees have it.
+                        .background { NavigationLink(value: t) { EmptyView() }.opacity(0) }
+                        .canvasRow(.card)
                         .swipeActions {
                             Button("Start") { starting = .ticket(t) }.tint(Color.ok)
                         }
@@ -150,10 +160,13 @@ struct InboxView: View {
     @ViewBuilder
     private func pulls(_ rows: [PullRequestSummary], title: String) -> some View {
         if !rows.isEmpty {
-            Section(title) {
+            Section {
+                ShelfHead(label: title, count: rows.count).canvasRow(.head)
                 ForEach(newestFirst(rows)) { p in
                     let on = pullSession(p)
-                    NavigationLink(value: p) { PullRow(pull: p, session: on?.name) }
+                    PullRow(pull: p, session: on?.name)
+                        .background { NavigationLink(value: p) { EmptyView() }.opacity(0) }
+                        .canvasRow(.card)
                         .swipeActions {
                             Button("Review") { starting = .pull(p, review: true) }.tint(Color.accentColor)
                             Button("Work") { starting = .pull(p, review: false) }.tint(Color.ok)
@@ -205,62 +218,136 @@ struct InboxView: View {
     }
 }
 
+/// A ticket as a worktree's card: its title at full weight with how long
+/// since it changed, and under it its key, its status, the tracker, its
+/// comments, and the worktree already on it.
 struct TicketRow: View {
     let task: TrackerTask
     let session: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                Text(task.key).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Text(task.status).font(.caption2).padding(.horizontal, 6).padding(.vertical, 1)
-                    .background(Color.secondary.opacity(0.15), in: Capsule())
-                Spacer()
-                if let session {
-                    Label(session, glyph: .branch).font(.caption2).foregroundStyle(Color.ok).lineLimit(1)
-                }
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(task.title)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.ink)
+                    .lineLimit(2)
+                Spacer(minLength: 8)
+                Text(ago(task.updated))
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(.dimmer)
+                    .accessibilityLabel("Changed \(ago(task.updated)) ago")
             }
-            Text(task.title).font(.callout).lineLimit(2)
-            HStack(spacing: 8) {
-                Text(task.tracker)
+            HStack(spacing: 6) {
+                Text(task.key).fontWeight(.medium).lineLimit(1).layoutPriority(1)
+                WordChip(task.status)
+                Text(task.tracker).lineLimit(1)
                 if let n = task.comments, n > 0 {
+                    // Somebody else's last word is what you would open it for.
                     Label("\(n)", glyph: task.lastCommentMine ? .comment : .commentNew)
+                        .labelStyle(.tight)
+                        .foregroundStyle(task.lastCommentMine ? Color.dim : Color.ink)
+                        .accessibilityLabel(task.lastCommentMine ? "\(n) comments" : "\(n) comments, the last by \(task.lastCommenter ?? "someone else")")
                 }
-                if let who = task.lastCommenter, !task.lastCommentMine { Text("last: \(who)") }
+                Spacer(minLength: 6)
+                if let session { OnWorktree(name: session) }
             }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
+            .font(.footnote)
+            .foregroundStyle(.dim)
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
     }
 }
 
+/// A pull request as a worktree's card: its title with its checks and how
+/// long since it changed, and under it its number, who opened it, where it
+/// goes, how its review stands, and the worktree already on it.
 struct PullRow: View {
     let pull: PullRequestSummary
     let session: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                Text(pullName(pull)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                if pull.draft { Text("draft").font(.caption2).foregroundStyle(.secondary) }
-                if pull.conflicts { Image(glyph: .warning).font(.caption2).foregroundStyle(Color.warn) }
-                ChecksMark(checks: pull.checks)
-                Spacer()
-                if let session {
-                    Label(session, glyph: .branch).font(.caption2).foregroundStyle(Color.ok).lineLimit(1)
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(pull.title)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.ink)
+                    .lineLimit(2)
+                Spacer(minLength: 8)
+                HStack(spacing: 6) {
+                    ChecksMark(checks: pull.checks)
+                    Text(ago(pull.updated))
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(.dimmer)
+                        .accessibilityLabel("Changed \(ago(pull.updated)) ago")
                 }
+                .fixedSize()
             }
-            Text(pull.title).font(.callout).lineLimit(2)
-            HStack(spacing: 8) {
-                Text(pull.author)
-                Text("\(pull.branch) → \(pull.base)").font(.caption2).lineLimit(1)
-                if let r = pull.review { Text(reviewWord(r)) }
+            HStack(spacing: 6) {
+                Image(glyph: .pullRequest).font(.caption2)
+                Text(pull.key).fontWeight(.medium).fixedSize()
+                if pull.draft { WordChip("draft") }
+                Text(pull.author).lineLimit(1)
+                Text(pull.branch).lineLimit(1).truncationMode(.middle)
+                if pull.conflicts {
+                    Image(glyph: .warning).foregroundStyle(Color.warn).accessibilityLabel("Conflicts")
+                }
+                Spacer(minLength: 6)
+                if let r = pull.review { ReviewWord(review: r).fixedSize() }
+                if let session { OnWorktree(name: session) }
             }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
+            .font(.footnote)
+            .foregroundStyle(.dim)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+    }
+}
+
+/// A pull request's review in a word, in the colour of what it means for
+/// its author: approved, changes asked for, or still to come.
+struct ReviewWord: View {
+    let review: String
+
+    var body: some View {
+        Text(reviewWord(review))
+            .foregroundStyle(review == "approved" ? Color.ok : review == "changes-requested" ? Color.bad : Color.dim)
+    }
+}
+
+/// The worktree already on a ticket or a pull request: its branch mark and
+/// name, as a worktree's card shows its branch.
+private struct OnWorktree: View {
+    let name: String
+
+    var body: some View {
+        Label(name, glyph: .branch)
+            .labelStyle(.tight)
+            .foregroundStyle(.ink)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .accessibilityLabel("Worktree \(name) is on it")
+    }
+}
+
+extension LabelStyle where Self == TightLabelStyle {
+    /// A glyph and its words close together, as a card's second line has
+    /// them, rather than a list row's wide gap.
+    static var tight: TightLabelStyle { TightLabelStyle() }
+}
+
+struct TightLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 3) {
+            configuration.icon.font(.caption2)
+            configuration.title
         }
     }
-
 }
 
 /// A pull request's checks as one mark, as the desktop's `ChecksMark`; none
@@ -315,26 +402,33 @@ struct StartWorkView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            CanvasForm {
                 ForEach(model.servers) { server in
                     let projects = server.projects.filter { p in repoURL.map { bareRepo(p.repo) == bareRepo($0) } ?? true }
-                    Section(server.record.name) {
+                    Section {
                         if server.state != .online {
-                            Text(server.state.label).foregroundStyle(.secondary)
+                            Text(server.state.label).foregroundStyle(.dim)
                         } else if projects.isEmpty {
-                            Text(repoURL == nil ? "No projects" : "No project clones this repository").foregroundStyle(.secondary)
+                            Text(repoURL == nil ? "No projects" : "No project clones this repository").foregroundStyle(.dim)
                         }
                         ForEach(projects) { p in
                             Button {
                                 chosen = Chosen(server: server, project: p)
                             } label: {
-                                VStack(alignment: .leading) {
-                                    Text(p.name)
-                                    Text(p.repo).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                HStack(spacing: 12) {
+                                    ProjectMonogram(name: p.name, size: 28)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(p.name).foregroundStyle(.ink)
+                                        Text(p.repo).font(.caption).foregroundStyle(.dim).lineLimit(1).truncationMode(.middle)
+                                    }
                                 }
                             }
-                            .tint(.primary)
                             .disabled(server.state != .online)
+                        }
+                    } header: {
+                        HStack(spacing: 6) {
+                            Text(server.record.name)
+                            ServerDot(state: server.state)
                         }
                     }
                 }

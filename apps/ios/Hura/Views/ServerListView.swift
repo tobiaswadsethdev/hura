@@ -64,6 +64,8 @@ struct ServerListView: View {
                         if let s = model.server(id) { ServerView(server: s) }
                     case let .session(serverID, name):
                         if let s = model.server(serverID) { WorktreeView(server: s, name: name) }
+                    case let .screen(serverID, screen):
+                        if let s = model.server(serverID) { ServerScreenView(server: s, screen: screen) }
                     }
                 }
                 .id(route)
@@ -115,15 +117,20 @@ struct ServerListView: View {
         // says the tab bar is hidden under it. On the stack, which is where
         // the screens pushed on it take their environment from.
         .environment(\.openPull) { path.append($0) }
+        .environment(\.openRoute) { path.append($0) }
     }
 }
 
 extension EnvironmentValues {
     /// Opens a pull request over the screen, on the servers' path.
     @Entry var openPull: ((PullRequestSummary) -> Void)?
+    /// Pushes a screen on the servers' path.
+    @Entry var openRoute: ((Route) -> Void)?
 }
 
 enum Route: Hashable {
     case server(String)
     case session(serverID: String, name: String)
+    /// A server's own screen: its settings, its usage, a project's defaults.
+    case screen(serverID: String, ServerScreen)
 }

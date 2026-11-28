@@ -89,6 +89,84 @@ extension View {
     }
 }
 
+/// A form as the overhauled screens have one -- a project's defaults, the
+/// usage page: grouped rows on the surface over the canvas, rather than the
+/// system's greys, so a form and the list it opened from are one thing. Its
+/// switches and pickers are the accent, as T3 Code's are, not the system's
+/// green.
+///
+/// A row can still ask for another background of its own, as a button laid
+/// straight on the canvas does.
+struct CanvasForm<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        Form {
+            Group { content }
+                .listRowBackground(Color.surface)
+        }
+        .canvasBackground()
+    }
+}
+
+extension View {
+    /// The canvas behind a list or a form, in place of the system's grouped
+    /// background, with its controls in the accent.
+    func canvasBackground() -> some View {
+        scrollContentBackground(.hidden)
+            .background(Color.canvas.ignoresSafeArea())
+            .tint(.accentColor)
+    }
+}
+
+/// A word in a capsule beside a name: a ticket's status, a pull request's
+/// draft. Grey on the second surface unless it is a state, whose colour says
+/// so (`StatusBadge` for a session's).
+struct WordChip: View {
+    let text: String
+    var color: Color?
+
+    init(_ text: String, color: Color? = nil) {
+        self.text = text
+        self.color = color
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.caption.weight(.medium))
+            .lineLimit(1)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .foregroundStyle(color ?? .dim)
+            .background(color.map { $0.opacity(0.16) } ?? Color.surface2, in: Capsule())
+            .fixedSize()
+    }
+}
+
+/// A place's or a thing's mark on a tile, as a server's row has it: the glyph
+/// grey on the second surface, so a list of servers, trackers or devices
+/// reads the same.
+struct GlyphTile: View {
+    let glyph: Glyph
+    var size: CGFloat = 38
+
+    var body: some View {
+        Image(glyph: glyph)
+            .font(size >= 34 ? .title3 : .body)
+            .foregroundStyle(.dim)
+            .frame(width: size, height: size)
+            .background(Color.surface2, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+/// How long ago a tracker's time was, as a session's card says its age:
+/// `4h`. Empty when the time can't be read.
+func ago(_ iso: String?) -> String {
+    guard let iso, let d = ISO8601DateFormatter.lenient(iso) else { return "" }
+    return age(Int64(d.timeIntervalSince1970))
+}
+
 extension UITraitCollection {
     var isDark: Bool { userInterfaceStyle == .dark }
 }
@@ -97,5 +175,96 @@ extension UIColor {
     convenience init(hex: UInt32, alpha: CGFloat = 1) {
         self.init(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
                   blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
+    }
+}
+
+/// What a ticket or a pull request is, at the top of its screen and on the
+/// canvas rather than in a row: where it is from, its title, and its chips.
+/// A section of a `CanvasForm` of its own, with no surface behind it.
+struct DetailHeader<Chips: View>: View {
+    let overline: String
+    let title: String
+    @ViewBuilder var chips: Chips
+
+    var body: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(overline)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.dim)
+                    .lineLimit(1)
+                Text(title)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.ink)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 6) { chips }
+                    .font(.footnote)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
+            .listRowBackground(Color.clear)
+        }
+    }
+}
+
+/// Who wrote something, as a project is marked: the same tile for the same
+/// name, with the name and when beside it.
+struct Byline: View {
+    let name: String
+    var me = false
+    var when: String?
+    var note: String?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ProjectMonogram(name: name, size: 22)
+            Text(me ? "\(name) (you)" : name)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.ink)
+                .lineLimit(1)
+            if let when, !when.isEmpty {
+                Text(when).font(.footnote).foregroundStyle(.dimmer).lineLimit(1)
+            }
+            if let note {
+                Text(note).font(.footnote).foregroundStyle(.dimmer).lineLimit(1)
+            }
+        }
+    }
+}
+
+/// A comment being written, in the chat composer's shape: the words, and a
+/// round send button in the accent once there is something to send.
+struct CommentBox: View {
+    let prompt: String
+    @Binding var text: String
+    let busy: Bool
+    let send: () -> Void
+
+    private var ready: Bool { !busy && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            TextField(prompt, text: $text, axis: .vertical)
+                .lineLimit(1...8)
+                .foregroundStyle(.ink)
+                .padding(.vertical, 5)
+            Button(action: send) {
+                ZStack {
+                    Circle().fill(ready ? Color.accentColor : Color.surface2)
+                    if busy {
+                        Spinner().foregroundStyle(Color.dim)
+                    } else {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(ready ? Color.white : Color.dimmer)
+                    }
+                }
+                .frame(width: 30, height: 30)
+            }
+            .buttonStyle(.borderless)
+            .disabled(!ready)
+            .accessibilityLabel("Comment")
+        }
     }
 }

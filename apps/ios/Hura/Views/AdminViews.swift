@@ -3,10 +3,38 @@ import SwiftUI
 
 /// The places on a server that aren't a worktree: what it holds for its
 /// sessions, its defaults, and what it is. The desktop window's
-/// integrations, settings and about screens.
-enum ServerScreen: String, Hashable, Identifiable {
-    case integrations, settings, about
-    var id: String { rawValue }
+/// integrations, settings and about screens; and the server's usage and a
+/// project's defaults for its new worktrees. Each is pushed on the servers'
+/// path, as a session is, so the path says the tab bar is hidden under it.
+enum ServerScreen: Hashable {
+    case integrations, settings, about, usage
+    case defaults(project: String)
+}
+
+/// One of a server's screens, as the path names it.
+struct ServerScreenView: View {
+    let server: Server
+    let screen: ServerScreen
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        switch screen {
+        case .integrations: IntegrationsView(server: server)
+        case .settings: ServerSettingsView(server: server)
+        case .about: AboutView(server: server)
+        case .usage:
+            UsageView(server: server) { name in
+                model.pendingRoute = [.server(server.id), .session(serverID: server.id, name: name)]
+            }
+        case let .defaults(name):
+            if let project = server.projects.first(where: { $0.name == name }) {
+                ProjectDefaultsView(server: server, project: project)
+            } else {
+                ContentUnavailableView("Project not found", image: Glyph.folder.name,
+                                       description: Text(server.state == .online ? "It may have been forgotten." : server.state.label))
+            }
+        }
+    }
 }
 
 // MARK: Integrations
@@ -25,10 +53,10 @@ struct IntegrationsView: View {
 
     var body: some View {
         Loaded(value: view, error: error) { view in
-            List {
+            CanvasForm {
                 Section {
                     if view.mcp.isEmpty {
-                        Text("None. An [[mcp]] table in the server's config file adds one.").foregroundStyle(.secondary)
+                        Text("None. An [[mcp]] table in the server's config file adds one.").foregroundStyle(.dim)
                     }
                     ForEach(view.mcp) { mcpRow($0) }
                 } header: {
@@ -39,7 +67,6 @@ struct IntegrationsView: View {
                 Section {
                     ForEach(view.secrets) { s in
                         Button { setting = s } label: { secretRow(s) }
-                            .tint(.primary)
                             .swipeActions {
                                 if s.set {
                                     Button("Forget", role: .destructive) {
@@ -59,12 +86,12 @@ struct IntegrationsView: View {
                         LabeledContent("From the config file", value: view.configuredSkills.joined(separator: ", "))
                     }
                     if view.skills.isEmpty && view.configuredSkills.isEmpty {
-                        Text("None").foregroundStyle(.secondary)
+                        Text("None").foregroundStyle(.dim)
                     }
                     ForEach(view.skills) { s in
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(s.name)
-                            Text(s.origin).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                            Text(s.name).foregroundStyle(.ink)
+                            Text(s.origin).font(.caption.monospaced()).foregroundStyle(.dim).lineLimit(1).truncationMode(.head)
                         }
                         .swipeActions {
                             Button("Forget", role: .destructive) {
@@ -98,13 +125,8 @@ struct IntegrationsView: View {
     private func mcpRow(_ s: McpStatus) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(s.name).font(.body.weight(.medium))
-                Text(s.managed ? s.state : "external")
-                    .font(.caption.weight(.medium))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(stateColor(s).opacity(0.18), in: Capsule())
-                    .foregroundStyle(stateColor(s))
+                Text(s.name).font(.body.weight(.medium)).foregroundStyle(.ink)
+                WordChip(s.managed ? s.state : "external", color: stateColor(s))
                 Spacer()
                 if busy == "mcp:\(s.name)" {
                     Spinner().foregroundStyle(Color.dim)
@@ -121,35 +143,35 @@ struct IntegrationsView: View {
                 }
             }
             .buttonStyle(.borderless)
-            Text(s.image ?? s.url).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            Text(s.image ?? s.url).font(.caption.monospaced()).foregroundStyle(.dim).lineLimit(1).truncationMode(.middle)
             if let problem = s.problem { Text(problem).font(.caption).foregroundStyle(Color.warn) }
             if let log = s.log {
-                Text(log).font(.caption2.monospaced()).foregroundStyle(.secondary).lineLimit(8).textSelection(.enabled)
+                Text(log).font(.caption2.monospaced()).foregroundStyle(.dim).lineLimit(8).textSelection(.enabled)
             }
         }
     }
 
-    private func stateColor(_ s: McpStatus) -> Color {
-        guard s.managed else { return .secondary }
+    private func stateColor(_ s: McpStatus) -> Color? {
+        guard s.managed else { return nil }
         switch s.state {
         case "running": return Color.ok
         case "crashing", "detached": return Color.warn
-        default: return .secondary
+        default: return nil
         }
     }
 
     private func secretRow(_ s: NamedSecret) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(s.name).font(.callout)
+                Text(s.name).font(.callout.monospaced()).foregroundStyle(.ink)
                 Text(s.usedBy.isEmpty ? "Nothing uses it" : "Used by \(s.usedBy.joined(separator: ", "))")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.dim)
             }
             Spacer()
             if busy == "secret:\(s.name)" {
                 Spinner().foregroundStyle(Color.dim)
             } else {
-                Text(s.set ? "stored" : "NOT set").font(.caption.weight(.semibold)).foregroundStyle(s.set ? Color.ok : Color.bad)
+                WordChip(s.set ? "stored" : "not set", color: s.set ? Color.ok : Color.bad)
             }
         }
     }
@@ -198,7 +220,7 @@ private struct SecretSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            CanvasForm {
                 Section {
                     if fixedName {
                         Text(name).font(.body.monospaced())
@@ -249,7 +271,7 @@ struct ServerSettingsView: View {
     private var dirty: Bool { view.map { $0.settings != draft } ?? false }
 
     var body: some View {
-        Form {
+        CanvasForm {
             // This phone's own: what it calls the server, and whether the
             // server may notify it. Both work while the server is offline.
             Section {
@@ -263,7 +285,7 @@ struct ServerSettingsView: View {
             if let view {
                 serverSections(view)
             } else if let error {
-                Section("Server") { Text(error).foregroundStyle(.secondary).font(.callout) }
+                Section("Server") { Text(error).foregroundStyle(.dim).font(.callout) }
             } else {
                 Section("Server") { WaitingRow() }
             }
@@ -329,7 +351,7 @@ struct ServerSettingsView: View {
                                                                                    : draft.providers?.filter { $0 != p.name } })) {
                                 VStack(alignment: .leading) {
                                     Text(p.name)
-                                    Text(p.kind).font(.caption).foregroundStyle(.secondary)
+                                    Text(p.kind).font(.caption).foregroundStyle(.dim)
                                 }
                             }
                         }
@@ -470,10 +492,21 @@ struct AboutView: View {
     }
 
     var body: some View {
-        List {
-            Section("This app") {
-                LabeledContent("hura for iOS", value: appVersion)
-                Text("Updates come from TestFlight.").font(.caption).foregroundStyle(.secondary)
+        CanvasForm {
+            Section {
+                HStack(spacing: 12) {
+                    Image("Logo")
+                        .resizable()
+                        .frame(width: 38, height: 38)
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("hura for iOS").font(.headline).foregroundStyle(.ink)
+                        Text("\(appVersion) · updates come from TestFlight").font(.subheadline).foregroundStyle(.dim)
+                    }
+                }
+                .padding(.vertical, 2)
+                .accessibilityElement(children: .combine)
             }
             if let server {
                 Section(server.record.name) {
