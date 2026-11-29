@@ -337,9 +337,8 @@ restart* downloads it, checks it against a signature made when the release was
 built, runs the installer and relaunches. It never does that without being
 clicked -- see [desktop.md](desktop.md#keeping-it-current).
 
-Windows only for now: the Linux window is built from the tree, so there is
-nothing for an updater to fetch, and the Mac one below does not update itself
-yet.
+Windows and the Mac: the Linux window is built from the tree, so there is
+nothing for an updater to fetch.
 
 ### macOS
 
@@ -366,8 +365,9 @@ base64 `.p12`, and `APPLE_CERTIFICATE_PASSWORD`) and an App Store Connect API
 key to notarise with (`APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, and the `.p8`'s
 contents as `APPLE_API_KEY`), and skips both when they are not there.
 
-It does not update itself yet: a newer release is a new disk image. Building it
-from the tree instead is the same `npm run tauri build` as on Linux, with Xcode's
+It updates itself as the Windows one does, by replacing the app where you
+installed it; a hura from a release before 0.63.0 has no updater, so take that
+one from the disk image once. Building it from the tree instead is the same `npm run tauri build` as on Linux, with Xcode's
 command-line tools in place of the GTK libraries.
 
 **If the server is in WSL**, which is the case this was built for, the address

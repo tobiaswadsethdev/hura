@@ -1,11 +1,12 @@
 // The window noticing that a newer release exists, and offering to take it.
 //
-// **Windows only, and that is not an oversight.** The release page carries a
-// Windows installer and no Linux one, because a Tauri bundle links against the
-// webkit2gtk of the distribution that built it -- see docs/install.md. On Linux
-// the window is built from the tree, so there is nothing for an updater to
-// fetch and this stays out of the way rather than offering something that would
-// fail.
+// **Windows and the Mac, and not Linux, which is not an oversight.** The
+// release page carries a Windows installer and a Mac app and no Linux one,
+// because a Tauri bundle links against the webkit2gtk of the distribution that
+// built it -- see docs/install.md. On Linux the window is built from the tree,
+// so there is nothing for an updater to fetch and this stays out of the way
+// rather than offering something that would fail. On a Mac the update is the
+// app bundle itself, replaced where it is installed.
 //
 // **It asks.** The download is verified against a signature the release was
 // built with, so the risk is not what arrives; it is *when*. A window watching
@@ -56,14 +57,14 @@ export type Phase =
 /// Whether this build has an updater behind it at all.
 ///
 /// `navigator.userAgent` rather than a Tauri call, because the answer decides
-/// whether to *make* the call: the plugin is compiled in on Windows only, and
-/// asking a no-op plugin for an update is an error to handle rather than a
-/// question with an answer.
-function onWindows(): boolean {
-  return /windows/i.test(navigator.userAgent);
+/// whether to *make* the call: the plugin is compiled in on Windows and the
+/// Mac only, and asking a no-op plugin for an update is an error to handle
+/// rather than a question with an answer. WebKit on a Mac says "Macintosh".
+function released(): boolean {
+  return /windows|macintosh/i.test(navigator.userAgent);
 }
 
-let phase: Phase = onWindows() ? { at: "idle" } : { at: "unsupported" };
+let phase: Phase = released() ? { at: "idle" } : { at: "unsupported" };
 const listeners = new Set<() => void>();
 
 function set(next: Phase) {
@@ -128,10 +129,10 @@ export async function installUpdate(): Promise<void> {
     await found.install((got, total) =>
       set({ at: "installing", version: found.version, got, total }),
     );
-    // The installer replaced the files; the process still running is the old
-    // one, so it has to go. `relaunch` is the process plugin rather than
-    // `window.location.reload()`, which would reload the web view and leave
-    // the same binary behind it.
+    // The installer, or on a Mac the new bundle, replaced the files; the
+    // process still running is the old one, so it has to go. `relaunch` is
+    // the process plugin rather than `window.location.reload()`, which would
+    // reload the web view and leave the same binary behind it.
     const { relaunch } = await import("@tauri-apps/plugin-process");
     await relaunch();
   } catch (e) {

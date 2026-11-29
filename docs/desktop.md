@@ -727,9 +727,10 @@ own binary](install.md#updating-without-being-asked). The difference between
 the two is only that a window has somebody in front of it to ask, and a server
 does not.
 
-Windows only, and not an oversight: the release page carries a Windows
-installer and no Linux one, because a Tauri bundle links against the webkit2gtk
-of the distribution that built it. On Linux the window is built from the tree,
+Windows and the Mac, and not Linux, which is not an oversight: the release
+page carries a Windows installer and a Mac app and no Linux one, because a
+Tauri bundle links against the webkit2gtk of the distribution that built it.
+On a Mac the update is the app bundle, replaced where it was installed. On Linux the window is built from the tree,
 so there is nothing for an updater to fetch: the about screen says the build is
 from source, and no badge ever appears.
 
