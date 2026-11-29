@@ -197,7 +197,7 @@ fn forget(name: String) -> Result<Vec<ServerSummary>, Failed> {
 struct About {
     desktop: String,
     /// Whether this build can replace itself. The plugin is compiled in on
-    /// Windows only; see `Update.tsx`.
+    /// Windows and the Mac only; see `Update.tsx`.
     updater: bool,
     /// The protocol this window speaks, `hura_proto::VERSION`.
     protocol: u32,
@@ -216,7 +216,7 @@ fn about(server: Option<String>) -> About {
     };
     About {
         desktop: env!("CARGO_PKG_VERSION").into(),
-        updater: cfg!(windows),
+        updater: cfg!(any(windows, target_os = "macos")),
         protocol: hura_proto::VERSION,
         server_version,
         server_protocol,
@@ -1989,15 +1989,16 @@ fn main() {
         // Ctrl+Shift+V, which no webview treats as a paste.
         .plugin(tauri_plugin_clipboard_manager::init());
 
-    // Replacing itself, on the one platform that ships an installer to replace.
-    // Checking and asking are the window's job -- see `src/Update.tsx`; these
-    // two only make it possible. `capabilities/updater.json` is scoped to the
-    // same platform, because a permission naming a plugin that was not compiled
-    // in fails the build rather than being ignored.
+    // Replacing itself, on the platforms a release has the window for: the
+    // installer on Windows, the app bundle on a Mac. Checking and asking are
+    // the window's job -- see `src/Update.tsx`; these two only make it
+    // possible. `capabilities/updater.json` is scoped to the same platforms,
+    // because a permission naming a plugin that was not compiled in fails the
+    // build rather than being ignored.
     //
     // Rebound rather than chained, because the two arms of a `cfg` inside a
     // builder chain have different types and inference has nothing to go on.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init());

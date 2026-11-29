@@ -278,8 +278,9 @@ jobs:
   #                               issuer, and the .p8's contents), which is
   #                               what notarisation is asked with
   #
-  # No self-update yet: the updater plugin is compiled in on Windows only, so
-  # there are no updater artifacts to make here and none are asked for.
+  # And the app bundle again as `.app.tar.gz`, signed with the updater key,
+  # which is what an installed Mac app replaces itself with. Its entry in
+  # `latest.json` is written here and merged into Windows' by the publish job.
   macos:
     name: macos
     runs-on: macos-latest
@@ -291,6 +292,10 @@ jobs:
         ${{ secrets.APPLE_API_KEY_ID != ''
             && secrets.APPLE_API_ISSUER != ''
             && secrets.APPLE_API_KEY != '' }}
+      # As on Windows: both halves, or no updater artifacts.
+      HAS_UPDATER_KEY: >-
+        ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != ''
+            && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD != '' }}
     steps:
       # The tag, explicitly: see the Windows job.
       - uses: actions/checkout@v7
@@ -365,12 +370,21 @@ jobs:
           NOTARY_KEY: ${{ secrets.APPLE_API_KEY }}
           NOTARY_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           NOTARY_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -eu
           npm --prefix apps/desktop ci
 
-          # One `--config` object built with `jq`, as on Windows.
+          # One `--config` object built with `jq`, as on Windows. The updater
+          # artifacts (`.app.tar.gz` and its `.sig`) only with a key to sign
+          # them, or `tauri build` fails rather than skipping them.
           overrides='{"bundle":{"createUpdaterArtifacts":false}}'
+          if [ "$HAS_UPDATER_KEY" = "true" ]; then
+            overrides='{"bundle":{"createUpdaterArtifacts":true}}'
+          else
+            echo "no updater key; building without updater artifacts"
+          fi
           if [ -n "${IDENTITY:-}" ]; then
             overrides=$(printf '%s' "$overrides" | jq --arg i "$IDENTITY" '.bundle.macOS.signingIdentity = $i')
             # Tauri notarises after signing when these are in its
@@ -398,17 +412,46 @@ jobs:
           for dmg in "$bundle"/dmg/*.dmg; do
             cp "$dmg" "dist/hura-desktop-v${VERSION}-aarch64-apple-darwin.dmg"
           done
+          # The updater's bundle, renamed like the rest; its signature covers
+          # the bytes, so the name does not matter to it.
+          for tgz in "$bundle"/macos/*.app.tar.gz; do
+            [ -f "$tgz" ] || continue
+            cp "$tgz" "dist/hura-desktop-v${VERSION}-aarch64-apple-darwin.app.tar.gz"
+          done
           cd dist
-          shasum -a 256 *.dmg > desktop-macos.sha256
+          set -- *.dmg
+          [ -f "hura-desktop-v${VERSION}-aarch64-apple-darwin.app.tar.gz" ] && set -- "$@" ./*.app.tar.gz
+          shasum -a 256 "$@" > desktop-macos.sha256
           cat desktop-macos.sha256
+
+      # This platform's entry in the update manifest, which the publish job
+      # merges into the Windows job's `latest.json`. Tauri looks a Mac on
+      # Apple silicon up as `darwin-aarch64`.
+      - name: Write the update manifest's entry
+        if: env.HAS_UPDATER_KEY == 'true'
+        run: |
+          set -eu
+          bundle=apps/desktop/src-tauri/target/release/bundle
+          sig=$(ls "$bundle"/macos/*.app.tar.gz.sig)
+          asset="hura-desktop-v${VERSION}-aarch64-apple-darwin.app.tar.gz"
+          jq -n \
+            --arg signature "$(cat "$sig")" \
+            --arg url "${{ github.server_url }}/${{ github.repository }}/releases/download/${TAG}/${asset}" \
+            '{"darwin-aarch64": {signature: $signature, url: $url}}' \
+            > dist/latest-darwin.json
+          jq 'del(.[].signature)' dist/latest-darwin.json
 
       - uses: actions/upload-artifact@v7
         with:
           name: hura-desktop-macos
           path: |
             dist/hura-desktop-v${{ env.VERSION }}-aarch64-apple-darwin.dmg
+            dist/hura-desktop-v${{ env.VERSION }}-aarch64-apple-darwin.app.tar.gz
             dist/desktop-macos.sha256
-          if-no-files-found: error
+            dist/latest-darwin.json
+          # `warn`, as on Windows: the updater's two are written only with a
+          # key. The publish job checks the disk image arrived.
+          if-no-files-found: warn
 
   publish:
     name: Publish the release
@@ -457,6 +500,35 @@ jobs:
           rm -f ./*.sha256
           cat SHA256SUMS
 
+      # One manifest for both platforms: the Mac's entry joins the Windows
+      # job's `latest.json`. Uploaded as an artifact of its own for the
+      # manifest job below, which commits it to the site.
+      - name: Merge the update manifest
+        run: |
+          set -eu
+          cd dist
+          if [ -f latest-darwin.json ]; then
+            if [ -f latest.json ]; then
+              jq --slurpfile mac latest-darwin.json '.platforms += $mac[0]' latest.json > merged.json
+            else
+              jq -n --arg version "$VERSION" --arg pub_date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+                --slurpfile mac latest-darwin.json \
+                '{version: $version, pub_date: $pub_date, platforms: $mac[0]}' > merged.json
+            fi
+            mv merged.json latest.json
+            rm latest-darwin.json
+          fi
+          if [ -f latest.json ]; then jq 'del(.platforms[].signature)' latest.json; else echo "no update manifest"; fi
+          # The Mac's upload only warns when a file is missing, for the
+          # updater's sake; the disk image is not optional.
+          ls ./*.dmg >/dev/null
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hura-desktop-manifest
+          path: dist/latest.json
+          if-no-files-found: ignore
+
       # `--latest=false`: GitHub's "latest" is hurad's, and the release page
       # and the hurad links on gethura.app lead with it.
       - name: Publish
@@ -466,6 +538,7 @@ jobs:
         run: |
           set -eu
           set -- dist/*.msi dist/*.exe dist/*.dmg dist/SHA256SUMS
+          for tgz in dist/*.app.tar.gz; do [ -f "$tgz" ] && set -- "$@" "$tgz"; done
           # `latest.json` is written only when there is an updater key; without
           # one this is a release without self-update, not a failed release.
           [ -f dist/latest.json ] && set -- "$@" dist/latest.json
@@ -509,9 +582,12 @@ jobs:
           ref: main
           ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
 
+      # The merged manifest, both platforms in it. Absent without an updater
+      # key, which the step below says.
       - uses: actions/download-artifact@v8
+        continue-on-error: true
         with:
-          name: hura-desktop-windows
+          name: hura-desktop-manifest
           path: dist
 
       - name: Commit site/desktop/latest.json
