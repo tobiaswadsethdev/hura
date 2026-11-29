@@ -390,6 +390,13 @@ a Developer ID, so a grant holds from one update to the next; a binary built
 from the tree is ad-hoc signed, a stranger to macOS after every build, and
 `hurad doctor` says so.
 
+**An entry from before hurad 0.63.0 has to be made again.** Earlier releases
+were ad-hoc signed, so an entry made for one names that build alone, and
+switching it on again does nothing for a newer hurad. Select hurad in the
+list, remove it with **-**, and add `~/.local/bin/hurad` again; an entry made
+now holds through updates. `tccutil` cannot reset an entry for a program that
+is not an app, so this is done by hand, once.
+
 ## Running it on Windows, under Task Scheduler
 
 A task that starts `hurad serve` when you log on, as you, and starts it again

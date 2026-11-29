@@ -52,26 +52,30 @@ const FULL_DISK: i32 = 1;
 const SCREEN: i32 = 2;
 const ACCESSIBILITY: i32 = 4;
 
-/// Each grant: its bit, the name doctor gives it, what it is for, and the
-/// System Settings pane it is changed in.
-const GRANTS: [(i32, &str, &str, &str); 3] = [
+/// Each grant: its bit, the name doctor gives it, what it is for, the System
+/// Settings pane it is changed in, and that list's name there.
+const GRANTS: [(i32, &str, &str, &str, &str); 3] = [
     (
         FULL_DISK,
         "full disk",
         "reading Downloads, Desktop and Documents without a prompt nobody sees",
         "Privacy_AllFiles",
+        "Full Disk Access",
     ),
     (
         SCREEN,
         "screen",
         "screenshots of other apps",
         "Privacy_ScreenCapture",
+        "Screen & System Audio Recording",
     ),
     (
         ACCESSIBILITY,
         "accessibility",
         "clicking and typing in other apps",
         "Privacy_Accessibility",
+        // Renamed in macOS 27; the pane's address is the same.
+        "Accessibility (Device Control and Data Access on macOS 27)",
     ),
 ];
 
@@ -145,14 +149,20 @@ mod imp {
         let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("hurad"));
         let mut checks = vec![signature(&exe)];
         match spawn_probe(&exe, false) {
-            Ok(held) => checks.extend(GRANTS.iter().map(|&(bit, name, what, _)| {
+            Ok(held) => checks.extend(GRANTS.iter().map(|&(bit, name, what, _, _)| {
                 if held & bit != 0 {
                     Check::ok(name, format!("granted to {}", exe.display()))
                 } else {
                     Check::warn(
                         name,
                         format!("not granted to {}; needed for {what}", exe.display()),
-                        "hurad grant",
+                        // An entry made for an earlier, ad-hoc signed hurad
+                        // names that build's hash, and switching it on again
+                        // does not change that: measured on macOS 27, where
+                        // tccd logs "Failed to match existing code
+                        // requirement" and denies. Only a new entry is made
+                        // against the signature.
+                        "hurad grant; if hurad is already in the list, remove it with - and add it again",
                     )
                 }
             })),
@@ -207,15 +217,19 @@ mod imp {
             "Add {} in System Settings > Privacy & Security, under each of:",
             exe.display()
         );
-        for &&(_, name, what, _) in &missing {
-            println!("  {name:<14} for {what}");
+        for &&(_, _, what, _, list) in &missing {
+            println!("  {list}\n      for {what}");
         }
         println!(
-            "\nThe + under a list adds a program: press Cmd-Shift-G in the file dialog and paste\n\
-             the path above. Opening each pane now. Run `hurad doctor` after to see what took.\n\
-             A session started before a grant may need starting again to be given it."
+            "\nIf hurad is in a list already, select it and remove it with -, then add it again:\n\
+             an entry made for an earlier hurad is tied to that build, and turning it on does\n\
+             nothing for this one. The + under a list adds a program: press Cmd-Shift-G in the\n\
+             file dialog and paste the path above. If a list is not where this says, search\n\
+             System Settings for its name.\n\n\
+             Opening each pane now. Run `hurad doctor` after to see what took. A session\n\
+             started before a grant may need starting again to be given it."
         );
-        for &&(_, _, _, pane) in &missing {
+        for &&(_, _, _, pane, _) in &missing {
             let _ = Command::new("open")
                 .arg(format!(
                     "x-apple.systempreferences:com.apple.preference.security?{pane}"
@@ -261,15 +275,29 @@ mod imp {
         std::process::exit(PROBED + held)
     }
 
-    /// The user's TCC database opens only with Full Disk Access, and trying
-    /// asks nobody -- unlike a look in Downloads, which is the prompt this is
-    /// about.
+    /// Places that open only with Full Disk Access, where trying asks nobody
+    /// -- unlike a look in Downloads, which is the prompt this is about. More
+    /// than one, because they come and go between releases: macOS 27 has no
+    /// per-user TCC database at all, and the probe that read only that one
+    /// said "not granted" to a hurad that had it. Granted when any that is
+    /// there opens.
     fn full_disk() -> bool {
-        let Some(home) = std::env::var_os("HOME") else {
-            return false;
-        };
-        let db = Path::new(&home).join("Library/Application Support/com.apple.TCC/TCC.db");
-        std::fs::File::open(db).is_ok()
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_default();
+        let places = [
+            PathBuf::from("/Library/Application Support/com.apple.TCC/TCC.db"),
+            home.join("Library/Application Support/com.apple.TCC/TCC.db"),
+            home.join("Library/Safari"),
+            home.join("Library/Mail"),
+        ];
+        places.iter().any(|p| {
+            if p.is_dir() {
+                std::fs::read_dir(p).is_ok()
+            } else {
+                std::fs::File::open(p).is_ok()
+            }
+        })
     }
 
     /// Run `hurad access-probe` responsible for itself, and read its answer.
