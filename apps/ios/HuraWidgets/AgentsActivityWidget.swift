@@ -251,8 +251,10 @@ struct PhaseSymbol: View {
 
     private var name: String {
         switch phase {
-        case .permission: "exclamationmark.circle.fill"
-        case .input: "questionmark.circle.fill"
+        // The shapes the app and the desktop mark them with: a shield for a
+        // permission, a speech bubble for a question or a plan.
+        case .permission: "exclamationmark.shield.fill"
+        case .input: "questionmark.bubble.fill"
         case .failed: "xmark.octagon.fill"
         case .done: "checkmark.circle.fill"
         case .ended: "clock.arrow.circlepath"

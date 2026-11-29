@@ -958,9 +958,9 @@ struct SessionRow: View {
                     .foregroundStyle(.ink)
                     .lineLimit(1)
                 Spacer(minLength: 8)
-                if let word = stateWord(state) {
+                if let word = stateWord(state, asking: report?.detail) {
                     HStack(spacing: 4) {
-                        StateMark(state: state).font(.footnote)
+                        StateMark(state: state, asking: report?.detail).font(.footnote)
                         Text(word.label)
                     }
                     .font(.footnote.weight(.medium))

@@ -262,6 +262,13 @@ conversations = {
     "checkout-flow": [
         prompt("Put the one-page checkout behind the `one_page_checkout` flag.", "u1"),
         {"kind": "read", "uuid": "u1"},
+        # A question answered, as Claude Code tells the agent the answer.
+        tool("t0", "AskUserQuestion", questions=[{
+            "question": "Should the flag default to on in staging?", "header": "Staging", "multiSelect": False,
+            "options": [{"label": "On", "description": "Staging tests the new flow from today."},
+                        {"label": "Off", "description": "Only those who turn it on see it."}]}]),
+        result("t0", 'User has answered your questions: "Should the flag default to on in staging?"="On". '
+                     "You can now continue with the user's answers in mind."),
         say("m1", "Done: the flag is read once per request in `routes/checkout.ts`, and both flows have a test."),
         done(840, 2.35),
         # A turn you stopped: the call refused as Claude Code records an
@@ -289,10 +296,17 @@ ASKS = {
                             "question": "Where should a price be rounded: once on the total, or on each line?",
                             "header": "Rounding", "multiSelect": False,
                             "options": [
-                                {"label": "Once, after tax", "description": "Round the order total only; lines keep their exact amounts."},
+                                {"label": "Once, after tax", "description": "Round the order total only; lines keep their exact amounts.",
+                                 "preview": "```\n40 × 0.33   13.20\ntax 25%      3.30\ntotal       16.50\n```"},
                                 {"label": "Each line", "description": "Round every line, then add them up, as the receipts do now."},
                                 {"label": "Each line, before tax", "description": "Round lines before tax and the tax once on the total."},
-                                {"label": "Ask finance", "description": "Leave it as it is until finance says which the books expect."}]}]},
+                                {"label": "Ask finance", "description": "Leave it as it is until finance says which the books expect."}]},
+                            # A second, of several choices, which the phone takes as a step of its own.
+                            {"question": "Which carts should the new test cover?", "header": "Tests", "multiSelect": True,
+                             "options": [
+                                 {"label": "Many cheap items", "description": "The cart from the ticket: 40 lines at 0.33."},
+                                 {"label": "One expensive item", "description": "A single line where rounding can't drift."},
+                                 {"label": "Mixed tax rates", "description": "Food at 12% beside goods at 25%."}]}]},
                         "title": None, "description": None, "display_name": None, "reason": None, "blocked_path": None,
                         "can_remember": False, "default_to_no": False, "agent": None}],
 }

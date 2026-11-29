@@ -10,11 +10,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { ChatAsk } from "../gen/ChatAsk";
+import { Markdown } from "../Markdown";
 import { Chosen, Close } from "../icons";
 import { cn } from "../lib/cn";
 import { decided, type Answer } from "./Ask";
 
-type Option = { label?: string; description?: string };
+/// `preview` is what a choice would look like, where Claude drew it -- a
+/// layout, a snippet -- in Markdown.
+type Option = { label?: string; description?: string; preview?: string };
 type Question = { question?: string; header?: string; options?: Option[]; multiSelect?: boolean };
 
 /// The questions an `AskUserQuestion` call asks.
@@ -167,7 +170,14 @@ export function QuestionDrawer({ flow, onPick }: { flow: QuestionFlow; onPick: (
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium text-foreground">{label}</span>
-                  {o.description && <span className="block text-2xs text-muted-foreground">{o.description}</span>}
+                  {o.description && o.description !== label && (
+                    <span className="block text-2xs text-muted-foreground">{o.description}</span>
+                  )}
+                  {o.preview && (
+                    <span className="mt-1 block text-xs text-foreground/70">
+                      <Markdown text={o.preview} />
+                    </span>
+                  )}
                 </span>
                 {i < 9 && (
                   <kbd className="mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded bg-foreground/7 px-1 font-sans text-xs font-medium text-muted-foreground">

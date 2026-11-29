@@ -291,12 +291,16 @@ one click opens it. The reply is drawn as it is written.
 **What it waits on you for is a card, not a prompt to find.** A permission
 request says what the agent wants to do and shows it (the command, the diff) with
 three answers: allow, allow and stop asking for calls like it, or decline with a
-word about what to do instead. A question from the agent is its options as
-buttons, with room to say something else. A plan is shown whole, approved into
-accepting edits or asking for each, or sent back. Each card carries the tree's
-own mark for a session waiting on you, the purple question, because it is the
-same thing as the row that sent you there; that mark is the one place the
-attention hue appears in a conversation.
+word about what to do instead. A plan is shown whole, approved into accepting
+edits or asking for each, or sent back. A question from the agent is asked from
+the composer instead, as T3 Code asks it: a drawer on the box with one question
+at a time ("1/2"), its options numbered so a key picks one, a preview under an
+option where Claude drew one, and the box itself for an answer of your own.
+Each card carries the tree's own mark for what the session waits on, because it
+is the same thing as the row that sent you there: a shield for a permission
+("Needs you"), a speech bubble for a question or a plan ("Awaiting input", "Plan
+to review"). That mark is the one place the attention hue appears in a
+conversation. The phone draws the same marks and words.
 
 **Enter sends, Shift+Enter is a new line, Esc stops the turn.** A message sent
 while the agent is working waits for the turn to end, which is how Claude Code

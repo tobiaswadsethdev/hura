@@ -63,7 +63,6 @@ import {
   CircleAlert,
   CircleArrowUp,
   CircleCheck,
-  CircleQuestionMark,
   CircleUserRound,
   CircleX,
   CircleDashed,
@@ -133,6 +132,7 @@ import {
   Bookmark,
   Pin as PinGlyph,
   MessageCircleMore,
+  MessageCircleQuestionMark,
   AlarmClock,
   ListTodo,
   Wrench,
@@ -200,6 +200,10 @@ export const DrawerToggle = PanelBottom;
 /// the word beside each says it.
 export const StatusWorking = CircleDashed;
 export const StatusNeedsYou = ShieldQuestion;
+/// Waiting on an answer to a question rather than on a yes or no, which T3
+/// Code tells apart in its list too: a question has to be read to be
+/// answered, a permission prompt can be waved through.
+export const StatusAsking = MessageCircleQuestionMark;
 export const StatusFailed = CircleAlert;
 /// A tool call's kind, on the left of its row in a turn's work, as T3 Code's
 /// work log draws them.
@@ -501,7 +505,15 @@ export function Working({ size = ICON_SIZE, className }: { size?: number; classN
   return <LoaderCircle size={size} className={`working ${className ?? ""}`} aria-hidden />;
 }
 
-export function StateDot({ state, className }: { state: State; className?: string }) {
+/// Whether what a session waits on is read before it is answered -- a
+/// question, or a plan -- rather than a yes or no.
+export function asksToRead(asking: string | null | undefined): boolean {
+  return asking === "AskUserQuestion" || asking === "ExitPlanMode";
+}
+
+/// `asking` is the tool it waits on, where that is known: a question or a plan
+/// is marked as one, anything else as a permission to give.
+export function StateDot({ state, asking, className }: { state: State; asking?: string | null; className?: string }) {
   const box = `state-dot ${state} ${className ?? ""}`;
 
   switch (state) {
@@ -524,7 +536,7 @@ export function StateDot({ state, className }: { state: State; className?: strin
     case "waiting":
       return (
         <span className={box} role="img" aria-label="waiting for input">
-          <CircleQuestionMark />
+          {asksToRead(asking) ? <StatusAsking /> : <StatusNeedsYou />}
         </span>
       );
 

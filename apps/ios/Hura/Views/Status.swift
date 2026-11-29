@@ -43,6 +43,8 @@ struct StateMark: View {
     /// The session's state, with the agent's own in place of `ready` when there
     /// is a report: see `liveState`.
     let state: String
+    /// What it waits on, while it waits: the tool, when the agent says.
+    var asking: String?
 
     var body: some View {
         Group {
@@ -51,7 +53,8 @@ struct StateMark: View {
             // desktop's list draws it: a whole list of them turning read as
             // a page still loading.
             case "running", "creating", "seeding": Image(glyph: .pending).foregroundStyle(Color.working)
-            case "waiting": Image(glyph: .waiting).foregroundStyle(Color.attention)
+            case "waiting":
+                Image(glyph: asksToRead(asking) ? .question : .waiting).foregroundStyle(Color.attention)
             case "failed", "dead": Image(glyph: .failed).foregroundStyle(Color.bad)
             default:
                 Circle()
@@ -67,15 +70,25 @@ struct StateMark: View {
 
 /// A state as the desktop's sidebar says it (`statusOf` in `Tree.tsx`), or nil
 /// for one with nothing to say (ready, or idle), whose row shows its age
-/// instead.
-func stateWord(_ state: String) -> (label: String, color: Color)? {
+/// instead. Waiting, it says on what where the agent tells: a question or a
+/// plan is read before it is answered, so it is not said as a prompt to wave
+/// through.
+func stateWord(_ state: String, asking: String? = nil) -> (label: String, color: Color)? {
     switch state {
     case "creating", "seeding": ("Setting up", .working)
     case "running": ("Working", .working)
+    case "waiting" where asking == "AskUserQuestion": ("Awaiting input", .attention)
+    case "waiting" where asking == "ExitPlanMode": ("Plan to review", .attention)
     case "waiting": ("Needs you", .attention)
     case "failed", "dead": ("Failed", .bad)
     default: nil
     }
+}
+
+/// Whether what a session waits on is a question or a plan, which the desktop
+/// marks with a speech bubble rather than the mark for a yes or no.
+func asksToRead(_ asking: String?) -> Bool {
+    asking == "AskUserQuestion" || asking == "ExitPlanMode"
 }
 
 /// The agent's state where it has reported one, the session record's

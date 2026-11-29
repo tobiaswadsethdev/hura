@@ -64,9 +64,10 @@ enum Glyph: String, CaseIterable {
     case newConversation = "message-square-plus"
     case agentTerminal = "terminal"
     case shell = "square-terminal"
-    case waiting = "circle-question-mark"
+    /// Waiting on a permission: the desktop's `StatusNeedsYou`.
+    case waiting = "shield-question"
     case failed = "circle-alert"
-    case permission = "hand"
+    /// Waiting on a question or a plan: the desktop's `StatusAsking`.
     case question = "message-circle-question-mark"
     case plan = "clipboard-list"
     case todos = "list-checks"

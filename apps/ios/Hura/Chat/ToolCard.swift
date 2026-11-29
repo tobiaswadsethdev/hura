@@ -172,6 +172,8 @@ struct ToolCard: View {
         if call.result?.pictures?.isEmpty == false { return true }
         switch call.name {
         case "TodoWrite", "SubagentHandback": return true
+        // What you answered, as the desktop opens it once there is an answer.
+        case "AskUserQuestion": return call.result != nil
         case "Edit":
             // A diff has a line for each line of the longer side; skip the
             // diff itself when that alone rules it out.
@@ -207,6 +209,8 @@ struct ToolCard: View {
                 errorOutput
             case "TodoWrite":
                 TodoList(todos: call.input["todos"])
+            case "AskUserQuestion":
+                QuestionAnswers(call: call)
             // A background subagent's report to the agent that started it.
             case "SubagentHandback":
                 MarkdownText(text: call.input["message"]?.string ?? "")
@@ -282,6 +286,52 @@ struct ToolCard: View {
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         return (try? enc.encode(v)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+    }
+}
+
+/// The questions a call asked and what you answered, as the desktop lists
+/// them (`chat/Items.tsx`) and T3 Code's history does: each question dim,
+/// its answer under it. The call in the transcript is as Claude made it,
+/// before the answers went into it, so they are read back from what Claude
+/// Code told it: `"question"="answer"`.
+private struct QuestionAnswers: View {
+    let call: ToolCall
+
+    private var questions: [String] {
+        guard case let .array(list)? = call.input["questions"] else { return [] }
+        return list.compactMap { $0["question"]?.string }
+    }
+
+    private var answers: [String: String] {
+        if case let .object(given)? = call.input["answers"] {
+            return given.compactMapValues { $0.string }
+        }
+        guard let text = call.result?.text,
+              let said = try? NSRegularExpression(pattern: #""([^"]+)"="([^"]*)""#) else { return [:] }
+        var out: [String: String] = [:]
+        let ns = text as NSString
+        for m in said.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            out[ns.substring(with: m.range(at: 1))] = ns.substring(with: m.range(at: 2))
+        }
+        return out
+    }
+
+    var body: some View {
+        let said = answers
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Array(questions.enumerated()), id: \.offset) { _, q in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(q).font(.footnote).foregroundStyle(Color.dim)
+                    if let a = said[q] {
+                        Text(a).font(.subheadline).foregroundStyle(Color.ink)
+                    } else {
+                        Text(call.failed ? "Not answered" : "…").font(.subheadline).foregroundStyle(Color.dimmer)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            }
+        }
     }
 }
 

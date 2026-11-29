@@ -342,7 +342,8 @@ struct ChatView: View {
             // The oldest first; the rest wait their turn, as in the terminal.
             if let ask = chat.pending.first {
                 ScrollView {
-                    AskCard(ask: ask, enabled: answering == nil && chat.phase == .live) { answer(ask, $0) }
+                    AskCard(ask: ask, enabled: answering == nil && chat.phase == .live,
+                            height: askHeight - (chat.pending.count > 1 ? 24 : 0)) { answer(ask, $0) }
                         .id(ask.id)
                     if chat.pending.count > 1 {
                         Text("\(chat.pending.count - 1) more after this").font(.caption).foregroundStyle(Color.dim)

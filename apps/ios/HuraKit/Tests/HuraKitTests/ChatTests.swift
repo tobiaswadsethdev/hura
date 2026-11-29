@@ -52,6 +52,8 @@ struct ChatTranscriptTests {
         #expect(ChatTranscript.entry(allowed) == nil)
         let declined = json(#"{"seq":7,"at":0,"ev":{"kind":"answer","id":"t","tool":"Bash","allow":false,"always":false,"message":"use make"}}"#)
         #expect(ChatTranscript.entry(declined)?.blocks?.first?.text == "Declined Bash: use make")
+        let skipped = json(#"{"seq":9,"at":0,"ev":{"kind":"answer","id":"q","tool":"AskUserQuestion","allow":false,"always":false,"message":"The user did not answer."}}"#)
+        #expect(ChatTranscript.entry(skipped)?.blocks?.first?.text == "You skipped Claude's question")
     }
 
     @Test func aFailedMessageIsAnError() {

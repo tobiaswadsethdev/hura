@@ -238,7 +238,7 @@ function Plan({ ask, onAnswer }: { ask: ChatAsk; onAnswer: Answer }) {
 export function AskCard({ ask, onAnswer }: { ask: ChatAsk; onAnswer: Answer }) {
   return (
     <section className="chat-ask" aria-live="polite">
-      <StateDot state="waiting" className="chat-ask-mark" />
+      <StateDot state="waiting" asking={ask.tool} className="chat-ask-mark" />
       <div className="chat-ask-body">
         {ask.tool === "AskUserQuestion" ? (
           <Questions ask={ask} onAnswer={onAnswer} />
