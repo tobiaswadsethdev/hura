@@ -11,6 +11,7 @@
 //! genuinely about the terminal this process was started in. Every behaviour
 //! belongs to [`hura_core`], which is what lets the window and this agree.
 
+mod access;
 mod attach;
 mod auth;
 #[cfg(windows)]
@@ -131,6 +132,19 @@ enum Command {
     Skills,
     /// Check that everything hura depends on is present and working.
     Doctor,
+    /// Ask macOS for the permissions agents need, granted to hurad once.
+    ///
+    /// Full Disk Access, so reading Downloads or Desktop never waits on a
+    /// prompt nobody sees; Screen Recording and Accessibility, for an agent
+    /// that screenshots or clicks in an app. `hurad doctor` says which are
+    /// missing. Elsewhere there is nothing to grant.
+    Grant,
+    /// The check `doctor` and `grant` run as hurad itself. Not for typing.
+    #[command(hide = true)]
+    AccessProbe {
+        #[arg(long)]
+        request: bool,
+    },
     /// Carry a port inside a session's sandbox to a loopback port here. Run by
     /// the server for each preview; not for typing.
     #[command(hide = true)]
@@ -561,6 +575,7 @@ fn main() -> ExitCode {
             // for it.
             checks.extend(doctor::check_wsl(DEFAULT_PORT));
             checks.extend(remote::checks());
+            checks.extend(access::checks());
             // Only when they are on: a server that never asked for them has
             // nothing to be missing.
             if cfg.worktrees {
@@ -571,6 +586,8 @@ fn main() -> ExitCode {
                 _ => ExitCode::FAILURE,
             };
         }
+        Some(Command::Grant) => access::grant().map_err(Into::into),
+        Some(Command::AccessProbe { request }) => access::probe(request),
         Some(Command::Config { init, path }) => cmd_config(&cfg, init, path),
         Some(Command::New(args)) if args.at.is_some() || args.queue => cmd_enqueue(args, &cfg),
         Some(Command::New(args)) => cmd_new(&backends, args, &cfg),
