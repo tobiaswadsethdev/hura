@@ -275,15 +275,29 @@ mod imp {
         std::process::exit(PROBED + held)
     }
 
-    /// The user's TCC database opens only with Full Disk Access, and trying
-    /// asks nobody -- unlike a look in Downloads, which is the prompt this is
-    /// about.
+    /// Places that open only with Full Disk Access, where trying asks nobody
+    /// -- unlike a look in Downloads, which is the prompt this is about. More
+    /// than one, because they come and go between releases: macOS 27 has no
+    /// per-user TCC database at all, and the probe that read only that one
+    /// said "not granted" to a hurad that had it. Granted when any that is
+    /// there opens.
     fn full_disk() -> bool {
-        let Some(home) = std::env::var_os("HOME") else {
-            return false;
-        };
-        let db = Path::new(&home).join("Library/Application Support/com.apple.TCC/TCC.db");
-        std::fs::File::open(db).is_ok()
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_default();
+        let places = [
+            PathBuf::from("/Library/Application Support/com.apple.TCC/TCC.db"),
+            home.join("Library/Application Support/com.apple.TCC/TCC.db"),
+            home.join("Library/Safari"),
+            home.join("Library/Mail"),
+        ];
+        places.iter().any(|p| {
+            if p.is_dir() {
+                std::fs::read_dir(p).is_ok()
+            } else {
+                std::fs::File::open(p).is_ok()
+            }
+        })
     }
 
     /// Run `hurad access-probe` responsible for itself, and read its answer.
