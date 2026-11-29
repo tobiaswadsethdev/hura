@@ -44,6 +44,10 @@ qrcode = { version = "0.14.1", default-features = false }
 # `hurad new --at 02:00`: a time of day is this machine's local time.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
+# macOS: spawning the permission check responsible for itself (`access.rs`).
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+
 # Windows: a Job Object that kills every forward when this process ends, which
 # is what the `sh` guard does on Unix (see `forward.rs`).
 [target.'cfg(windows)'.dependencies]

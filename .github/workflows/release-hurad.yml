@@ -55,6 +55,19 @@ jobs:
         shell: bash
     # An architecture whose runner is unavailable must not take the other one
     # down with it: a release with one binary in it beats a release with none.
+    # Whether there is a Developer ID to sign the Mac's binary with, and an
+    # App Store Connect key to notarize it with: the desktop's own secrets
+    # (see its macos job in release-desktop.yml), since one certificate signs
+    # both. Decided here because `secrets` is not in scope for a step's `if`.
+    # Every part of each, so a half-configured repository skips, not fails.
+    env:
+      HAS_MACOS_CERT: >-
+        ${{ secrets.APPLE_CERTIFICATE != ''
+            && secrets.APPLE_CERTIFICATE_PASSWORD != '' }}
+      HAS_NOTARY: >-
+        ${{ secrets.APPLE_API_KEY_ID != ''
+            && secrets.APPLE_API_ISSUER != ''
+            && secrets.APPLE_API_KEY != '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -118,6 +131,73 @@ jobs:
       # sessions cost more than the terminal one was worth.
       - name: Build
         run: cargo build --release --locked --bin hurad --target ${{ matrix.target }}
+
+      # The Mac's binary, signed with a Developer ID. macOS keeps a grant --
+      # Full Disk Access, Screen Recording, Accessibility -- against the
+      # signature, and an ad-hoc one (what the linker makes) changes with
+      # every build, so each update was a stranger that had to be granted
+      # again, and an agent reading Downloads waited on a prompt nobody saw.
+      # Signed by a team, with a fixed identifier, the grant `hurad grant`
+      # makes holds from one release to the next. See access.rs.
+      #
+      # Into a keychain of its own, made for the run and deleted after, so
+      # the runner's login keychain is never unlocked or searched. The
+      # identity is read back from the imported certificate rather than
+      # configured, as the Windows thumbprint is.
+      #
+      # Hardened runtime and a timestamp, which notarization needs; hurad
+      # loads nothing but the system's libraries and makes no JIT pages, so
+      # it asks for no exceptions. Skipped without a certificate, so a fork
+      # still releases -- ad-hoc signed, as every release before this.
+      - name: Sign the Mac binary
+        if: runner.os == 'macOS' && env.HAS_MACOS_CERT == 'true'
+        env:
+          CERT: ${{ secrets.APPLE_CERTIFICATE }}
+          CERT_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          set -eu
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          pass=$(openssl rand -hex 24)
+          security create-keychain -p "$pass" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$pass" "$keychain"
+          printf %s "$CERT" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$pass" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity=$(security find-identity -v -p codesigning "$keychain" \
+            | awk -F'"' '/Developer ID Application/ { print $2; exit }')
+          if [ -z "$identity" ]; then
+            echo "APPLE_CERTIFICATE holds no Developer ID Application identity"; exit 1
+          fi
+          bin="target/${{ matrix.target }}/release/hurad"
+          codesign --force --options runtime --timestamp \
+            --identifier dev.hura.hurad --sign "$identity" "$bin"
+          codesign --verify --strict --verbose=2 "$bin"
+          # What `hurad doctor` reads to say a grant will outlive an update.
+          codesign -dvv "$bin" 2>&1 | grep -E '^(Identifier|TeamIdentifier|Authority)='
+          security delete-keychain "$keychain"
+
+      # Notarized, when there is an App Store Connect key to do it with. install.sh and
+      # `hurad update` download with curl and ureq, which set no quarantine,
+      # so Gatekeeper is not asked today; a binary fetched with a browser is
+      # quarantined, and then a notarized one is what opens. A bare binary
+      # cannot have its ticket stapled, so Gatekeeper looks it up online.
+      - name: Notarize the Mac binary
+        if: runner.os == 'macOS' && env.HAS_MACOS_CERT == 'true' && env.HAS_NOTARY == 'true'
+        env:
+          NOTARY_KEY: ${{ secrets.APPLE_API_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -eu
+          key="$RUNNER_TEMP/AuthKey.p8"
+          printf '%s' "$NOTARY_KEY" > "$key"
+          zip -j "$RUNNER_TEMP/hurad.zip" "target/${{ matrix.target }}/release/hurad"
+          xcrun notarytool submit "$RUNNER_TEMP/hurad.zip" --wait \
+            --key "$key" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER"
+          rm "$key"
 
       - name: Package
         run: |

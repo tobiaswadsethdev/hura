@@ -172,6 +172,7 @@ servers your config names and the toolchain variants you have built:
 
 ```sh
 hurad doctor                                    # check the sandbox runtime, docker, tmux, image
+hurad grant                                     # on a Mac: ask for the permissions agents need, once
 hurad image pull                                # fetch the published sandbox image (automatic on first use)
 hurad image pull --toolchain dotnet,node        # ... plus toolchains, as their own image variant
 hurad image build --toolchain dotnet,rust       # build one here instead, from this binary's Dockerfiles

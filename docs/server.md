@@ -367,6 +367,29 @@ A release `hurad serve` downloads is applied at its next start, so a
 `kickstart -k` is also how an update takes effect. Releases are built for
 Apple silicon; `install.sh` and `hurad update` pick that build on one.
 
+### Permissions, granted once
+
+Every agent on a Mac runs under `hurad` -- it starts the tmux servers, and
+claude and its shells run in them -- so `hurad` is what macOS asks before one
+reads Downloads, Desktop or Documents, records the screen or clicks in another
+app. Nobody is at a window to answer for a LaunchAgent, and the command that
+asked waits for good. Grant them ahead of time:
+
+```sh
+hurad grant      # Screen Recording's and Accessibility's prompts, and the panes for the rest
+hurad doctor     # which are granted, and whether they will outlive an update
+```
+
+Full Disk Access has no prompt: add `~/.local/bin/hurad` to it in System
+Settings > Privacy & Security, which `hurad grant` opens. It covers every
+folder macOS guards, so no folder prompt can hold up a session. A session
+started before a grant may need starting again to be given it.
+
+macOS keeps a grant against the binary's signature. Releases are signed with
+a Developer ID, so a grant holds from one update to the next; a binary built
+from the tree is ad-hoc signed, a stranger to macOS after every build, and
+`hurad doctor` says so.
+
 ## Running it on Windows, under Task Scheduler
 
 A task that starts `hurad serve` when you log on, as you, and starts it again
