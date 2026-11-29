@@ -74,7 +74,8 @@ const GRANTS: [(i32, &str, &str, &str, &str); 3] = [
         "accessibility",
         "clicking and typing in other apps",
         "Privacy_Accessibility",
-        "Accessibility",
+        // Renamed in macOS 27; the pane's address is the same.
+        "Accessibility (Device Control and Data Access on macOS 27)",
     ),
 ];
 
@@ -217,7 +218,7 @@ mod imp {
             exe.display()
         );
         for &&(_, _, what, _, list) in &missing {
-            println!("  {list:<32} for {what}");
+            println!("  {list}\n      for {what}");
         }
         println!(
             "\nIf hurad is in a list already, select it and remove it with -, then add it again:\n\
