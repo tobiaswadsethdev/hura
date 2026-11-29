@@ -213,6 +213,9 @@ public enum ChatTranscript {
         case "answer":
             // An allow shows as the tool running; a refusal is worth a line.
             guard ev["allow"]?.bool == false else { return nil }
+            // A question skipped is said so, rather than as a tool declined
+            // with the words sent to Claude for it.
+            if ev["tool"]?.string == "AskUserQuestion" { return notice(seq, "You skipped Claude's question") }
             var text = "Declined \(ev["tool"]?.string ?? "a tool")"
             if let m = ev["message"]?.string, !m.isEmpty { text += ": \(m)" }
             return notice(seq, text)

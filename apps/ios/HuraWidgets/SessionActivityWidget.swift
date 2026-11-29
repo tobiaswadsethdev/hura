@@ -290,7 +290,7 @@ extension SessionPhase {
     var glyph: String {
         switch self {
         case .working, .input: "lucide.message-circle-question-mark"
-        case .permission: "lucide.hand"
+        case .permission: "lucide.shield-question"
         case .done: "lucide.circle-check"
         case .failed: "lucide.circle-alert"
         case .ended: "lucide.circle-off"

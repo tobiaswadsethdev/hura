@@ -68,6 +68,7 @@ import {
   Start,
   StatusFailed,
   Undo,
+  StatusAsking,
   StatusNeedsYou,
   StatusWorking,
   Unsandboxed,
@@ -355,6 +356,7 @@ export function Tree({
     stat: polls[s.name]?.stat ?? null,
     branch: polls[s.name]?.branch ?? s.work_branch,
     usage: polls[s.name]?.usage ?? null,
+    asking: polls[s.name]?.status?.detail ?? null,
     listening: polls[s.name]?.ports.map((l) => l.port) ?? [],
     waiting: messages.filter((m) => m.session === s.name),
     on: s.name === selected,
@@ -755,8 +757,10 @@ const DROP =
   "data-[drop]:after:pointer-events-none data-[drop]:after:absolute data-[drop]:after:inset-x-2 data-[drop]:after:h-0.5 data-[drop]:after:rounded-full data-[drop]:after:bg-primary data-[drop=before]:after:-top-px data-[drop=after]:after:-bottom-px";
 
 /// A session's state as the sidebar says it, or `null` for one with nothing
-/// to say (ready, or idle), whose row shows its age instead.
-function statusOf(state: Session["state"]): { label: string; icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>; className: string } | null {
+/// to say (ready, or idle), whose row shows its age instead. Waiting, it says
+/// on what where the agent tells: a question or a plan is read before it is
+/// answered, so it is not said as a prompt to wave through.
+function statusOf(state: Session["state"], asking: string | null = null): { label: string; icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>; className: string } | null {
   switch (state) {
     case "creating":
     case "seeding":
@@ -764,6 +768,10 @@ function statusOf(state: Session["state"]): { label: string; icon: ComponentType
     case "running":
       return { label: "Working", icon: StatusWorking, className: "text-info-foreground" };
     case "waiting":
+      if (asking === "AskUserQuestion")
+        return { label: "Awaiting input", icon: StatusAsking, className: "text-warning-foreground" };
+      if (asking === "ExitPlanMode")
+        return { label: "Plan to review", icon: StatusAsking, className: "text-warning-foreground" };
       return { label: "Needs you", icon: StatusNeedsYou, className: "text-warning-foreground" };
     case "failed":
     case "dead":
@@ -826,6 +834,7 @@ function Worktree({
   stat,
   branch,
   usage,
+  asking,
   listening,
   waiting,
   on,
@@ -847,6 +856,8 @@ function Worktree({
   /// learns a poll later: an agent may have moved to one of its own.
   branch: string;
   usage: Usage | null;
+  /// What it waits on, while it waits: the tool, when the agent says.
+  asking: string | null;
   listening: number[];
   /// Messages waiting to be said to it, oldest first.
   waiting: QueuedMessage[];
@@ -885,7 +896,7 @@ function Worktree({
   // The row's state as T3 Code says a thread's: a glyph and a word, in the
   // state's colour, where the time would be. A worktree with nothing to say
   // shows how old it is instead.
-  const status = statusOf(s.state);
+  const status = statusOf(s.state, asking);
   return (
     // Destroying is in the menu rather than an icon on the card: an X on every
     // row is an X you stop seeing, and this one ends an agent.
