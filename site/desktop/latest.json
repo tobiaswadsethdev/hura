@@ -1,10 +1,14 @@
 {
-  "version": "0.62.0",
-  "pub_date": "2026-11-28T21:19:22Z",
+  "version": "0.63.0",
+  "pub_date": "2026-11-29T10:41:04Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUb0RBL2d2cDFMWHR0dEpBbzYvMDJFNWN3Q2hJWXhFT2IxK1U3Vkk5VjdwUWRvdTM5a2RxazRDeFNnMHVpU01kUXdHeHlFM3RsMHYvc21xeFI5QWoxbXNpTDd1eS9YK2dVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTAwNzYyCWZpbGU6aHVyYV8wLjYyLjBfeDY0LXNldHVwLmV4ZQpVd3dzQ25PZzMzNDVOK1hFL1IyUzhzQXVocHlIMXQ1N2ZBZGtROUovbnpmZDA0N051QVErZWhZR2NidGZ2WW5YUXBqL1Y0RElTcEFveW5TNnVLcVhCZz09Cg==",
-      "url": "https://github.com/tobiaswadsethdev/hura/releases/download/desktop-v0.62.0/hura-desktop-v0.62.0-x86_64-pc-windows-msvc-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUb0RBL2d2cDFMWHFZZ0tYa1pacmdacjNNNHBGY0FocHY3WWdDK3ZqbVR3Z2xMaXVVSTFiYXpCZisyQ3FBL29kQW5nN1dpWFRNYjBBZ2I5RTY0SXJIdmxvQjllSk9IL0F3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTQ4ODYzCWZpbGU6aHVyYV8wLjYzLjBfeDY0LXNldHVwLmV4ZQpvMGl3TlZNTUo2ei96VmJnbzFlS3czUGlBMVN4THdvMzVrLzlQOWs4bWYvUyt3aWw2dVFVMGZ4TFlJUU1kcUxJZ3lnM2JjS1gwenFCT0VqS0RHR2tEQT09Cg==",
+      "url": "https://github.com/tobiaswadsethdev/hura/releases/download/desktop-v0.63.0/hura-desktop-v0.63.0-x86_64-pc-windows-msvc-setup.exe"
+    },
+    "darwin-aarch64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUb0RBL2d2cDFMWG5sQVBxc3BYcnNMQmR4dVk3bG9YYjFZOFJhOVU1aWdZNm8xTnMzMy9BMitWNTc2am5jcWRiMVdTa0tpczJuK2FZbjB2TFpzYTRBWVRaMnV4SnB3cXdFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTQ4NzUxCWZpbGU6aHVyYS5hcHAudGFyLmd6CmFERlFRSnRjb1kxVHhPc0RMejFGZ2lKdlZBd1UrbXY3SUFuTWJYcVcwN1JCaHhMdGhkZ0hnOFMxUGZBcnpDZE52RUNObE5zVUErWmdJQmtVMFlra0F3PT0K",
+      "url": "https://github.com/tobiaswadsethdev/hura/releases/download/desktop-v0.63.0/hura-desktop-v0.63.0-aarch64-apple-darwin.app.tar.gz"
     }
   }
 }
