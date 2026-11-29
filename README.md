@@ -19,32 +19,38 @@ curl https://pastebin.com                               -> DENIED
 docker run --rm hello-world                             -> SUCCEEDS, inside the session
 ```
 
-The window is a workspace: projects containing worktrees, a conversation with
-each agent and shells beside it, the working copy in a file tree, diffs in an
-editor with comments that go back to the agent, and git on the right.
+The window is a workspace: projects and their worktrees down the side, each
+saying whether its agent is working or waiting on you; the conversation with
+the agent in the middle, with shells beside it; and a panel with the working
+copy's files, git, the sandbox, its ports and its facts. Diffs open in an
+editor, with comments that go back to the agent.
 
-![The hura workspace: the Hello-World and Spoon-Knife projects and their worktrees on the left, one idle, one waiting on a permission prompt and one working; the readme-fix conversation in the middle, where the agent asks to edit README and shows the diff with allow, allow and don't ask again, and decline; and the git pane on the right](docs/images/workspace.png)
+![The hura workspace: the hura and storefront projects and their worktrees on the left, docs-search working and relay-tls and price-rounding waiting on you; the relay-tls conversation in the middle, where the agent asks to edit relay/src/tls.ts and shows the diff with allow, allow and don't ask again, and decline, above two messages queued for later; and the working copy's files on the right](docs/images/workspace.png)
 
-**The isolation is not a claim, it is a pane.** Every allow and deny the sandbox
-runtime made, folded by where it was going: how often each endpoint was refused
-or let through, and whether the policy opens it now. Here the model API and the
-git traffic to github.com have been let through all along, while docs.rs, PyPI
-and a path on github.com that no rule names were refused, and so was the
-`apt-get update` the sandbox runtime itself runs while making a sandbox:
+**The isolation is not a claim, it is a pane.** The sandbox's activity is every
+allow and deny the sandbox runtime made, folded by where it was going: how
+often each endpoint was refused or let through, and whether the policy opens it
+now. Here the model API, npm and the git traffic to github.com have been let
+through all along, while a path on github.com that no rule names was refused,
+pastebin.com was refused by a rule that denies it, and Google Fonts was refused
+for not being in the policy at all, as was the `apt-get update` the sandbox
+runtime itself runs while making a sandbox:
 
-![The events pane for a session, grouped by endpoint: a refused GET on github.com:443 shown with its path, beside its two allowed git requests; pypi.org:443 and docs.rs:443 denied, docs.rs three times; archive.ubuntu.com:80, download.docker.com:443 and security.ubuntu.com:80 denied from the sandbox's first seconds, each marked not in policy with an allow button; and api.anthropic.com:443 allowed and open](docs/images/events.png)
+![The sandbox's activity for the docs-search session, grouped by endpoint: pastebin.com:443 denied twice by a deny rule; fonts.googleapis.com:443 and archive.ubuntu.com:80 denied as not in policy, each with Paths and Allow buttons; api.anthropic.com:443 and registry.npmjs.org:443 allowed and open; and github.com:443 allowed, with a refused GET on /settings/tokens beside six allowed requests](docs/images/events.png)
 
 A denial is something to act on, not only to read. Right-click it to open the
 endpoint, all of it or only some paths, for this session or for every new
-session too, or right-click an open one to block it:
+session too, or to be shown the paths it asks for the next time it tries; or
+right-click an open one to block it:
 
-![The context menu on the denied docs.rs:443 row: allow in this session, allow in every new session too, allow only some paths…, and copy endpoint](docs/images/events-menu.png)
+![The context menu on the denied fonts.googleapis.com:443 row: allow in this session, allow in every new session too, allow only some paths…, show the paths it asks for…, and copy endpoint](docs/images/events-menu.png)
 
-The rules behind those decisions are what the policy pane shows: a card per
-host, and under it each rule, every request or a method and a path, with a deny
-marked as one:
+The rules behind those decisions are the sandbox's other half: a card per host,
+and under it each rule, every request or a method and a path, first the ones
+for this session and then the ones for every sandbox, with a deny marked as
+one:
 
-![The policy pane: the feature-work template's ten rules as a card per host, such as github.com:443 with its three git paths and api.anthropic.com:443 open to every request](docs/images/policy.png)
+![The sandbox's rules: the feature-work policy's seven rules as a card per host, such as github.com:443 with its three git paths and api.anthropic.com:443 open to every request, and under every sandbox, pastebin.com:443 denied](docs/images/policy.png)
 
 ## What it does
 
