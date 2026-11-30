@@ -165,15 +165,18 @@ change at all. Widths are this window's own and kept on this machine -- see
 **A narrow window keeps the middle.** When the sidebars are wider than the
 window has room for, they narrow toward their minimums so that what is open in
 the middle keeps at least 320 pixels, which is what it has at the default window
-size. When even that does not fit, the dock or the tickets sidebar folds to its
-rail: whichever you opened less recently, so opening one from its rail folds the
-other instead. None of this changes the widths you chose. Widen the window and
+size. When even that does not fit, the dock or the tickets sidebar folds away:
+whichever you opened less recently, so opening one folds the other instead. None of this changes the widths you chose. Widen the window and
 they come back, so a laptop screen does not overwrite a layout set up on a wider
 one. Dragging a handle while the sidebars are narrowed keeps the widths you see.
 
 **Your tickets and pull requests are the sidebar on the far right**, beside the
-workspace and beside every screen. **Ctrl+Shift+T** (⌘⇧T on macOS) folds it to a
-rail of two counts and opens it again, from anywhere. See [Tickets and pull
+workspace and beside every screen, so they are read with the agent still in
+view. Its toggle is the inbox at the right end of the header over the
+conversation, beside the panel's, in the order the two stand. **Ctrl+Shift+T**
+(⌘⇧T on macOS) folds it away and opens it again, from anywhere, and so do the
+Tickets and Pull Requests buttons on the left sidebar's foot, which carry the
+two counts. See [Tickets and pull
 requests](#tickets-and-pull-requests) and [tickets.md](tickets.md).
 
 **Worktrees are indented under their project, with a rule down the indent.** The
@@ -749,9 +752,10 @@ nothing to write, and the sidebar means the same thing whichever tracker it
 reads.
 
 It sits in `main` beside the workspace *and* beside any screen, so it does not
-go away when the settings are open. Folded, it is a 40-pixel rail with the two
-counts; the fold button, a click on the rail and **Ctrl+Shift+T** move between
-the two.
+go away when the settings are open. Folded, it takes no room; its toggle in
+the header, the two counts on the left sidebar's foot and **Ctrl+Shift+T** move
+between the two. Its top is a tab for each, with its count, which drop their names for
+their marks when the column is too narrow for both.
 
 **A row knows its worktree.** A ticket a session was started from, or one a
 worktree's branch is named after, shows that worktree and its agent's state;

@@ -1,7 +1,15 @@
-// Your tickets and your pull requests, as a page in the middle: T3 Code's
-// Issues and Pull requests, opened from the sidebar's foot, where each has its
-// count. A ticket or pull request opened from here is read in the panel on the
-// right (`TicketPanel`, `PullPanel` in App).
+// Your tickets and your pull requests, in a column at the window's right
+// edge, so they are read beside the agent rather than in its place. Opened and
+// folded by its toggle in the header over the conversation, beside the
+// panel's (`shell/WorkspaceHeader.tsx`), by the sidebar's foot, where each has
+// its count, or by the shortcut; folded, it takes no room. A ticket or pull
+// request opened from here is read in a flyout beside it (`TicketPanel`,
+// `PullPanel` in App).
+//
+// Always there when open, whatever worktree is selected and whatever screen is
+// showing, because the question it answers ("what is mine right now?") is not
+// about the worktree in front of you. Its top is T3 Code's right panel: a tab
+// for each of the two, with its count, level with the headers beside it.
 //
 // Every tracker is asked the same thing, what is assigned to you or created by
 // you, so that part means the same thing whichever tracker it reads.
@@ -23,7 +31,7 @@
 // starts in a project that is a clone of its repository, on its own branch,
 // either to work on it or to review it.
 
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 
 import { useButtonMenu, useContextMenu, copy, type MenuItem } from "./ContextMenu";
 import { Empty } from "./Empty";
@@ -34,6 +42,8 @@ import type { PullRequest as Pull } from "./gen/PullRequest";
 import type { Relation } from "./gen/Relation";
 import type { Session } from "./gen/Session";
 import type { Task } from "./gen/Task";
+import { cn } from "./lib/cn";
+import { useBareTabs } from "./useBareTabs";
 import {
   PULL_SORTS,
   TICKET_SORTS,
@@ -50,14 +60,13 @@ import {
   Copy,
   Elsewhere,
   Failing,
-  Close,
+  More,
   Passing,
   Pending,
   PullDraft,
   PullRequest,
   Refresh,
   Review,
-  Sort,
   Start,
   StateDot,
   Tracker,
@@ -102,6 +111,7 @@ function ticketGroups(
 }
 
 export function InboxBar({
+  width,
   shut,
   view,
   inbox,
@@ -114,11 +124,9 @@ export function InboxBar({
   currentProject,
   showing,
   showingPull,
-  keys,
   ticketSort,
   pullSort,
   onSort,
-  onFold,
   onShut,
   onView,
   onRefresh,
@@ -129,6 +137,9 @@ export function InboxBar({
   onStart,
   onStartPull,
 }: {
+  /// How wide, in pixels. From the window's own preferences and written by
+  /// the handle on the column's left edge.
+  width: number;
   /// The groups that are shut, by `tickets:assigned`-style key.
   shut: string[];
   /// Tickets or pull requests: the one being shown.
@@ -150,38 +161,34 @@ export function InboxBar({
   /// The selected worktree's project, which is the likeliest answer to where
   /// a ticket should be started, so it is first on the start menu.
   currentProject: string | null;
-  /// The ticket or pull request open beside the sidebar, if any.
+  /// The ticket or pull request open beside the column, if any.
   showing: Task | null;
   showingPull: Pull | null;
-  /// The shortcut that opens and closes this page, for the tooltips.
-  keys: { label: string; aria: string };
   /// The order each page's groups are read in.
   ticketSort: TicketSort;
   pullSort: PullSort;
   onSort: (sort: { ticketSort: TicketSort } | { pullSort: PullSort }) => void;
-  /// Close the page.
-  onFold: () => void;
   onShut: (shut: string[]) => void;
   /// Show the other one.
   onView: (view: InboxView) => void;
   onRefresh: () => void;
   onSetup: () => void;
   onSelect: (session: string) => void;
-  /// Read a Jira ticket beside the sidebar.
+  /// Read a Jira ticket beside the column.
   onShow: (task: Task) => void;
-  /// Read a pull request beside the sidebar.
+  /// Read a pull request beside the column.
   onShowPull: (pull: Pull) => void;
   onStart: (project: Project, task: Task) => void;
   onStartPull: (project: Project, pull: Pull, mode: PullStart) => void;
 }) {
   const tasks = useMemo(() => sortTickets(inbox?.tasks ?? [], ticketSort), [inbox, ticketSort]);
   const pulls = useMemo(() => sortPulls(inbox?.pulls ?? [], pullSort), [inbox, pullSort]);
-  const sortMenu = useButtonMenu();
-  const sortLabel =
-    view === "tickets"
-      ? TICKET_SORTS.find((o) => o.value === ticketSort)?.label
-      : PULL_SORTS.find((o) => o.value === pullSort)?.label;
-
+  const moreMenu = useButtonMenu();
+  // The tabs' names, until they do not fit: then each is its glyph and its
+  // count. On Windows and Linux the column's top loses the window's buttons'
+  // width, and at its usual width the names no longer fit beside them.
+  const strip = useRef<HTMLDivElement>(null);
+  const bare = useBareTabs(strip, `${inbox === null}:${tasks.length}:${pulls.length}`);
 
   const none = trackers !== null && trackers.length === 0;
   // Pull requests come from GitHub and Azure DevOps. With only Jira or Fizzy
@@ -194,39 +201,65 @@ export function InboxBar({
     onShut(isShut(key) ? shut.filter((k) => k !== key) : [...shut, key]);
 
   return (
-    // A page in the middle, T3 Code's Issues and Pull requests: the title and
-    // how many as its header, level with the sidebar's head, and the two
-    // groups under it at a reading width. The sidebar's foot is the way here.
-    <section className="inbox inbox-page" aria-label="Your tickets and pull requests">
-      <header className="inbox-head" data-tauri-drag-region>
-        <h1 className="inbox-title">
-          {view === "tickets" ? <Tracker aria-hidden /> : <PullRequest aria-hidden />}
-          {view === "tickets" ? "Tickets" : "Pull Requests"}
-          {inbox !== null && (
-            <span className="inbox-title-count">{view === "tickets" ? tasks.length : pulls.length}</span>
-          )}
-        </h1>
-        <div className="segmented inbox-views" role="tablist" aria-label="Mine">
+    // T3 Code's right panel: the canvas, a hairline down its left edge, and
+    // the tabs as its top, level with the headers beside it.
+    <aside className="inbox" style={{ width }} aria-label="Your tickets and pull requests">
+      <header className="inbox-head" data-tauri-drag-region="deep">
+        <div
+          ref={strip}
+          data-tw
+          role="tablist"
+          aria-label="Mine"
+          // All the room up to the buttons, so that it can be told the names
+          // fit again when the column is widened.
+          className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
           {(
             [
-              ["tickets", "Tickets"],
-              ["pulls", "Pull Requests"],
+              ["tickets", Tracker, "Tickets", tasks.length],
+              ["pulls", PullRequest, "Pull Requests", pulls.length],
             ] as const
-          ).map(([v, label]) => (
-            <button key={v} role="tab" aria-selected={view === v} className={view === v ? "on" : ""} onClick={() => onView(v)}>
-              {label}
+          ).map(([v, Mark, label, count]) => (
+            <button
+              key={v}
+              role="tab"
+              aria-selected={view === v}
+              aria-label={inbox === null ? label : `${label}, ${count}`}
+              title={bare ? label : undefined}
+              className={cn(
+                "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-md pl-1.5 text-xs whitespace-nowrap",
+                bare ? "pr-1.5" : "pr-2",
+                view === v
+                  ? "bg-accent text-foreground"
+                  : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+              )}
+              onClick={() => onView(v)}
+            >
+              <Mark className="size-3 shrink-0" />
+              {!bare && <span>{label}</span>}
+              {inbox !== null && <span className="text-muted-foreground tabular-nums">{count}</span>}
             </button>
           ))}
         </div>
         {/* The neutral spinner every pane fetching its own contents shows, not
-            the agent's: the trackers being re-read is not an agent working. */}
-        {reading && <span className="spin inbox-reading" role="status" aria-label="Loading" />}
+            the agent's: the trackers being re-read is not an agent working.
+            Always in the row and only hidden, so a read does not take its
+            width from the tabs and turn their names off and on each time. */}
+        <span
+          className="spin inbox-reading"
+          role="status"
+          aria-label="Loading"
+          style={reading ? undefined : { visibility: "hidden" }}
+        />
+        {/* The order and a fresh read share a menu, so the tabs keep their
+            names a little longer beside the window's buttons. No fold button:
+            the column's toggle is in the header, beside the panel's. */}
         <span className="inbox-tools">
           <button
             className="quiet-icon"
-            title={`Sort: ${sortLabel}`}
+            title="Sort, or Read Them Again"
             disabled={none}
-            onClick={sortMenu(() => [
+            onClick={moreMenu(() => [
               { heading: "Sort By" },
               ...(view === "tickets"
                 ? TICKET_SORTS.map((o) => ({
@@ -239,20 +272,11 @@ export function InboxBar({
                     checked: o.value === pullSort,
                     run: () => onSort({ pullSort: o.value }),
                   }))),
+              "separator",
+              { label: "Read Them Again", icon: Refresh, disabled: reading, run: onRefresh },
             ])}
           >
-            <Sort aria-label="Sort" />
-          </button>
-          <button className="quiet-icon" title="Read Them Again" disabled={reading || none} onClick={onRefresh}>
-            <Refresh aria-label="Refresh" />
-          </button>
-          <button
-            className="quiet-icon"
-            title={keys.label ? `Close (${keys.label})` : "Close"}
-            aria-keyshortcuts={keys.aria || undefined}
-            onClick={onFold}
-          >
-            <Close aria-label="Close" />
+            <More aria-label="More" />
           </button>
         </span>
       </header>
@@ -350,7 +374,7 @@ export function InboxBar({
           })
         )}
       </div>
-    </section>
+    </aside>
   );
 }
 

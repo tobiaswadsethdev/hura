@@ -14,6 +14,7 @@ import { readPrefs } from "./prefs";
 import { applyAppearance, applyTerminalsDark } from "./theme";
 import { applyCustomTheme, applyDiffs, applyFonts, applyZoom } from "./look";
 import { applyKeys } from "./keys";
+import { FRAMELESS, WindowControls } from "./shell/WindowControls";
 // The window's face, bundled so it is the same one on every platform. See
 // `--font-ui` in style.css.
 import "@fontsource-variable/inter";
@@ -26,9 +27,10 @@ import "./tailwind.css";
 // On macOS the window has no title bar of its own: the toolbar sits where it
 // was, with the traffic lights inset into it, and the window is transparent so
 // the sidebar and toolbar can show the system's material through them. See
-// `tauri.macos.conf.json`. Elsewhere the window keeps its native frame and
-// paints every surface itself.
+// `tauri.macos.conf.json`. On Windows and Linux it has no frame at all, and the
+// page draws the window's buttons as well: see `shell/WindowControls.tsx`.
 if (navigator.userAgent.includes("Mac")) document.documentElement.classList.add("mac");
+else if (FRAMELESS) document.documentElement.classList.add("frameless");
 // The palette, for the same reason: chosen before anything is drawn, or a light
 // window opens dark for a frame. See `theme.ts`.
 // A theme taken in from VS Code is in its own light or dark.
@@ -69,6 +71,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
       <MenuProvider>
         <App />
         <Downloads />
+        {FRAMELESS && <WindowControls />}
       </MenuProvider>
     </LucideProvider>
   </React.StrictMode>,

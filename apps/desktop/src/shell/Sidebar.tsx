@@ -28,7 +28,7 @@ import {
   Servers,
   UsageGlyph,
   Settings,
-  SidebarToggle,
+  SidebarHide,
   Tracker,
 } from "../icons";
 import { cn } from "../lib/cn";
@@ -92,8 +92,8 @@ export function Sidebar({
       aria-label="Sidebar"
     >
       <div
-        data-tauri-drag-region
-        className="flex h-[52px] shrink-0 items-center gap-3 pr-3 pl-3 in-[.mac]:pl-[86px]"
+        data-tauri-drag-region="deep"
+        className="flex h-(--topbar) shrink-0 items-center gap-3 pr-3 pl-3 in-[.mac]:pl-[86px]"
       >
         <Button
           variant="ghost"
@@ -103,7 +103,7 @@ export function Sidebar({
           aria-label="Hide the sidebar"
           onClick={onCollapse}
         >
-          <SidebarToggle />
+          <SidebarHide />
         </Button>
         <button
           className={cn(

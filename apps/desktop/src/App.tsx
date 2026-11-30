@@ -31,6 +31,7 @@ import {
   Account,
   Branch,
   DrawerToggle,
+  InboxToggle,
   Find,
   Forget,
   Integrations,
@@ -108,7 +109,7 @@ import { TOGGLE_DRAWER } from "./Tabs";
 /// is what the window *is* when nothing is over it. Writing it as one of six
 /// equal names would invite code that tears it down to show another, which is
 /// the one thing that must not happen -- the terminals live in it.
-type Screen = "search" | "integrations" | "servers" | "account" | "settings" | "about" | "tickets" | "pulls";
+type Screen = "search" | "integrations" | "servers" | "account" | "settings" | "about";
 
 /// How often your tickets and pull requests are read. See the effect that
 /// uses it.
@@ -260,8 +261,6 @@ export default function App() {
   /// together, and nothing enforced it -- opening the tickets from the settings
   /// screen put both on screen at once, each with its own scrim.
   const [screen, setScreen] = useState<Screen | null>(null);
-  // Which of the two pages the tickets shortcut opens: the one last shown.
-  const inboxViewRef = useRef<"tickets" | "pulls">("tickets");
   /// The settings screen opened at its trackers, because the sidebar's "add a
   /// tracker" is what opened it.
   /// The settings card's page, kept while it is shut so it opens where it
@@ -435,17 +434,15 @@ export default function App() {
     workspace: !covered,
     tree: prefs.treeOpen ? prefs.treeWidth : null,
     dock: hasDock ? { open: prefs.dockOpen, width: prefs.dockWidth } : null,
-    // Tickets and pull requests are pages now (`screen`), not a column.
-    inbox: { open: false, width: prefs.inboxWidth },
+    inbox: { open: prefs.inboxOpen, width: prefs.inboxWidth },
     keep,
   });
   // Open as drawn, not as asked for. With no dock on screen, the asking is all
   // there is.
-  const inboxOpen = screen === "tickets" || screen === "pulls";
-  if (screen === "tickets" || screen === "pulls") inboxViewRef.current = screen;
+  const inboxOpen = fitted.inbox !== null;
   const dockOpen = hasDock ? fitted.dock !== null : prefs.dockOpen;
-  // Where the ticket and pull request flyouts stand: against the sidebar, or
-  // against its folded rail.
+  // Where the ticket and pull request flyouts stand: against the tickets
+  // column, or the window's edge with it folded.
   const flyoutRight = fitted.inbox ?? 0;
 
   // A fold button, a rail's way back, or a shortcut. Opening one makes it the
@@ -467,11 +464,16 @@ export default function App() {
     },
     [dockOpen, inboxOpen, fitted.folded, setPrefs],
   );
-  // The sidebar's Tickets and Pull Requests: the tickets sidebar on that view,
-  // or put away when it is already showing it.
-  const showInbox = (view: typeof prefs.inboxView) => {
+  // The tickets column on a view, opened if it is folded.
+  const openInbox = (view: typeof prefs.inboxView) => {
     setPrefs({ inboxView: view });
-    setScreen((now) => (now === view ? null : view));
+    if (!inboxOpen) toggle("inbox");
+  };
+  // The sidebar's Tickets and Pull Requests: the column on that view, or
+  // folded when it is already showing it.
+  const showInbox = (view: typeof prefs.inboxView) => {
+    if (inboxOpen && prefs.inboxView === view) toggle("inbox");
+    else openInbox(view);
   };
   // Where the sidebar's new-worktree button starts one: the project in front,
   // or the first there is.
@@ -512,7 +514,7 @@ export default function App() {
       if (pressed(e, "tickets")) {
         e.preventDefault();
         e.stopPropagation();
-        setScreen((now) => (now === "tickets" || now === "pulls" ? null : inboxViewRef.current));
+        toggle("inbox");
         return;
       }
       // Unbound until somebody binds them in Settings.
@@ -724,8 +726,8 @@ export default function App() {
   const [showing, setShowing] = useState<Task | null>(null);
   /// Or the pull request: one at a time, since they open in the same place.
   const [showingPull, setShowingPull] = useState<PullRequest | null>(null);
-  // A ticket or pull request read in the panel belongs to the page it was
-  // opened from: going to another screen, or back to the work, puts it away.
+  // A ticket or pull request read in the flyout is put away when another
+  // screen opens or one closes: it was read over what was showing.
   const shownOn = useRef(screen);
   useEffect(() => {
     if (shownOn.current === screen) return;
@@ -824,7 +826,7 @@ export default function App() {
   }, [inbox, server, prefs.pullCommentsToAgent]);
 
   // Looking at the inbox here is looking at it everywhere: with the window in
-  // front and the sidebar open, what is waiting on you (the phone's badge
+  // front and the tickets column open, what is waiting on you (the phone's badge
   // counts the same) is seen, and signed in, the phones clear their badge and
   // the tracker notifications they showed. Sent when that changes.
   const lastSeen = useRef<string | null>(null);
@@ -1045,12 +1047,13 @@ export default function App() {
   // The servers screen is reachable from here and from nowhere else at this
   // point -- the toolbar is empty, because a toolbar of destinations that all
   // need a server would be five disabled buttons. It is there at all because
-  // on macOS it is the title bar: the traffic lights sit in it, and it is the
-  // one place the window can be dragged by.
+  // it is the title bar: the traffic lights sit in it on macOS, the window's
+  // buttons over it elsewhere, and it is the one place the window can be
+  // dragged by. With the servers screen open, that screen's head is the title
+  // bar instead (see `.app > .screen` in style.css), rather than a second one.
   if (servers !== null && servers.length === 0) {
     return (
       <div className="app">
-        <header data-tauri-drag-region />
         {screen === "settings" && settingsPage === "servers" ? (
           <ServersScreen
             servers={[]}
@@ -1059,6 +1062,8 @@ export default function App() {
             onForgot={forgot}
           />
         ) : (
+          <>
+          <header className="app-top" data-tauri-drag-region />
           <Empty size="page" icon={NoServer} note="No server paired">
             <pre>
               hurad serve{"\n"}
@@ -1078,6 +1083,7 @@ export default function App() {
               Paste a Pairing String
             </button>
           </Empty>
+          </>
         )}
       </div>
     );
@@ -1181,9 +1187,10 @@ export default function App() {
     if (newIn) act("new-worktree", `New Worktree in ${newIn.name}`, () => startDraft(newIn), NewSession, keysOf("newWorktree").label);
     act("sidebar", prefs.treeOpen ? "Hide the Sidebar" : "Show the Sidebar", () => setPrefs({ treeOpen: !prefs.treeOpen }), SidebarToggle, keysOf("sidebar").label);
     if (hasDock) act("panel", dockOpen ? "Hide the Panel" : "Show the Panel", () => toggle("dock"), PanelToggle, keysOf("panel").label);
+    act("inbox", inboxOpen ? "Hide Tickets and Pull Requests" : "Show Tickets and Pull Requests", () => toggle("inbox"), InboxToggle, keysOf("tickets").label, "inbox column");
     act("terminal", "Show or Hide the Terminal", () => window.dispatchEvent(new Event(TOGGLE_DRAWER)), DrawerToggle, keysOf("terminal").label, "shell drawer");
-    act("tickets", "Tickets", go("tickets"), Tracker, keysOf("tickets").label);
-    act("pulls", "Pull Requests", go("pulls"), PullGlyph);
+    act("tickets", "Tickets", () => openInbox("tickets"), Tracker);
+    act("pulls", "Pull Requests", () => openInbox("pulls"), PullGlyph);
     act("search", "Search Conversations", go("search"), Find, keysOf("search").label);
     act("settings", "Settings", () => openSettings("general"), SettingsGlyph);
     act("appearance", "Appearance Settings", () => openSettings("appearance"), SettingsAppearance, undefined, "theme font zoom");
@@ -1216,7 +1223,9 @@ export default function App() {
         </div>
       )}
 
-      <main>
+      {/* `data-inbox`: the tickets column is at the window's right edge, so
+          it is the one that keeps clear of the window's buttons (`style.css`). */}
+      <main data-inbox={inboxOpen || undefined}>
         {fitted.tree !== null && (
           <>
             <Sidebar
@@ -1255,14 +1264,14 @@ export default function App() {
               searchKeys={keysOf("search")}
               tickets={{
                 count: inbox?.tasks.length ?? 0,
-                on: screen === "tickets",
+                on: inboxOpen && prefs.inboxView === "tickets",
                 warned: (inbox?.warnings.length ?? 0) > 0 || inboxError !== null,
                 keys: keysOf("tickets"),
                 onClick: () => showInbox("tickets"),
               }}
               pulls={{
                 count: inbox?.pulls.length ?? 0,
-                on: screen === "pulls",
+                on: inboxOpen && prefs.inboxView === "pulls",
                 onClick: () => showInbox("pulls"),
               }}
               servers={
@@ -1388,6 +1397,8 @@ export default function App() {
             title={creatingIn ? "New Worktree" : session ? (session.title ?? session.name) : null}
             titleHint={!creatingIn && session?.title ? session.name : undefined}
             panel={hasDock ? { open: dockOpen, keys: keysOf("panel"), onToggle: () => toggle("dock") } : null}
+            inbox={{ open: inboxOpen, keys: keysOf("tickets"), onToggle: () => toggle("inbox") }}
+            atEdge={!(hasDock && dockOpen) && !inboxOpen}
           >
             {!creatingIn && session?.project && server && !preparing && !gone && (
               <ScriptsControl server={server} project={session.project} onRun={runScript} />
@@ -1691,13 +1702,27 @@ export default function App() {
           </SettingsModal>
         )}
 
-        {/* Your tickets and pull requests, as T3 Code's Issues and Pull
-            requests are: a page each in the middle, opened from the sidebar's
-            foot, and one of them read in the panel on the right. */}
-        {inboxOpen && (
+        {/* Your tickets and pull requests, in a column at the window's right
+            edge, beside the agent rather than in its place: after the screens
+            as well as the workspace, so it stays whatever is showing. Opened
+            and folded from the sidebar's foot or the shortcut, and one of them
+            read in a flyout beside it. */}
+        {fitted.inbox !== null && (
+        <>
+        {/* On its left edge, so a drag left widens it. */}
+        <Split
+          label="Tickets width"
+          value={fitted.inbox}
+          min={LIMITS.inboxWidth.min}
+          max={widest(LIMITS.inboxWidth, fitted.inbox)}
+          reset={DEFAULTS.inboxWidth}
+          grows="left"
+          onChange={(inboxWidth) => resize({ inboxWidth })}
+        />
         <InboxBar
+          width={fitted.inbox}
           shut={prefs.inboxShut}
-          view={screen === "pulls" ? "pulls" : "tickets"}
+          view={prefs.inboxView}
           inbox={inbox}
           reading={inboxReading}
           error={inboxError}
@@ -1708,16 +1733,11 @@ export default function App() {
           currentProject={session?.project ?? null}
           showing={showing}
           showingPull={showingPull}
-          keys={keysOf("tickets")}
           ticketSort={prefs.ticketSort}
           pullSort={prefs.pullSort}
           onSort={setPrefs}
-          onFold={() => setScreen(null)}
           onShut={(inboxShut) => setPrefs({ inboxShut })}
-          onView={(view) => {
-            setPrefs({ inboxView: view });
-            setScreen(view);
-          }}
+          onView={(inboxView) => setPrefs({ inboxView })}
           onRefresh={readInbox}
           // Signed out, the way to trackers is signing in; signed in, it is
           // adding one.
@@ -1739,6 +1759,7 @@ export default function App() {
           onStart={startFrom}
           onStartPull={startFromPull}
         />
+        </>
         )}
 
         {/* The ticket, read in full beside the sidebar and over whatever is

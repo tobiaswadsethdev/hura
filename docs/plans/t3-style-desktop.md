@@ -163,6 +163,11 @@ Nothing below may be lost in the move; each phase checks its part.
   width; a ticket or pull request opens in the panel on the right, now docked
   at the window's edge with a hairline, and is put away when the screen
   changes. "Seen" (what clears the phone's badge) is now the page being open.
+  *Undone on 2026-11-30:* a page took the agent out of view, so they are a
+  column on the right again, T3 Code's right panel in look (a tab for each
+  with its count), folded and opened by an inbox toggle beside the panel's in
+  the header, the sidebar's foot or the shortcut, and taking no room when
+  folded. "Seen" is the column being open.
 - [x] **Agents' marks, for more than one agent.** `agents.tsx` is the
   registry: Claude Code (Anthropic's mark) and Codex (OpenAI's) so far, keyed
   by the agent a session's record names, and a plain glyph with the name for

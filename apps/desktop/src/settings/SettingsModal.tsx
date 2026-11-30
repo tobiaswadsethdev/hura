@@ -232,7 +232,9 @@ export function SettingsModal({
           )}
         />
         <div
-          className="fixed inset-0 z-[80] flex items-center justify-center sm:p-6 lg:p-10"
+          // Where the page draws the window's buttons, the card starts under
+          // them, as T3 Code's does under the title bar overlay.
+          className="fixed inset-0 z-[80] flex items-center justify-center sm:p-6 lg:p-10 in-[.frameless]:pt-[max(1.5rem,var(--topbar))]!"
           onPointerDown={(e) => {
             pressedBehind.current = e.target === e.currentTarget;
           }}

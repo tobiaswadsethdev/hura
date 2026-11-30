@@ -99,13 +99,18 @@
    they are, minus anything under `data-legacy` (an old component a rebuilt
    one still wraps, such as the worktree list in the sidebar). Without it a
    `<button>` keeps WebKit's own bevelled grey, which T3 Code's classes assume
-   is gone. In a layer, so a utility or any rule in `style.css` wins over it. */
+   is gone. In a layer, so a utility or any rule in `style.css` wins over it.
+
+   A border is the palette's hairline unless a class names another colour, as
+   T3 Code sets every element's (`border-border`). Tailwind's own reset leaves
+   it at `currentColor`, which drew the settings card and its rules in the
+   text's colour: black, white, or whatever a VS Code theme makes the text. */
 @layer base {
   :where([data-tw], [data-tw] *, [data-slot], [data-slot] *):not(:where([data-legacy], [data-legacy] *)),
   :where([data-tw], [data-tw] *, [data-slot], [data-slot] *):not(:where([data-legacy], [data-legacy] *))::before,
   :where([data-tw], [data-tw] *, [data-slot], [data-slot] *):not(:where([data-legacy], [data-legacy] *))::after {
     box-sizing: border-box;
-    border: 0 solid;
+    border: 0 solid var(--line);
     margin: 0;
     padding: 0;
   }
