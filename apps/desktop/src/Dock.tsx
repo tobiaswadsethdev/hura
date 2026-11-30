@@ -12,9 +12,10 @@
 // rather than adopting an ADE built on git worktrees, and a denial you have to
 // go looking for is one you will not find.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { cn } from "./lib/cn";
+import { useBareTabs } from "./useBareTabs";
 
 import { FileTree } from "./FileTree";
 import type { Against } from "./gen/Against";
@@ -91,6 +92,13 @@ export function Dock({
   // A pane picked on a sandbox, then a worktree selected: back to the files.
   const view: View = views.some(({ key }) => key === chosen) ? chosen : "files";
 
+  // The tabs' names, until they do not fit: then each is its glyph alone,
+  // named by its tooltip. Where the page draws the window's buttons the strip
+  // is their width shorter, and at the panel's usual width five names no
+  // longer fit there.
+  const strip = useRef<HTMLElement>(null);
+  const bare = useBareTabs(strip, `${open}:${views.length}:${listening.length > 0}`);
+
   // Folded, nothing: the toggle that brings it back is in the header over the
   // conversation (`shell/WorkspaceHeader.tsx`). Still mounted, so the pane
   // picked before folding is the one showing after.
@@ -98,30 +106,38 @@ export function Dock({
 
   return (
     <aside className="dock" style={{ width }}>
-      {/* T3 Code's right panel strip: 52 pixels, level with the header beside
-          it, a tab per pane with its glyph and its name, the one showing
-          lifted by a fill. */}
+      {/* T3 Code's right panel strip: the top bar's height, level with the
+          header beside it, a tab per pane with its glyph and its name, the one
+          showing lifted by a fill. Where the page draws the window's buttons
+          and nothing stands right of the panel, it stops short of them: a
+          margin and not padding, or tabs scrolled along would pass under the
+          buttons. With the tickets column open, `--window-controls` is nothing
+          here (see `style.css`). */}
       <nav
+        ref={strip}
         data-tw
-        data-tauri-drag-region
-        className="flex h-[52px] shrink-0 items-center gap-1 overflow-x-auto px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        data-tauri-drag-region="deep"
+        className="flex h-(--topbar) shrink-0 items-center gap-1 overflow-x-auto px-2 [scrollbar-width:none] in-[.frameless]:mr-(--window-controls) [&::-webkit-scrollbar]:hidden"
         aria-label="What is true about this worktree"
       >
         {views.map(({ key, label, icon: Mark }) => (
           <button
             key={key}
             className={cn(
-              "inline-flex h-6 max-w-36 shrink-0 cursor-pointer items-center gap-1.5 rounded-md pr-2 pl-1.5 text-xs",
+              "inline-flex h-6 max-w-36 shrink-0 cursor-pointer items-center gap-1.5 rounded-md pl-1.5 text-xs",
+              bare ? "pr-1.5" : "pr-2",
               key === view
                 ? "bg-accent text-foreground"
                 : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
             )}
+            title={bare ? label : undefined}
+            aria-label={bare ? label : undefined}
             // Which one is showing, not a control held down.
             aria-current={key === view ? "page" : undefined}
             onClick={() => setView(key)}
           >
             <Mark className="size-3 shrink-0" />
-            <span className="truncate">{label}</span>
+            {!bare && <span className="truncate">{label}</span>}
             {key === "ports" && listening.length > 0 && (
               <span className="text-muted-foreground tabular-nums">{listening.length}</span>
             )}

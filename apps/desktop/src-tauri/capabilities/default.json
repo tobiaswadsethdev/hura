@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the window is allowed to ask the Rust side for. Commands defined by this application are permitted by being defined; the core plugins are not, and listening for events is one of them: without this the streaming half is denied, and the only place that is said is the webview's own console. Opening a link is allowed for web and mail addresses only, so a link in a ticket cannot ask the system to open a file or run a handler. The clipboard is text only, for the terminal's copy and paste. The window can be dragged and zoomed from its toolbar, which on macOS is where the title bar was, and told light or dark, so the system material behind the sidebar matches the page. The page can scale itself, for the interface size in Settings.",
+  "description": "What the window is allowed to ask the Rust side for. Commands defined by this application are permitted by being defined; the core plugins are not, and listening for events is one of them: without this the streaming half is denied, and the only place that is said is the webview's own console. Opening a link is allowed for web and mail addresses only, so a link in a ticket cannot ask the system to open a file or run a handler. The clipboard is text only, for the terminal's copy and paste. The window can be dragged and zoomed from its toolbar, which is where the title bar was, and told light or dark, so the system material behind the sidebar matches the page. On Windows and Linux the window has no frame of its own (`tauri.windows.conf.json`, `tauri.linux.conf.json`), so its minimize, maximize and close buttons are the page's, and they need asking for: see `shell/WindowControls.tsx`. The page can scale itself, for the interface size in Settings.",
   "windows": [
     "main"
   ],
@@ -9,6 +9,10 @@
     "core:event:default",
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-is-maximized",
+    "core:window:allow-close",
     "core:window:allow-set-theme",
     "core:webview:allow-set-webview-zoom",
     "notification:default",

@@ -91,9 +91,9 @@ import {
   LoaderCircle,
   Monitor,
   Package,
-  PanelRightClose,
-  PanelRightOpen,
+  Inbox,
   PanelLeft,
+  PanelLeftClose,
   PanelBottom,
   PanelRight,
   SquarePen,
@@ -192,8 +192,15 @@ export const ICON_PAGE = 40;
 export const NewProject = FolderPlus;
 /// The window's frame, as T3 Code draws its toggles: the sidebar on the left,
 /// the panel of files, git and the sandbox on the right, and a new worktree in
-/// the project in front.
+/// the project in front. The sidebar's own button hides it and says so, as
+/// T3 Code's does while it is open; the one that brings it back is the
+/// sidebar alone.
 export const SidebarToggle = PanelLeft;
+export const SidebarHide = PanelLeftClose;
+/// The tickets column, at the window's right edge past the panel. Named for
+/// what is in it rather than where it stands, since a second panel glyph on
+/// the right could not say which of the two it was.
+export const InboxToggle = Inbox;
 export const DrawerToggle = PanelBottom;
 /// A session's state in the sidebar, as T3 Code labels a thread's: working
 /// (and being set up), waiting on you, and failed. Static, as T3 Code's are;
@@ -315,9 +322,6 @@ export const Review = Eye;
 export const Passing = CircleCheck;
 export const Failing = CircleX;
 export const Pending = CircleDashed;
-// The sidebar on the right, folded to its rail and opened again.
-export const Fold = PanelRightClose;
-export const Unfold = PanelRightOpen;
 /// Moving a project or a worktree one place along the sidebar.
 export const MoveUp = MoveUpGlyph;
 export const MoveDown = MoveDownGlyph;
@@ -565,3 +569,40 @@ export function StateDot({ state, asking, className }: { state: State; asking?: 
 // ---------------------------------------------------------------------------
 
 export { FILE_ICON_SIZE, FileIcon, Folder } from "./fileIcons";
+
+// ---------------------------------------------------------------------------
+// The window's own buttons, on Windows and Linux, where the page draws them
+// (`shell/WindowControls.tsx`). Not lucide's: these are the system's caption
+// glyphs, as Chromium paints them for an Electron window's title bar overlay
+// on Windows 11 (`windows_icon_painter.cc`), which is what T3 Code shows
+// there. A 10-pixel square, a 1-pixel stroke, the squares' corners rounded by
+// one pixel, and the square behind the restore glyph drawn only where the one
+// in front does not cover it.
+// ---------------------------------------------------------------------------
+
+const caption = { width: 10, height: 10, viewBox: "0 0 10 10", fill: "none", stroke: "currentColor", "aria-hidden": true } as const;
+
+export const CaptionMinimize = () => (
+  <svg {...caption} shapeRendering="crispEdges">
+    <path d="M0 5.5h10" />
+  </svg>
+);
+
+export const CaptionMaximize = () => (
+  <svg {...caption}>
+    <rect x="0.5" y="0.5" width="9" height="9" rx="1" />
+  </svg>
+);
+
+export const CaptionRestore = () => (
+  <svg {...caption}>
+    <rect x="0.5" y="2.5" width="7" height="7" rx="1" />
+    <path d="M3 0.5h4.5a2 2 0 0 1 2 2V7" />
+  </svg>
+);
+
+export const CaptionClose = () => (
+  <svg {...caption} strokeWidth={1.05}>
+    <path d="M0 0l10 10M10 0L0 10" />
+  </svg>
+);

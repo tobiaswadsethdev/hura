@@ -372,6 +372,22 @@ body { user-select: none; }
 
 .app { display: flex; flex-direction: column; height: 100%; }
 
+/* The top of the window: the sidebar's head and the headers level with it,
+   which are its title bar. T3 Code's heights: 52 pixels on macOS, to hold the
+   traffic lights, and 40 on Windows and Linux, where the window has no frame
+   and the page draws its buttons at the right end (`shell/WindowControls.tsx`).
+   A header that reaches the window's right edge keeps `--window-controls`
+   clear for them: three of Chromium's 45-pixel caption buttons and the pixel
+   between each. */
+:root { --topbar: 52px; --window-controls: 0px; }
+:root.frameless { --topbar: 40px; --window-controls: 137px; }
+/* With nothing paired, the window's only header: the place it is dragged by. */
+.app-top { flex: none; height: var(--topbar); }
+/* With nothing paired and the servers screen open, that screen is the whole
+   window and its head is the title bar, with the traffic lights at its left
+   on macOS, where the sidebar's head would otherwise have had them. */
+.mac .app > .screen > .screen-head { padding-left: 86px; }
+
 /* On macOS the window is transparent (see `tauri.macos.conf.json`) so the
    system's sidebar material could show through. T3 Code's sidebar is the
    canvas's black instead, so every surface here paints itself and the
@@ -441,15 +457,15 @@ main { display: flex; flex: 1; min-height: 0; }
    that names a whole page, so it is the one that gets to be big. On the
    content, not on a bar of its own -- a bar would make a screen look like a
    fourth pane. */
-/* A screen's head, T3 Code's page header: 52 pixels, level with the
-   sidebar's, the title at the breadcrumb's size, and no rule under it. */
+/* A screen's head, T3 Code's page header: the top bar's height, level with
+   the sidebar's, the title at the breadcrumb's size, and no rule under it. */
 .screen-head {
   display: flex;
   align-items: center;
   gap: 8px;
   flex: none;
-  height: 52px;
-  padding: 0 12px 0 20px;
+  height: var(--topbar);
+  padding: 0 calc(12px + var(--window-controls)) 0 20px;
 }
 /* The same glyph as the toolbar button that opened this. The pairing is what
    teaches the strip above. */
@@ -873,53 +889,35 @@ main { display: flex; flex: 1; min-height: 0; }
    `main` beside the workspace *and* beside any screen, so it is positioned
    for the flyout too. */
 main { position: relative; }
-/* Your tickets and pull requests: a page in the middle, as T3 Code's Issues
-   are. The header is 52 pixels, level with the sidebar's head, with no rule
-   under it; the groups below keep to a reading width. */
+/* Your tickets and pull requests: a column at the window's right edge, T3
+   Code's right panel in look. The canvas, a hairline down its left edge, and
+   its tabs as its top, level with the headers beside it. */
 .inbox {
-  flex: 1;
+  flex: none;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  border-left: 1px solid var(--line);
   background: var(--bg);
 }
+/* With the column open, it is what reaches the window's right edge, so its
+   top keeps clear of the window's buttons and nothing else in the window has
+   to (`shell/WindowControls.tsx`). */
+main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 .inbox-head {
   display: flex;
   align-items: center;
-  gap: 12px;
-  flex: none;
-  height: 52px;
-  padding: 0 12px 0 20px;
-}
-.inbox-title {
-  display: inline-flex;
-  align-items: center;
   gap: 8px;
-  margin: 0;
-  color: var(--text);
-  font-size: 14px;
-  font-weight: 500;
-  white-space: nowrap;
+  flex: none;
+  height: var(--topbar);
+  padding: 0 calc(8px + var(--window-controls)) 0 8px;
 }
-.inbox-title .lucide { color: var(--dim); }
-.inbox-title-count { color: var(--dim); font-weight: 400; font-variant-numeric: tabular-nums; }
-/* Tickets or pull requests, one at a time, as two equal segments: each its
-   mark, its word and its count. Only the selected one used to have its word,
-   which made two halves of one control look like two different things. Both
-   words and both counts need about 320 pixels of sidebar, and the sidebar can
-   be dragged down to 240, so narrower than that *both* drop their word
-   together -- the marks and the tooltips still say which is which. */
-.inbox-views { min-width: 0; }
-.inbox-views button { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; white-space: nowrap; }
-.inbox-views .lucide { width: 13px; height: 13px; flex: none; }
-.inbox-views-count { font-variant-numeric: tabular-nums; color: var(--dimmer); }
-.inbox-views button.on .inbox-views-count { color: var(--dim); }
-.inbox-reading { margin-left: 4px; }
-.inbox-tools { margin-left: auto; display: inline-flex; gap: 2px; }
+.inbox-reading { flex: none; }
+.inbox-tools { margin-left: auto; flex: none; display: inline-flex; gap: 2px; }
 .inbox-tools .quiet-icon { width: 24px; height: 24px; }
 .inbox-tools .quiet-icon:disabled { color: var(--dimmer); cursor: default; background: none; }
-.inbox-body { flex: 1; min-height: 0; overflow-y: auto; padding: 6px max(20px, calc((100% - 880px) / 2)) 32px; }
+.inbox-body { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 4px 24px; }
 .inbox-notes { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 4px; }
 .inbox-notes > p { margin: 0; font-size: 11.5px; overflow-wrap: anywhere; }
 .inbox-notes > .warn {
@@ -1084,46 +1082,15 @@ main { position: relative; }
 .inbox-review.ok { color: var(--ok); }
 .inbox-review.bad { color: var(--bad); }
 
-/* Folded: a strip with the way back and the two counts. */
-.inbox-rail {
-  flex: none;
-  width: 40px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 0;
-  border-left: 1px solid var(--line);
-  background: var(--surface);
-}
-.inbox-rail .quiet-icon { width: 28px; height: 26px; }
-.inbox-rail-count {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  width: 32px;
-  padding: 6px 0 5px;
-  background: none;
-  border: none;
-  border-radius: var(--r-sm);
-  color: var(--dim);
-  font: inherit;
-  font-variant-numeric: tabular-nums;
-  font-size: 10.5px;
-  cursor: pointer;
-}
-.inbox-rail-count:hover { background: var(--hover); color: var(--text); }
-.inbox-rail-warn { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); margin-top: 4px; }
 
-/* A ticket read in full: over whatever is to the left of the sidebar, the
-   dock usually, and as tall as it. Right of it is the sidebar itself, or the
-   rail when folded. */
+/* A ticket read in full: over whatever is to the left of the tickets column,
+   the dock usually, and as tall as it. Right of it is the column, or with
+   the column folded, the window's edge (`right` is an inline style). */
 .inbox-flyout {
   position: absolute;
   top: 0;
   bottom: 0;
-  right: 40px;
+  right: 0;
   z-index: 20;
   display: flex;
   /* The width and its cap are inline styles: the width is dragged by the
@@ -1135,6 +1102,10 @@ main { position: relative; }
   box-shadow: -18px 0 44px -24px rgb(0 0 0 / 0.5);
 }
 .inbox-flyout > .ticket-panel { flex: 1; }
+/* At the window's edge, with the column folded, and where the page draws the
+   window's buttons: under the top bar, as T3 Code's panel is under the title
+   bar overlay there, so the buttons are not over the flyout's own. */
+.frameless main:not([data-inbox]) > .inbox-flyout { top: var(--topbar); }
 
 /* ------------------------------------------------------------------------- */
 /* the file tree, in the dock                                                */

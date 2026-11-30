@@ -86,7 +86,7 @@ export function Screen({
           says where you are only if you already know what the icon means, and
           this is where you find out. One word each, which is as much as any of
           them needs. */}
-      <header className="screen-head">
+      <header className="screen-head" data-tauri-drag-region="deep">
         <Mark className="screen-mark" />
         <h1>{title}</h1>
         {actions}
