@@ -217,6 +217,40 @@ struct DetailHeader<Chips: View>: View {
     }
 }
 
+/// A search field drawn as the system's, for a list that wants it among its
+/// rows rather than in the navigation bar.
+struct SearchField: View {
+    let prompt: String
+    @Binding var text: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.dim)
+            TextField(prompt, text: $text)
+                .focused($focused)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .foregroundStyle(.ink)
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.dimmer)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(Color.surface2, in: Capsule())
+        .contentShape(Capsule())
+        .onTapGesture { focused = true }
+    }
+}
+
 /// Someone in a detail's facts: their tile and name, or what having nobody
 /// there means.
 struct PersonValue: View {

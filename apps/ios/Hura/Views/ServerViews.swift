@@ -113,6 +113,11 @@ struct ServerView: View {
 
     var body: some View {
         List {
+            // In the list rather than `.searchable`'s drawer: the drawer is
+            // the navigation bar's, which fades on the way back to the
+            // servers rather than going with the screen it belongs to.
+            SearchField(prompt: "Worktrees", text: $query)
+                .canvasRow(.head)
             if server.state != .online {
                 HStack(spacing: 8) {
                     ServerDot(state: server.state)
@@ -182,9 +187,7 @@ struct ServerView: View {
         .background(Color.canvas)
         .environment(\.editMode, $editMode)
         .navigationTitle(server.record.name)
-        // Under the title, out of sight until the list is pulled down, as
-        // Mail has it: the list is what the screen is for.
-        .searchable(text: $query, placement: .navigationBarDrawer, prompt: "Worktrees")
+        .scrollDismissesKeyboard(.immediately)
         .refreshable { await server.refresh() }
         // A snooze runs out while nobody touches the list, so the list is
         // placed again when the soonest one does.
