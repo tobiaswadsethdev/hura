@@ -106,8 +106,11 @@ struct InboxView: View {
             if !trackers.trackers.isEmpty {
                 ToolbarItem(placement: .principal) {
                     Picker("Showing", selection: $showing) {
-                        Text(label("Tickets", trackers.inbox?.tasks.count)).tag(Showing.tickets)
-                        Text(label("Pull Requests", trackers.inbox?.pulls.count)).tag(Showing.pulls)
+                        // No counts: the segments share the bar equally, and
+                        // "Pull Requests (5)" filled its half edge to edge;
+                        // each section head already says how many it holds.
+                        Text("Tickets").tag(Showing.tickets)
+                        Text("Pull Requests").tag(Showing.pulls)
                     }
                     .pickerStyle(.segmented)
                 }
@@ -141,11 +144,6 @@ struct InboxView: View {
         .navigationDestination(for: PullRequestSummary.self) { PullView(pull: $0, starting: $starting) }
         .sheet(isPresented: $settings) { TrackersView() }
         .sheet(item: $starting) { origin in StartWorkView(origin: origin) }
-    }
-
-    /// A segment's name, and how many it holds once that is known.
-    private func label(_ name: String, _ count: Int?) -> String {
-        count.map { "\(name) (\($0))" } ?? name
     }
 
     /// Every tracker's filters, in the order they are listed; two of one name
