@@ -131,6 +131,15 @@ public struct ToolchainChoice: Codable, Equatable, Sendable {
     public var summary: String
 }
 
+/// A model a new session can start on: an alias such as `opus`.
+public struct ModelChoice: Codable, Equatable, Sendable, Identifiable {
+    public var model: String
+    public var label: String
+    public var summary: String
+
+    public var id: String { model }
+}
+
 public struct ProviderChoice: Codable, Equatable, Sendable {
     public var name: String
     public var kind: String
@@ -154,9 +163,12 @@ public struct NewOptions: Codable, Equatable, Sendable {
     /// Whether a session may be a worktree on the server instead of a
     /// sandbox. nil from a server too old to say, which means no.
     public var worktrees: Bool?
+    /// The models a session can start on. nil or empty from a server too old
+    /// to start one on a model, which a form shows no choice for.
+    public var models: [ModelChoice]?
 
     enum CodingKeys: String, CodingKey {
-        case policies, toolchains, providers, skills, mcp, worktrees
+        case policies, toolchains, providers, skills, mcp, worktrees, models
         case providersError = "providers_error"
         case defaultPolicy = "default_policy"
         case defaultProviders = "default_providers"
@@ -191,12 +203,16 @@ public struct NewSession: Encodable, Equatable, Sendable {
     /// A worktree on the server rather than a sandbox. Only where
     /// `NewOptions.worktrees` says the server allows it.
     public var worktree: Bool
+    /// The model the agent starts on; nil for its default. Only where
+    /// `NewOptions.models` offers any.
+    public var model: String?
 
     public init(project: String?, name: String?, repo: String, task: String, base: String?,
                 branch: String? = nil, policy: String, providers: [String], toolchains: [String],
                 start: Bool = true, interface: String?, ticket: TicketOrigin? = nil, pull: PullOrigin? = nil,
-                worktree: Bool = false) {
+                worktree: Bool = false, model: String? = nil) {
         self.worktree = worktree
+        self.model = model
         self.project = project
         self.name = name
         self.repo = repo
@@ -214,7 +230,7 @@ public struct NewSession: Encodable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case project, name, repo, task, base, branch, policy, providers, toolchains, start, interface
-        case ticket, pull, worktree
+        case ticket, pull, worktree, model
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -236,6 +252,7 @@ public struct NewSession: Encodable, Equatable, Sendable {
         try c.encode(ticket, forKey: .ticket)
         try c.encode(pull, forKey: .pull)
         try c.encode(worktree, forKey: .worktree)
+        try c.encode(model, forKey: .model)
     }
 }
 

@@ -76,4 +76,9 @@ interface: Interface | null,
  * A plain worktree on the server rather than a sandbox. Refused unless
  * the server's config file allows it; see [`NewOptions::worktrees`].
  */
-worktree: boolean, };
+worktree: boolean, 
+/**
+ * The model the agent starts on: an alias from [`NewOptions::models`]
+ * or a model id. `None` is the agent's own default.
+ */
+model: string | null, };

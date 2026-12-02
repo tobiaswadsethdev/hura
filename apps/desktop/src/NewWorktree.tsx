@@ -23,6 +23,7 @@ import {
   Edit,
   Heads,
   Integrations,
+  Model,
   Policy,
   Publish,
   PullRequest as PullMark,
@@ -194,6 +195,9 @@ function Form({
   const [toolchains, setToolchains] = useState<string[]>([]);
   const [providers, setProviders] = useState<string[]>([]);
   const [agentInterface, setAgentInterface] = useState<Interface>("chat");
+  // `null` is the agent's own default, which is what a session got before
+  // there was a choice.
+  const [model, setModel] = useState<string | null>(null);
   // A sandbox unless this server allows otherwise and you say so.
   const [worktree, setWorktree] = useState(false);
   const [facts, setFacts] = useState<Facts | null>(null);
@@ -322,6 +326,7 @@ function Form({
         start: true,
         interface: agentInterface,
         worktree,
+        model,
       };
       if (when === "now") {
         onCreated(await api.create(server, session));
@@ -440,6 +445,29 @@ function Form({
                 }))
               }
             />
+            {/* Only from a server that can start one on a model: an older one
+                would drop the choice and start on the default. */}
+            {options && options.models.length > 0 && (
+              <MenuControl
+                icon={Model}
+                label={options.models.find((m) => m.model === model)?.label ?? "Default Model"}
+                title="The model the agent starts on. A chat can change it later."
+                items={() => [
+                  {
+                    label: "Default",
+                    hint: "Whatever the agent starts on by itself",
+                    checked: model === null,
+                    run: () => setModel(null),
+                  },
+                  ...options.models.map((m) => ({
+                    label: m.label,
+                    hint: m.summary,
+                    checked: m.model === model,
+                    run: () => setModel(m.model),
+                  })),
+                ]}
+              />
+            )}
             <MenuControl
               icon={WhenIcon}
               label={whens.find((w) => w.value === when)?.label ?? "Now"}

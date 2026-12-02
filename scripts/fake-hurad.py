@@ -572,7 +572,10 @@ def answer(req):
                 "providers": [{"name": "claude", "kind": "anthropic"}, {"name": "github", "kind": "github"}],
                 "providers_error": None, "default_policy": "feature-work", "default_providers": ["claude"],
                 "default_base": "main", "skills": ["frontend-design"], "mcp": ["jira"],
-                "default_interface": "chat", "worktrees": True}
+                "default_interface": "chat", "worktrees": True,
+                "models": [{"model": "opus", "label": "Opus", "summary": "the most capable"},
+                           {"model": "sonnet", "label": "Sonnet", "summary": "fast and capable"},
+                           {"model": "haiku", "label": "Haiku", "summary": "the fastest"}]}
     if op == "inspect":
         return {"reply": "inspect", "facts": {"uncommitted": 2, "unpushed": 1, "base_on_remote": True,
                 "toolchains": ["node", "rust"]}, "branch": "main", "providers": []}

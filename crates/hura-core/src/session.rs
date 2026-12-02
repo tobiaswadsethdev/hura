@@ -544,6 +544,11 @@ pub struct Session {
     /// was a choice is a terminal, which is what it was.
     #[serde(default)]
     pub interface: crate::chat::Interface,
+    /// The model the agent was started on, when one was chosen; `None` is
+    /// the agent's own default. Only the start: a chat's model can be changed
+    /// in the conversation after, and what it is now is the chat's to say.
+    #[serde(default)]
+    pub model: Option<String>,
     /// Epoch seconds. Deliberately not a formatted timestamp: the display wants
     /// a relative age, and storing epoch avoids a date-library dependency.
     // `number`, not the `bigint` ts-rs assumes for a u64: serde_json writes it
@@ -623,6 +628,7 @@ impl Session {
             toolchains: Vec::new(),
             agent: default_agent(),
             interface: crate::chat::Interface::Terminal,
+            model: None,
             created_at: now_epoch(),
             state: State::Creating,
             failure: None,

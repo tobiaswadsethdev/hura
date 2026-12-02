@@ -25,7 +25,7 @@
 // same for both kinds of session, and this side knows exactly when it is
 // waiting, where a terminal has to be read off the screen.
 //
-//   hura-agent serve [--port N] [--cwd DIR] [--task-file FILE]
+//   hura-agent serve [--port N] [--cwd DIR] [--task-file FILE] [--model M]
 //   hura-agent list               names, one JSON array
 //   hura-agent new                opens a conversation, prints its name
 //   hura-agent close NAME         ends one; `agent` cannot be closed
@@ -1584,6 +1584,13 @@ function serve(args) {
   // when it is next spoken to. One that was closed stays closed.
   if (host.fresh) {
     const agent = host.open(AGENT);
+    // The model the session was started on, before the first turn starts a
+    // query that would take the default. Saved, so a restart keeps it.
+    if (args.model) {
+      agent.model = args.model;
+      agent.record.model = args.model;
+      host.saveRegistry();
+    }
     const task = args["task-file"] ? readTask(args["task-file"]) : "";
     if (task) agent.send(task).catch((e) => log(`agent: ${e.stack ?? e}`));
   }

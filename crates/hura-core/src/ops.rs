@@ -215,6 +215,57 @@ pub struct PolicyChoice {
     pub summary: String,
 }
 
+/// A model a new session's agent can start on.
+///
+/// Claude Code's aliases rather than ids: an alias follows the newest model
+/// of its family, so the list stays right as models come out, and both the
+/// command line's `--model` and the Agent SDK take one.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ModelChoice {
+    /// What goes into the draft.
+    pub model: String,
+    pub label: String,
+    pub summary: String,
+}
+
+/// The models a form offers, best first.
+pub fn model_choices() -> Vec<ModelChoice> {
+    [
+        ("opus", "Opus", "the most capable"),
+        ("sonnet", "Sonnet", "fast and capable"),
+        ("haiku", "Haiku", "the fastest"),
+    ]
+    .into_iter()
+    .map(|(model, label, summary)| ModelChoice {
+        model: model.to_string(),
+        label: label.to_string(),
+        summary: summary.to_string(),
+    })
+    .collect()
+}
+
+/// A model as a client sent it: trimmed, and `None` for nothing. It reaches
+/// a shell, quoted, and a command line, so it is held to what a model id or
+/// alias is made of -- `claude-opus-5-5`, `opus[1m]` -- rather than trusted.
+pub fn clean_model(model: Option<String>) -> Result<Option<String>, String> {
+    let Some(model) = model
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty())
+    else {
+        return Ok(None);
+    };
+    let ok = model.len() <= 100
+        && model
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':' | '[' | ']'));
+    if ok {
+        Ok(Some(model))
+    } else {
+        Err(format!("`{model}` is not a model"))
+    }
+}
+
 /// One toolchain a session's image can carry.
 ///
 /// Sent by name rather than as a [`Toolchain`], which holds a Dockerfile
@@ -280,6 +331,12 @@ pub struct NewOptions {
     /// server from before it could say.
     #[serde(default)]
     pub worktrees: bool,
+    /// The models a session can be started on. Empty from a server from
+    /// before it could start one on a model, which a form takes as there
+    /// being nothing to choose rather than offering a choice that would be
+    /// dropped.
+    #[serde(default)]
+    pub models: Vec<ModelChoice>,
 }
 
 /// The templates, with a configured YAML path in front of them when there is
@@ -349,6 +406,7 @@ pub fn new_options(backends: &Backends, cfg: &crate::config::Config) -> NewOptio
         mcp: cfg.mcp().iter().map(|e| e.name().to_string()).collect(),
         default_interface: cfg.interface(),
         worktrees: cfg.worktrees,
+        models: model_choices(),
     }
 }
 
@@ -506,6 +564,10 @@ pub struct NewSession {
     /// the server's config file allows it; see [`NewOptions::worktrees`].
     #[serde(default)]
     pub worktree: bool,
+    /// The model the agent starts on: an alias from [`NewOptions::models`]
+    /// or a model id. `None` is the agent's own default.
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 impl NewSession {
@@ -591,6 +653,7 @@ impl NewSession {
             start: self.start,
             interface: self.interface.unwrap_or_else(|| cfg.interface()),
             worktree: self.worktree,
+            model: clean_model(self.model)?,
         })
     }
 }
@@ -663,6 +726,9 @@ pub struct Draft {
     /// A plain worktree on the server rather than a sandbox. Already checked
     /// against the config file by whoever built this.
     pub worktree: bool,
+    /// The model the agent starts on; `None` for its default. See
+    /// [`Session::model`].
+    pub model: Option<String>,
 }
 
 /// A stage of creating a session, reported as it begins.
@@ -986,6 +1052,7 @@ fn record(draft: &Draft) -> Session {
     s.mcp = draft.mcp.clone();
     s.skills = draft.skills.clone();
     s.interface = draft.interface;
+    s.model = draft.model.clone();
     if draft.worktree {
         s.backend = session::Kind::Worktree;
     }
@@ -2557,6 +2624,29 @@ mod tests {
     /// A blank name is the normal case from a form, and the rule that fills it
     /// has to be the same one `hura new` uses -- which is why it lives here and
     /// not in a client.
+    /// A model is an alias or an id; anything that is not one is refused
+    /// rather than handed to a shell, and nothing is the default.
+    #[test]
+    fn a_model_is_held_to_what_a_model_is_made_of() {
+        assert_eq!(clean_model(None), Ok(None));
+        assert_eq!(clean_model(Some("  ".into())), Ok(None));
+        assert_eq!(clean_model(Some(" opus ".into())), Ok(Some("opus".into())));
+        assert_eq!(
+            clean_model(Some("claude-opus-5-5[1m]".into())),
+            Ok(Some("claude-opus-5-5[1m]".into()))
+        );
+        assert!(clean_model(Some("opus; rm -rf /".into())).is_err());
+        let draft = NewSession {
+            name: Some("a".into()),
+            repo: "https://github.com/o/thing.git".into(),
+            model: Some("haiku".into()),
+            ..Default::default()
+        }
+        .into_draft(&crate::config::Config::default(), &[])
+        .unwrap();
+        assert_eq!(draft.model.as_deref(), Some("haiku"));
+    }
+
     #[test]
     fn a_new_session_with_no_name_is_named_from_its_task() {
         let cfg = crate::config::Config::default();

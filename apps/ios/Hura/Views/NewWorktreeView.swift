@@ -44,6 +44,8 @@ struct NewWorktreeView: View {
     @State private var base = ""
     @State private var policy = ""
     @State private var agentInterface = "chat"
+    /// "" for the agent's own default.
+    @State private var startModel = ""
     /// A worktree on the server instead of a sandbox; only offered where the
     /// server's config allows it.
     @State private var worktree = false
@@ -192,6 +194,20 @@ struct NewWorktreeView: View {
                 }
                 .disabled(options == nil)
                 .accessibilityLabel("Agent: \(agentInterface == "terminal" ? "Terminal" : "Chat")")
+                // Only from a server that can start one on a model: an older
+                // one would drop the choice and start on the default.
+                if let models = options?.models, !models.isEmpty {
+                    let chosen = models.first { $0.model == startModel }
+                    ControlMenu(label: chosen?.label ?? "Model", systemImage: "cpu") {
+                        Picker("Model", selection: $startModel) {
+                            Text("Default").tag("")
+                            ForEach(models) { m in
+                                Text("\(m.label), \(m.summary)").tag(m.model)
+                            }
+                        }
+                    }
+                    .accessibilityLabel("Model: \(chosen?.label ?? "Default")")
+                }
                 ControlMenu(label: whenLabel, systemImage: whenSymbol) {
                     Picker("Starts", selection: $when) {
                         Label("Now", systemImage: "play").tag(When.now)
@@ -593,7 +609,7 @@ struct NewWorktreeView: View {
                                  providers: options.providers.map(\.name).filter(providers.contains),
                                  toolchains: options.toolchains.map(\.name).filter(toolchains.contains),
                                  interface: agentInterface, ticket: ticketOrigin, pull: pullOrigin,
-                                 worktree: worktree)
+                                 worktree: worktree, model: startModel.isEmpty ? nil : startModel)
         let target = server
         Task {
             defer { busy = false }

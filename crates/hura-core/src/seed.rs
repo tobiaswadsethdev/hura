@@ -473,7 +473,14 @@ pub fn start_agent_script(backend: &dyn Backend, session: &Session) -> String {
         return crate::chat::start_script(backend, session);
     }
     let paths = backend.paths(session);
-    let agent = backend.agent_command(session);
+    let agent = match &session.model {
+        Some(model) => format!(
+            "{} --model {}",
+            backend.agent_command(session),
+            sh_quote(model)
+        ),
+        None => backend.agent_command(session),
+    };
     let launch = if session.task.trim().is_empty() {
         agent
     } else {
@@ -1144,6 +1151,17 @@ mkdir -p "$dest/.git"
 
         let ordinary = failure_message("add-tests", "fatal: repository not found");
         assert_eq!(ordinary, "seeding failed: fatal: repository not found");
+    }
+
+    /// A terminal agent is started on the model chosen for it, and on its
+    /// own default when none was.
+    #[test]
+    fn a_terminal_agent_starts_on_its_model() {
+        let mut s = Session::new("x".into(), "url".into(), "t".into());
+        assert!(!start_agent_script(&sandboxed(), &s).contains("--model"));
+        s.model = Some("sonnet".into());
+        let script = start_agent_script(&sandboxed(), &s);
+        assert!(script.contains("--model '\\''sonnet'\\''"), "{script}");
     }
 
     #[test]

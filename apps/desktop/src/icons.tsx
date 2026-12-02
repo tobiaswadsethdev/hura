@@ -154,6 +154,7 @@ import {
   MoveDown as MoveDownGlyph,
   Ellipsis,
   Brain,
+  Cpu,
 } from "lucide-react";
 
 import type { State } from "./gen/State";
@@ -247,6 +248,8 @@ export const More = Ellipsis;
 /// What the agent thought, where a turn under way shows its latest: T3 Code's
 /// glyph for reasoning.
 export const Thought = Brain;
+/// The model an agent runs on, where a new session picks one.
+export const Model = Cpu;
 /// What the agent said on the way, beside it.
 export const Said = MessageSquare;
 /// Versions, updates and links. Opened from the wordmark rather than the
