@@ -64,4 +64,9 @@ worktrees: boolean,
  * being nothing to choose rather than offering a choice that would be
  * dropped.
  */
-models: Array<ModelChoice>, };
+models: Array<ModelChoice>, 
+/**
+ * Whether files can be sent with the task. No from a server from before
+ * they could, which would start the session without them.
+ */
+task_files: boolean, };

@@ -467,12 +467,13 @@ pub fn start_script(backend: &dyn Backend, session: &Session) -> String {
         .map(|m| format!(" --model {}", sh_quote(m)))
         .unwrap_or_default();
     let serve = format!(
-        "while :; do {agent} serve --port {port} --cwd {repo} --task-file {task}{model}; \
+        "while :; do {agent} serve --port {port} --cwd {repo} --task-file {task} --task-files {files}{model}; \
          echo 'hura-agent stopped; starting it again'; sleep 2; done",
         agent = backend.hura_agent(session),
         port = port(session),
         repo = sh_quote(&paths.repo),
         task = sh_quote(&paths.task()),
+        files = sh_quote(&paths.task_files()),
     );
     format!(
         r#"set -eu
@@ -735,6 +736,10 @@ mod tests {
             "{script}"
         );
         assert!(script.contains("printf '%s' 'fix it' > '/sandbox/.hura/task.txt'"));
+        assert!(
+            script.contains("--task-files '\\''/sandbox/.hura/task-files.json'\\''"),
+            "{script}"
+        );
     }
 
     /// A model chosen at the start reaches the host, which starts the first

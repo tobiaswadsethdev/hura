@@ -1050,6 +1050,7 @@ dependencies = [
 name = "hura-core"
 version = "0.63.2"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "sbx-client",
  "serde",

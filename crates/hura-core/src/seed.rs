@@ -458,6 +458,20 @@ pub fn failure_message(session: &str, why: &str) -> String {
     msg
 }
 
+/// The terminal agent's command, on the model the session was started on
+/// when one was chosen. A restart is on it too: `--continue` carries the
+/// conversation on, not the model it was on.
+fn agent_on_model(backend: &dyn Backend, session: &Session) -> String {
+    match &session.model {
+        Some(model) => format!(
+            "{} --model {}",
+            backend.agent_command(session),
+            sh_quote(model)
+        ),
+        None => backend.agent_command(session),
+    }
+}
+
 /// Script that starts the agent inside the sandbox, under tmux.
 ///
 /// Idempotent: if the session already exists the agent is left alone, so
@@ -473,14 +487,7 @@ pub fn start_agent_script(backend: &dyn Backend, session: &Session) -> String {
         return crate::chat::start_script(backend, session);
     }
     let paths = backend.paths(session);
-    let agent = match &session.model {
-        Some(model) => format!(
-            "{} --model {}",
-            backend.agent_command(session),
-            sh_quote(model)
-        ),
-        None => backend.agent_command(session),
-    };
+    let agent = agent_on_model(backend, session);
     let launch = if session.task.trim().is_empty() {
         agent
     } else {
@@ -616,7 +623,7 @@ pub fn resume_check(backend: &dyn Backend, session: &Session) -> String {
 /// Leaves an agent that is already running alone, as the seeder's does.
 pub fn launch_agent_script(backend: &dyn Backend, session: &Session, resume: bool) -> String {
     let paths = backend.paths(session);
-    let agent = backend.agent_command(session);
+    let agent = agent_on_model(backend, session);
     let launch = if resume {
         format!("{agent} --continue")
     } else {

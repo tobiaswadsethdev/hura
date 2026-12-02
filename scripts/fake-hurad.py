@@ -575,7 +575,8 @@ def answer(req):
                 "default_interface": "chat", "worktrees": True,
                 "models": [{"model": "opus", "label": "Opus", "summary": "the most capable"},
                            {"model": "sonnet", "label": "Sonnet", "summary": "fast and capable"},
-                           {"model": "haiku", "label": "Haiku", "summary": "the fastest"}]}
+                           {"model": "haiku", "label": "Haiku", "summary": "the fastest"}],
+                "task_files": True}
     if op == "inspect":
         return {"reply": "inspect", "facts": {"uncommitted": 2, "unpushed": 1, "base_on_remote": True,
                 "toolchains": ["node", "rust"]}, "branch": "main", "providers": []}

@@ -953,6 +953,7 @@ fn cmd_new(backends: &Backends, args: NewArgs, cfg: &Config) -> Fallible {
         interface: args.interface.unwrap_or_else(|| cfg.interface()),
         worktree: args.worktree,
         model: ops::clean_model(args.model)?,
+        files: Vec::new(),
     };
     if draft.worktree && !cfg.worktrees {
         return Err(format!(
@@ -1055,6 +1056,7 @@ fn cmd_enqueue(args: NewArgs, cfg: &Config) -> Fallible {
         interface: Some(args.interface.unwrap_or_else(|| cfg.interface())),
         worktree: args.worktree,
         model: ops::clean_model(args.model)?,
+        files: Vec::new(),
     };
     let id = queue::add(new, at, None, cfg)?;
     let q = queue::view(cfg)?;

@@ -166,9 +166,13 @@ public struct NewOptions: Codable, Equatable, Sendable {
     /// The models a session can start on. nil or empty from a server too old
     /// to start one on a model, which a form shows no choice for.
     public var models: [ModelChoice]?
+    /// Whether files can be sent with the task. nil from a server too old to
+    /// keep them, which means no.
+    public var taskFiles: Bool?
 
     enum CodingKeys: String, CodingKey {
         case policies, toolchains, providers, skills, mcp, worktrees, models
+        case taskFiles = "task_files"
         case providersError = "providers_error"
         case defaultPolicy = "default_policy"
         case defaultProviders = "default_providers"
@@ -206,12 +210,16 @@ public struct NewSession: Encodable, Equatable, Sendable {
     /// The model the agent starts on; nil for its default. Only where
     /// `NewOptions.models` offers any.
     public var model: String?
+    /// Sent with the task, as a message's files are. Only where
+    /// `NewOptions.taskFiles` says the server keeps them.
+    public var files: [ChatUpload]
 
     public init(project: String?, name: String?, repo: String, task: String, base: String?,
                 branch: String? = nil, policy: String, providers: [String], toolchains: [String],
                 start: Bool = true, interface: String?, ticket: TicketOrigin? = nil, pull: PullOrigin? = nil,
-                worktree: Bool = false, model: String? = nil) {
+                worktree: Bool = false, model: String? = nil, files: [ChatUpload] = []) {
         self.worktree = worktree
+        self.files = files
         self.model = model
         self.project = project
         self.name = name
@@ -230,7 +238,7 @@ public struct NewSession: Encodable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case project, name, repo, task, base, branch, policy, providers, toolchains, start, interface
-        case ticket, pull, worktree, model
+        case ticket, pull, worktree, model, files
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -253,6 +261,7 @@ public struct NewSession: Encodable, Equatable, Sendable {
         try c.encode(pull, forKey: .pull)
         try c.encode(worktree, forKey: .worktree)
         try c.encode(model, forKey: .model)
+        try c.encode(files, forKey: .files)
     }
 }
 

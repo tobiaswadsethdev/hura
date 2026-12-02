@@ -25,7 +25,7 @@
 // same for both kinds of session, and this side knows exactly when it is
 // waiting, where a terminal has to be read off the screen.
 //
-//   hura-agent serve [--port N] [--cwd DIR] [--task-file FILE] [--model M]
+//   hura-agent serve [--port N] [--cwd DIR] [--task-file FILE] [--task-files FILE] [--model M]
 //   hura-agent list               names, one JSON array
 //   hura-agent new                opens a conversation, prints its name
 //   hura-agent close NAME         ends one; `agent` cannot be closed
@@ -1592,7 +1592,8 @@ function serve(args) {
       host.saveRegistry();
     }
     const task = args["task-file"] ? readTask(args["task-file"]) : "";
-    if (task) agent.send(task).catch((e) => log(`agent: ${e.stack ?? e}`));
+    const files = args["task-files"] ? readTaskFiles(args["task-files"]) : [];
+    if (task || files.length) agent.send(task, files).catch((e) => log(`agent: ${e.stack ?? e}`));
   }
 
   const server = net.createServer((socket) => new Client(host, socket));
@@ -1613,6 +1614,19 @@ function serve(args) {
   };
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
+}
+
+/// The files sent with the task, as a client sent a message's: none when
+/// there is no file, which is every session started without any. Taken once:
+/// the first message has them now, saved where it says.
+function readTaskFiles(file) {
+  try {
+    const files = JSON.parse(fs.readFileSync(file, "utf8"));
+    fs.rmSync(file, { force: true });
+    return Array.isArray(files) ? files : [];
+  } catch {
+    return [];
+  }
 }
 
 function readTask(file) {

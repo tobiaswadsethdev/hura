@@ -3559,6 +3559,7 @@ img.zoomable { cursor: zoom-in; }
 .chat-follow:hover { color: var(--text); }
 /* Files being dragged over the conversation: the whole pane takes them. */
 .chat.dropping { box-shadow: inset 0 0 0 2px var(--ring); }
+.chat-box.dropping { box-shadow: 0 0 0 2px var(--ring); }
 .chat-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 /* T3 Code's column: 736 pixels of conversation, centred, whatever the pane's
    width. The composer under it keeps to the same lane. */
