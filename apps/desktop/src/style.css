@@ -2279,12 +2279,34 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 .ticket-panel-tools a.quiet-icon { text-decoration: none; }
 .ticket-panel-title { margin: -6px 0 0; font-size: 16px; font-weight: 600; line-height: 1.35; color: var(--text); }
 
-/* The fields: a label column and a value column, like the facts pane. */
+/* A ticket and a pull request are read in one shape: a mark, the key and
+   what it is, and the tools; the title; where it stands, as a pill with what
+   matters beside it; then the facts in a card; then what there is to read. */
+.detail-mark { flex: none; width: 15px; height: 15px; color: var(--dim); }
+.detail-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: -4px; font-size: 12px; }
+.detail-chip {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--dim);
+}
+.detail-chip.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
+.detail-when { margin-left: auto; font-size: 11px; color: var(--dimmer); }
+.detail-status .pull-size + .detail-when { margin-left: 8px; }
+.detail-status .pull-size { margin-left: auto; }
+
+/* The fields: a label column and a value column, in a card of their own. */
 .ticket-fields {
   display: grid;
   grid-template-columns: 78px 1fr;
   gap: 7px 12px;
   margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: rgb(var(--fg) / 0.02);
   font-size: 12px;
   align-items: center;
 }
@@ -2316,6 +2338,11 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 .stage.todo { color: var(--dim); }
 .stage.doing { color: var(--text); border-color: var(--selected-line); background: var(--selected); }
 .stage.done { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+/* A pull request's state in the same pill: open in the forges' green, the
+   rest quiet. */
+.stage.pull.open { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+.stage.pull.merged { color: var(--text); border-color: var(--selected-line); background: var(--selected); }
+.stage.pull.draft, .stage.pull.closed { color: var(--dim); }
 
 /* A person: initials in a circle, then the name. */
 .who { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
@@ -2416,7 +2443,7 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 }
 
 /* Who wants what merged where: the branches as the identifiers they are. */
-.pull-line { margin: -6px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+.pull-branches { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .pull-line .hint { color: var(--dimmer); }
 .pull-line code {
   max-width: 100%;
@@ -2431,7 +2458,6 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
   font-size: 11.5px;
   line-height: 18px;
 }
-.pull-line .pull-size { margin-left: auto; }
 .pull-size { flex: none; font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; }
 .pull-size .added { color: var(--ok); }
 .pull-size .removed { color: var(--bad); }

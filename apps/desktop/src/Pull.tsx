@@ -231,10 +231,9 @@ export function PullPanel({
       }}
     >
       <header className="ticket-panel-head">
-        <Mark className={`pull-mark ${state}${d?.draft ? " draft" : ""}`} aria-hidden />
+        <Mark className={`detail-mark pull-mark ${state}${d?.draft ? " draft" : ""}`} aria-hidden />
         <span className="ticket-panel-key">{pullName(pull)}</span>
-        {(d?.draft ?? pull.draft) && <span className="ticket-type">draft</span>}
-        {state !== "open" && <span className={`pull-state ${state}`}>{state}</span>}
+        <span className="ticket-type">pull request</span>
         <span className="ticket-panel-tools">
           <button className="quiet-icon" title="Read It Again" onClick={() => void read()}>
             <Refresh aria-label="Refresh" />
@@ -256,20 +255,39 @@ export function PullPanel({
 
       <h2 className="ticket-panel-title">{d?.title ?? pull.title}</h2>
 
-      <p className="pull-line">
-        {d?.author ? <Who person={d.author} /> : <span>{pull.author}</span>}
-        <span className="hint">wants</span>
-        <code title="Its branch">{d?.branch ?? pull.branch}</code>
-        <span className="hint">into</span>
-        <code title="The branch it merges into">{d?.base ?? pull.base}</code>
-        {d?.created && <span className="hint">· opened {ago(d.created)}</span>}
+      {/* Where it stands, as a ticket's status is, then the same card of
+          facts a ticket has. */}
+      <div className="detail-status">
+        <span className={`stage pull ${(d?.draft ?? pull.draft) && state === "open" ? "draft" : state}`}>
+          {(d?.draft ?? pull.draft) && state === "open" ? "Draft" : state.charAt(0).toUpperCase() + state.slice(1)}
+        </span>
+        {(d?.conflicts ?? pull.conflicts) && state === "open" && <span className="detail-chip bad">Conflicts</span>}
         {d?.additions != null && d.deletions != null && (
           <span className="pull-size" title={`${d.changed_files ?? "?"} files`}>
             <span className="added">+{d.additions}</span>{" "}
             <span className="removed">−{d.deletions}</span>
           </span>
         )}
-      </p>
+        <span className="detail-when" title={d?.created ?? undefined}>
+          {d?.created && `opened ${ago(d.created)}`}
+        </span>
+      </div>
+      <dl className="ticket-fields pull-line">
+        <dt>Author</dt>
+        <dd>{d?.author ? <Who person={d.author} /> : pull.author}</dd>
+        <dt>Branch</dt>
+        <dd className="pull-branches">
+          <code title="Its branch">{d?.branch ?? pull.branch}</code>
+          <span className="hint">into</span>
+          <code title="The branch it merges into">{d?.base ?? pull.base}</code>
+        </dd>
+        {d?.changed_files != null && (
+          <>
+            <dt>Files</dt>
+            <dd>{d.changed_files} changed</dd>
+          </>
+        )}
+      </dl>
 
       {(d?.conflicts ?? pull.conflicts) && state === "open" && (
         <p className="warn">

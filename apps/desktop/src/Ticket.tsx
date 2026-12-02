@@ -24,7 +24,7 @@ import type { Project } from "./gen/Project";
 import type { Task } from "./gen/Task";
 import type { Transition } from "./gen/Transition";
 import { useConfirm } from "./Confirm";
-import { Close, Edit, Elsewhere, Forget, Refresh, Start } from "./icons";
+import { Close, Edit, Elsewhere, Forget, Refresh, Start, Tracker } from "./icons";
 import { Select } from "./Select";
 import { MarkdownBox, TicketEditor } from "./TicketEdit";
 
@@ -133,6 +133,7 @@ export function TicketPanel({
       }}
     >
       <header className="ticket-panel-head">
+        <Tracker className="detail-mark" aria-hidden />
         <span className="ticket-panel-key">{task.key}</span>
         {(issue?.item_type || task.item_type) && (
           <span className="ticket-type">{issue?.item_type || task.item_type}</span>
@@ -188,9 +189,9 @@ export function TicketPanel({
 
       {issue && !editing && (
         <>
-          <dl className="ticket-fields">
-            <dt>Status</dt>
-            <dd>
+          {/* Where it stands, under its title, as a pull request's state is:
+              the one thing read first, and here the one thing changed most. */}
+          <div className="detail-status">
               {/* A status is a transition out of this one, so the choices are
                   the workflow's, named by where each lands. */}
               {moves && moves.length > 0 ? (
@@ -214,17 +215,16 @@ export function TicketPanel({
               ) : (
                 <span className={`stage ${issue.stage}`}>{issue.status}</span>
               )}
-            </dd>
+            {issue.priority && <span className="detail-chip">{issue.priority}</span>}
+            <span className="detail-when" title={issue.updated ?? undefined}>
+              {issue.updated && `updated ${ago(issue.updated)}`}
+            </span>
+          </div>
+          <dl className="ticket-fields">
             <dt>Assignee</dt>
             <dd>{issue.assignee ? <Who person={issue.assignee} /> : <Nobody>Unassigned</Nobody>}</dd>
             <dt>Reporter</dt>
             <dd>{issue.reporter ? <Who person={issue.reporter} /> : <Nobody>Nobody</Nobody>}</dd>
-            {issue.priority && (
-              <>
-                <dt>Priority</dt>
-                <dd>{issue.priority}</dd>
-              </>
-            )}
             {issue.parent && (
               <>
                 <dt>Parent</dt>
@@ -263,8 +263,6 @@ export function TicketPanel({
             ))}
             <dt>Created</dt>
             <dd title={issue.created ?? undefined}>{ago(issue.created) ?? "Unknown"}</dd>
-            <dt>Updated</dt>
-            <dd title={issue.updated ?? undefined}>{ago(issue.updated) ?? "Unknown"}</dd>
           </dl>
 
           <section className="ticket-section">
