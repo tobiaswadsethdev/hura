@@ -59,6 +59,23 @@ const CLONE_ATTEMPTS: u32 = 3;
 /// to have settled, short enough not to be felt.
 const CLONE_RETRY_SECS: u32 = 2;
 
+/// A partial clone: every commit and tree, but file contents only for the
+/// checkout, with older ones fetched the first time something reads them.
+///
+/// A full clone was most of a seeding's wall time. A 228MB pack from Azure
+/// DevOps at about 1.6MB/s is two and a half minutes, and when the server
+/// dropped the connection two minutes in, the retry started again from
+/// nothing. Without old file contents the same repository is about a third of
+/// that. History is all still there, so merge bases, rebases and pushes behave
+/// as in a full clone; only `log -p` or `blame` deep in history waits on the
+/// network. Not a shallow clone, which cuts off history and breaks exactly
+/// those.
+///
+/// A server that does not support filters ignores it with a warning and sends
+/// everything, so this never fails a clone that would have worked. The fetches
+/// later on use the credential header the clone persists below.
+const CLONE_FILTER: &str = "--filter=blob:none";
+
 /// The clone-and-branch half of seeding, without a shebang or a `set`.
 ///
 /// Idempotent: re-seeding an already-seeded sandbox re-uses the clone and
@@ -114,7 +131,7 @@ pub(crate) fn clone_and_branch(session: &Session, paths: &Paths) -> String {
         r#"{prelude}if [ ! -d {repo}/.git ]; then
   attempt=1
   while :; do
-    if gitc clone --quiet {base}-- {url} {repo}; then break; fi
+    if gitc clone --quiet {filter} {base}-- {url} {repo}; then break; fi
     if [ "$attempt" -ge {tries} ]; then exit 1; fi
     # Whatever the failed attempt left behind is debris -- there was no
     # repository here when this branch was entered -- and git refuses to clone
@@ -143,6 +160,7 @@ fi
         gname = sh_quote(&name),
         gemail = sh_quote(&email),
         switch = switch_script(session),
+        filter = CLONE_FILTER,
         tries = CLONE_ATTEMPTS,
         delay = CLONE_RETRY_SECS,
     )
@@ -1133,7 +1151,27 @@ mkdir -p "$dest/.git"
         let s = Session::new("x".into(), "url".into(), "t".into());
         let script = detached_script(&sandboxed(), &s, true, &Effort::default());
         assert!(!script.contains("--branch"));
-        assert!(script.contains("gitc clone --quiet -- 'url'"));
+        assert!(script.contains("gitc clone --quiet --filter=blob:none -- 'url'"));
+    }
+
+    /// The clone leaves old file contents on the server, which is most of a
+    /// big repository's download, but keeps every commit: a shallow clone
+    /// would be smaller still and break merge bases, rebases and pushes.
+    #[test]
+    fn the_clone_is_partial_not_shallow() {
+        let mut s = Session::new("x".into(), "url".into(), "t".into());
+        s.base_branch = Some("master".into());
+        let script = detached_script(&sandboxed(), &s, true, &Effort::default());
+        let clone_line = script
+            .lines()
+            .find(|l| l.contains("gitc clone"))
+            .expect("a clone");
+        assert!(
+            clone_line.contains("--filter=blob:none --branch 'master' -- 'url'"),
+            "{clone_line}"
+        );
+        assert!(!script.contains("--depth"), "{script}");
+        assert!(!script.contains("--shallow"), "{script}");
     }
 
     /// A host hura does not recognise is not an error: a public repository on
@@ -1182,7 +1220,8 @@ mkdir -p "$dest/.git"
             .expect("a clone");
         assert_eq!(
             clone_line.trim(),
-            "if gitc clone --quiet -- 'https://dev.azure.com/contoso/proj/_git/repo' \
+            "if gitc clone --quiet --filter=blob:none -- \
+             'https://dev.azure.com/contoso/proj/_git/repo' \
              '/sandbox/repo'; then break; fi"
         );
         assert!(!clone_line.contains('@'), "{clone_line}");
