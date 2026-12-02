@@ -957,10 +957,12 @@ function Worktree({
       ) : (
         <button
           className={cn(
-            "relative w-full cursor-pointer overflow-hidden rounded-md px-2.5 py-2 text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+            // A card: a fill and a hairline at rest (see `--card-rest`), so a
+            // session reads as one thing rather than lines on the sidebar.
+            "relative w-full cursor-pointer overflow-hidden rounded-md border px-2.5 py-2 text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
             on
-              ? "bg-sidebar-row-active text-sidebar-foreground light:ring-1 light:ring-sidebar-border/70 light:ring-inset"
-              : "text-sidebar-foreground hover:bg-sidebar-row-hover",
+              ? "border-card-on-line bg-sidebar-row-active text-sidebar-foreground light:bg-card-rest"
+              : "border-card-line bg-card-rest text-sidebar-foreground hover:bg-card-hover",
           )}
           // `aria-current` rather than `aria-pressed`: this is which of several
           // things is being shown, not a control that is held down.
@@ -1208,7 +1210,8 @@ function Waiting({
       )}
     >
       <div
-        className="flex h-9 min-w-0 items-center gap-2.5 rounded-md px-2.5 text-sidebar-muted-foreground"
+        // A card's outline, dashed: something that will be a session.
+        className="flex h-9 min-w-0 items-center gap-2.5 rounded-md border border-dashed border-card-line px-2.5 text-sidebar-muted-foreground"
         title={w.new.task || undefined}
       >
         <Mark className="size-4 shrink-0 opacity-60" />

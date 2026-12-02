@@ -50,6 +50,14 @@
   --row-hover: rgb(255 255 255 / 0.08);
   --row-active: rgb(255 255 255 / 0.11);
   --row-selected: rgb(255 255 255 / 0.07);
+  /* A card at rest -- a session in the sidebar, a ticket or pull request in
+     the inbox: a faint fill and a hairline, so each reads as one thing on the
+     black rather than lines of text floating on it. The open one takes
+     `--row-active` and a firmer edge. */
+  --card-rest: rgb(255 255 255 / 0.035);
+  --card-hover: var(--row-hover);
+  --card-line: rgb(255 255 255 / 0.07);
+  --card-on-line: rgb(255 255 255 / 0.18);
   /* A row's second rank in the sidebar: the project over a title, the time. */
   --secondary-label: #8f8f8f;
 
@@ -151,6 +159,12 @@
   --row-hover: #fcfcfc;
   --row-active: #ffffff;
   --row-selected: #ffffff;
+  /* In light a card is white on the grey, with a hairline; under the pointer
+     it greys a touch, and the open one keeps the white with a darker edge. */
+  --card-rest: #ffffff;
+  --card-hover: #f6f6f7;
+  --card-line: rgb(9 9 11 / 0.08);
+  --card-on-line: rgb(9 9 11 / 0.2);
   --secondary-label: #71717b;
 
   --accent: #1b4ed8;
@@ -266,6 +280,14 @@ body, html, #root {
      where hinting decides whether it looks like an application or like a web
      page from 2009. */
   -webkit-font-smoothing: antialiased;
+}
+/* The window is an application, not a page: every pane scrolls inside its own
+   box, so the document itself never does. Without this a stray pixel of
+   overflow, or a trackpad flick at a pane's end, rubber-bands the whole window
+   -- title bar and all -- past its edges. */
+html, body {
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 /* The root at the browser's 16 pixels, as T3 Code's is, so a rem in the
    rebuilt components (Tailwind's sizes, T3 Code's classes) is the size it is
@@ -973,28 +995,28 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 }
 .inbox .empty { padding: 24px 14px; }
 
-/* One ticket or pull request. The worktree card's shape: inset, a
-   transparent border at rest so the open one colours a border that was
-   already there, and the same hover. */
-.inbox-rows { list-style: none; margin: 0 0 4px; padding: 0; }
-/* A row, T3 Code's issue row: no box at rest, a fill under the pointer and
-   a firmer one for the one open in the panel. */
+/* One ticket or pull request: a card, the same as a session's in the
+   sidebar -- a fill and a hairline at rest, firmer under the pointer, and the
+   firmest edge for the one open in the panel. */
+.inbox-rows { list-style: none; margin: 0 0 4px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .inbox-row {
   display: flex;
   flex-direction: column;
   gap: 2px;
   margin: 0;
   padding: 10px 12px;
-  border: none;
+  background: var(--card-rest);
+  border: 1px solid var(--card-line);
   border-radius: var(--r-sm);
   cursor: pointer;
 }
 @media (hover: hover) {
-  .inbox-row:hover { background: rgb(var(--fg) / 0.03); }
-  .inbox-row.on:hover { background: rgb(var(--fg) / 0.045); }
+  .inbox-row:hover { background: var(--card-hover); }
+  .inbox-row.on:hover { background: var(--row-active); }
 }
 .inbox-row:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }
-.inbox-row.on { background: rgb(var(--fg) / 0.045); }
+.inbox-row.on { background: var(--row-active); border-color: var(--card-on-line); }
+[data-theme="light"] .inbox-row.on { background: var(--card-rest); }
 .inbox-row-top { display: flex; align-items: center; gap: 6px; min-width: 0; line-height: 18px; }
 .inbox-key { flex: none; font-variant-numeric: tabular-nums; font-size: 11.5px; color: var(--text); }
 .inbox-out { flex: none; width: 11px; height: 11px; color: var(--dimmer); }
