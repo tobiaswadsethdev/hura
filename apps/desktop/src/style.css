@@ -2673,6 +2673,31 @@ img.zoomable { cursor: zoom-in; }
   white-space: pre;
 }
 .doc .doc-code code { padding: 0; border: none; background: none; }
+/* A block's copy button, in its top corner: there under the pointer, and
+   always for the keyboard and a touch screen. */
+.doc-code-box { position: relative; }
+.doc-code-copy {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--dim);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.doc-code-copy .lucide { width: 13px; height: 13px; }
+.doc-code-box:hover .doc-code-copy, .doc-code-copy:focus-visible { opacity: 1; }
+@media (hover: none) { .doc-code-copy { opacity: 1; } }
+.doc-code-copy:hover { color: var(--text); border-color: var(--hover-line); }
 .doc blockquote { margin: 0 0 8px; padding-left: 10px; border-left: 2px solid var(--line-strong); color: var(--dim); }
 .doc hr { border: none; border-top: 1px solid var(--line); margin: 12px 0; }
 .doc-panel {
