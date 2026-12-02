@@ -365,8 +365,8 @@ struct MarkdownImageTests {
     #expect(bare.subject == "npm test")
 }
 
-/// A turn you stopped says so on its work log: by how Claude Code ended it,
-/// or by its note that you interrupted it when no call was cut short. The
+/// A turn you stopped says so: by how Claude Code ended it, or by its note
+/// that you interrupted it when no call was cut short. The
 /// turn after it, left to finish, worked as usual.
 @Test func aTurnYouStoppedSaysYouStoppedIt() {
     let raw = [
@@ -383,7 +383,16 @@ struct MarkdownImageTests {
     let items = ChatItem.group(ChatItem.fold(raw).items, working: false)
     #expect(ChatRows.took(items) == [
         "1.0.steps": ChatRows.Took(ms: 97000, stopped: true),
-        "4.0.steps": ChatRows.Took(ms: 3000, stopped: true),
         "8.0.steps": ChatRows.Took(ms: 1000, stopped: false),
     ])
+    // The note itself is not drawn, and a turn with one step has no steps
+    // row: the line under the turn says "stopped" in its place.
+    #expect(!items.contains {
+        if case let .notice(_, text, _) = $0 { return text.contains("interrupted") }
+        return false
+    })
+    #expect(items.contains {
+        if case let .turnEnd(id, _, _, stopped) = $0 { return id == "6.0" && stopped }
+        return false
+    })
 }

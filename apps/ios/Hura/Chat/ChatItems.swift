@@ -295,18 +295,30 @@ enum ChatItem: Identifiable, Equatable {
             case TranscriptEntry.Kind.turnEnd:
                 if let ms = e.durationMS {
                     items.append(.turnEnd(id: id(0), ms: ms, at: e.at, stopped: e.stopped == true || interrupted))
+                } else if interrupted {
+                    // No line to say it on, so a word of its own.
+                    items.append(.notice(id: id(0), text: "Stopped", isError: false))
                 }
                 interrupted = false
             case TranscriptEntry.Kind.divider:
                 items.append(.divider(id: id(0), reason: e.reason ?? ""))
             case TranscriptEntry.Kind.notice:
                 let text = blocks.compactMap(\.text).joined(separator: "\n")
-                if ChatTranscript.interrupted(text) { interrupted = true }
+                // Not drawn: it is Claude Code's bracketed plumbing, and the
+                // turn's line says "stopped" in its place.
+                if ChatTranscript.interrupted(text) {
+                    interrupted = true
+                    continue
+                }
                 items.append(.notice(id: id(0), text: text, isError: e.level == "error"))
             default:
                 // tool_result is folded into its call; unknown kinds are skipped.
                 continue
             }
+        }
+        // Stopped, and the turn's end not here yet to say so.
+        if interrupted, let last = entries.last {
+            items.append(.notice(id: "\(last.seq).stopped", text: "Stopped", isError: false))
         }
         return (items, held.map { .prompt(id: $0.id, prompt: $0.prompt) })
     }
