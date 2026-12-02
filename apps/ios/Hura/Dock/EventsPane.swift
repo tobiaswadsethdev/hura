@@ -84,13 +84,13 @@ struct EventsPane: View {
         .tint(.primary)
         .swipeActions {
             if g.denied > 0, !s.whole {
-                Button("Allow") { asking = Asking(kind: .allow, endpoint: g.endpoint, requests: g.requests) }.tint(Color.ok)
+                Button("Allow", systemImage: "checkmark") { asking = Asking(kind: .allow, endpoint: g.endpoint, requests: g.requests) }.tint(Color.ok)
             }
             if g.denied > 0, !s.whole, g.requests.isEmpty, s.watch == nil {
-                Button("Paths") { watch(g.endpoint) }.tint(Color.accentColor)
+                Button("Paths", systemImage: "point.topleft.down.to.point.bottomright.curvepath") { watch(g.endpoint) }.tint(Color.accentColor)
             }
             if s.open, !s.denied {
-                Button("Block") { asking = Asking(kind: .block, endpoint: g.endpoint, requests: []) }.tint(Color.bad)
+                Button("Block", systemImage: "nosign") { asking = Asking(kind: .block, endpoint: g.endpoint, requests: []) }.tint(Color.bad)
             }
         }
     }
@@ -393,7 +393,7 @@ struct PolicyChangeSheet: View {
                                 }
                                 .swipeActions {
                                     if routes.count > 1 {
-                                        Button("Remove", role: .destructive) { routes.remove(at: i) }
+                                        Button("Remove", systemImage: "trash", role: .destructive) { routes.remove(at: i) }
                                     }
                                 }
                             }

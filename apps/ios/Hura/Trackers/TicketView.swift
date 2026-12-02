@@ -138,8 +138,10 @@ struct TicketView: View {
                     .padding(.vertical, 2)
                     .swipeActions {
                         if c.author?.me == true {
-                            Button("Delete", role: .destructive) { deleting = c }
-                            Button("Edit") { rewriting = c }
+                            // Red by tint rather than `role: .destructive`,
+                            // which takes the row out before the dialog asks.
+                            Button("Delete", systemImage: "trash") { deleting = c }.tint(Color.bad)
+                            Button("Edit", systemImage: "pencil") { rewriting = c }.tint(Color.accentColor)
                         }
                     }
                     // The same, where a long press finds it, as on a pull

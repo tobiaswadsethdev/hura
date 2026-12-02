@@ -428,11 +428,10 @@ struct ServerView: View {
                                  ? "back \(startsAt(t.snoozedUntil ?? now))"
                                  : age(Int64((t.settled ?? now).timeIntervalSince1970)))
                             .background { NavigationLink(value: Route.session(serverID: server.id, name: s.name)) { EmptyView() }.opacity(0) }
+                            .cardSwipe(leading: [
+                                CardAction(label: undo, systemImage: "arrow.uturn.backward") { change(s.name, undoing) },
+                            ], radius: Radius.control)
                             .canvasRow(.slim)
-                            .swipeActions(edge: .leading) {
-                                Button(undo, systemImage: "arrow.uturn.backward") { change(s.name, undoing) }
-                                    .tint(.accentColor)
-                            }
                             .contextMenu {
                                 Button(undo, systemImage: "arrow.uturn.backward") { change(s.name, undoing) }
                             }
@@ -496,29 +495,21 @@ struct ServerView: View {
             // draws no chevron: T3 Code's cards have none, and the whole card
             // is still what is tapped.
             .background { NavigationLink(value: Route.session(serverID: server.id, name: s.name)) { EmptyView() }.opacity(0) }
+            .cardSwipe(
+                leading: [
+                    t.pinned
+                        ? CardAction(label: "Unpin", systemImage: "pin.slash") { change(s.name, .unpin) }
+                        : CardAction(label: "Pin", systemImage: "pin") { change(s.name, .pin) },
+                    CardAction(label: "Settle", systemImage: "checkmark.circle", tint: .ok) { change(s.name, .settle(Date())) },
+                ],
+                trailing: [
+                    // Asks first, in the dialog on the row below.
+                    CardAction(label: "Delete", systemImage: "trash", tint: .bad) { destroying = s },
+                ] + (inGroup ? [
+                    CardAction(label: "Ungroup", systemImage: "arrow.uturn.backward", tint: .dim) { regroup { $0.assign(s.name, to: nil) } },
+                ] : [])
+            )
             .canvasRow(fit)
-            .swipeActions(edge: .leading) {
-                if t.pinned {
-                    Button("Unpin", systemImage: "pin.slash") { change(s.name, .unpin) }
-                        .tint(.accentColor)
-                } else {
-                    Button("Pin", systemImage: "pin") { change(s.name, .pin) }
-                        .tint(.accentColor)
-                }
-                Button("Settle", systemImage: "checkmark.circle") { change(s.name, .settle(Date())) }
-                    .tint(Color.ok)
-            }
-            .swipeActions(edge: .trailing) {
-                // Red by tint rather than `role: .destructive`: a destructive
-                // swipe action takes the row out of the list at once, and the
-                // dialog hung off it goes with it before it can be answered.
-                Button("Delete", systemImage: "trash") { destroying = s }
-                    .tint(Color.bad)
-                if inGroup {
-                    Button("Ungroup", systemImage: "arrow.uturn.backward") { regroup { $0.assign(s.name, to: nil) } }
-                        .tint(Color.dimmer)
-                }
-            }
             // On the row, not the list, so it opens over the row it is about
             // rather than at the top of the screen.
             .contextMenu {
@@ -628,15 +619,12 @@ struct ServerView: View {
     private func waitingRow(_ w: QueuedSession) -> some View {
         QueuedRow(waiting: w, place: server.queue.place(of: w), limit: server.queue.limit,
                   serverOffset: server.queue.utcOffset ?? 0)
+            // No full swipe: Remove takes it off the queue without asking.
+            .cardSwipe(trailing: w.started ? [] : [
+                CardAction(label: "Start", systemImage: "play") { act { try await server.startQueued(w.id) } },
+                CardAction(label: "Remove", systemImage: "trash", tint: .bad) { act { try await server.unqueue(w.id) } },
+            ], fullSwipe: false, radius: Radius.control)
             .canvasRow(.slim)
-            .swipeActions {
-                if !w.started {
-                    Button("Remove") { act { try await server.unqueue(w.id) } }
-                        .tint(Color.bad)
-                    Button("Start") { act { try await server.startQueued(w.id) } }
-                        .tint(.accentColor)
-                }
-            }
             .contextMenu {
                 if !w.started {
                     Button("Start Now", systemImage: "play") { act { try await server.startQueued(w.id) } }
@@ -864,16 +852,12 @@ private struct GroupHeader: View {
         .foregroundStyle(.dim)
         .buttonStyle(.borderless)
         .contextMenu { actions }
-        .swipeActions(edge: .leading) {
-            Button("Rename", systemImage: "pencil", action: rename)
-                .tint(.accentColor)
-        }
-        .swipeActions(edge: .trailing) {
-            // Red by tint, as a worktree's Delete is: a destructive swipe
-            // takes the row out before anything else can happen.
-            Button("Remove", systemImage: "trash", action: remove)
-                .tint(Color.bad)
-        }
+        // No full swipe: Remove takes the group away without asking.
+        .cardSwipe(
+            leading: [CardAction(label: "Rename", systemImage: "pencil", run: rename)],
+            trailing: [CardAction(label: "Remove", systemImage: "trash", tint: .bad, run: remove)],
+            fullSwipe: false, radius: Radius.control
+        )
     }
 
     @ViewBuilder

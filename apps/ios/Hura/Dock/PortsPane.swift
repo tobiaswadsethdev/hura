@@ -86,7 +86,8 @@ struct PortsPane: View {
                         }
                         .swipeActions {
                             if !p.protected {
-                                Button("Stop", role: .destructive) { killingProcess = p }
+                                // Tinted, not destructive: the dialog asks first.
+                                Button("Stop", systemImage: "stop.circle") { killingProcess = p }.tint(Color.bad)
                             }
                         }
                     }
@@ -176,8 +177,8 @@ struct PortsPane: View {
             }
         }
         .swipeActions {
-            if live { Button("Stop") { stopPreview(row.port) }.tint(Color.warn) }
-            if row.owner != nil { Button("Kill", role: .destructive) { killing = row } }
+            if live { Button("Stop", systemImage: "stop.circle") { stopPreview(row.port) }.tint(Color.warn) }
+            if row.owner != nil { Button("Kill", systemImage: "xmark.octagon") { killing = row }.tint(Color.bad) }
         }
     }
 

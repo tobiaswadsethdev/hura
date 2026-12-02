@@ -165,10 +165,10 @@ struct InboxView: View {
                         // Behind the card, so the list draws no chevron, as
                         // a server's worktrees have it.
                         .background { NavigationLink(value: t) { EmptyView() }.opacity(0) }
+                        .cardSwipe(trailing: [
+                            CardAction(label: "Start", systemImage: "play", tint: .ok) { starting = .ticket(t) },
+                        ])
                         .canvasRow(.card)
-                        .swipeActions {
-                            Button("Start") { starting = .ticket(t) }.tint(Color.ok)
-                        }
                         .contextMenu { rowMenu(on, url: t.url, copy: t.key) }
                 }
             }
@@ -184,11 +184,11 @@ struct InboxView: View {
                     let on = pullSession(p)
                     PullRow(pull: p, session: on?.name)
                         .background { NavigationLink(value: p) { EmptyView() }.opacity(0) }
+                        .cardSwipe(trailing: [
+                            CardAction(label: "Review", systemImage: "eye") { starting = .pull(p, review: true) },
+                            CardAction(label: "Work", systemImage: "hammer", tint: .ok) { starting = .pull(p, review: false) },
+                        ])
                         .canvasRow(.card)
-                        .swipeActions {
-                            Button("Review") { starting = .pull(p, review: true) }.tint(Color.accentColor)
-                            Button("Work") { starting = .pull(p, review: false) }.tint(Color.ok)
-                        }
                         .contextMenu { rowMenu(on, url: p.url, copy: p.branch) }
                 }
             }

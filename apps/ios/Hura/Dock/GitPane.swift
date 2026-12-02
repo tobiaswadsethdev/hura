@@ -127,9 +127,11 @@ struct GitPane: View {
                         ChangeRow(file: f)
                     }
                     .swipeActions(edge: .trailing) {
-                        Button(verb) { run(verb, [op(f.path)]) }.tint(verb == "Stage" ? Color.ok : Color.warn)
+                        Button(verb, systemImage: verb == "Stage" ? "plus" : "minus") { run(verb, [op(f.path)]) }
+                            .tint(verb == "Stage" ? Color.ok : Color.warn)
                         if against == .worktree {
-                            Button("Discard", role: .destructive) { discarding = f.path }
+                            // Tinted, not destructive: the dialog asks first.
+                            Button("Discard", systemImage: "arrow.uturn.backward") { discarding = f.path }.tint(Color.bad)
                         }
                     }
                     .contextMenu {
@@ -170,7 +172,7 @@ struct GitPane: View {
                         Text(c.body).font(.callout)
                     }
                     .swipeActions {
-                        Button("Remove", role: .destructive) {
+                        Button("Remove", systemImage: "trash", role: .destructive) {
                             act { comments = try await server.api.uncomment(name, id: c.id) }
                         }
                     }

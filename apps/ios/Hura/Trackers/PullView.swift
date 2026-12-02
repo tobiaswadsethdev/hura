@@ -538,9 +538,9 @@ struct PullEntryRow: View {
             }
         }
         .swipeActions {
-            if t.canReply, !folded { Button("Reply") { writing.replying = t }.tint(Color.accentColor) }
+            if t.canReply, !folded { Button("Reply", systemImage: "arrowshape.turn.up.left") { writing.replying = t }.tint(Color.accentColor) }
             if let r = t.resolve {
-                Button(t.resolved ? "Reopen" : "Resolve") { resolve(r, !t.resolved) }
+                Button(t.resolved ? "Reopen" : "Resolve", systemImage: t.resolved ? "arrow.uturn.backward" : "checkmark") { resolve(r, !t.resolved) }
                     .tint(t.resolved ? Color.dim : Color.ok)
                     .disabled(busy)
             }
