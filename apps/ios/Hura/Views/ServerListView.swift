@@ -20,10 +20,11 @@ struct ServerListView: View {
                         // Behind the card, so the list draws no chevron, as
                         // a server's own list has it.
                         .background { NavigationLink(value: Route.server(s.id)) { EmptyView() }.opacity(0) }
+                        // Asks first, in the dialog on the list.
+                        .cardSwipe(trailing: [
+                            CardAction(label: "Remove", systemImage: "trash", tint: .bad) { removing = s },
+                        ])
                         .canvasRow(.card)
-                        .swipeActions {
-                            Button("Remove", systemImage: "trash", role: .destructive) { removing = s }
-                        }
                 }
             }
             .listStyle(.plain)

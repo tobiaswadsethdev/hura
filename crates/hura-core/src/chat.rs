@@ -458,13 +458,22 @@ pub struct ChatModel {
 /// recovering from a crash, and nothing else would.
 pub fn start_script(backend: &dyn Backend, session: &Session) -> String {
     let paths = backend.paths(session);
+    // The model only says what a fresh host starts its conversation on; a
+    // host started again finds the conversation, and whatever model it has
+    // been moved to since, in its registry.
+    let model = session
+        .model
+        .as_ref()
+        .map(|m| format!(" --model {}", sh_quote(m)))
+        .unwrap_or_default();
     let serve = format!(
-        "while :; do {agent} serve --port {port} --cwd {repo} --task-file {task}; \
+        "while :; do {agent} serve --port {port} --cwd {repo} --task-file {task} --task-files {files}{model}; \
          echo 'hura-agent stopped; starting it again'; sleep 2; done",
         agent = backend.hura_agent(session),
         port = port(session),
         repo = sh_quote(&paths.repo),
         task = sh_quote(&paths.task()),
+        files = sh_quote(&paths.task_files()),
     );
     format!(
         r#"set -eu
@@ -727,6 +736,22 @@ mod tests {
             "{script}"
         );
         assert!(script.contains("printf '%s' 'fix it' > '/sandbox/.hura/task.txt'"));
+        assert!(
+            script.contains("--task-files '\\''/sandbox/.hura/task-files.json'\\''"),
+            "{script}"
+        );
+    }
+
+    /// A model chosen at the start reaches the host, which starts the first
+    /// conversation on it; none chosen says nothing, and the default stands.
+    #[test]
+    fn the_start_script_hands_the_host_the_model_it_was_started_on() {
+        let mut s = Session::new("s".into(), "https://github.com/o/r".into(), "fix it".into());
+        s.interface = Interface::Chat;
+        assert!(!start_script(&sandboxed(), &s).contains("--model"));
+        s.model = Some("opus".into());
+        let script = start_script(&sandboxed(), &s);
+        assert!(script.contains("--model '\\''opus'\\''"), "{script}");
     }
 
     #[test]

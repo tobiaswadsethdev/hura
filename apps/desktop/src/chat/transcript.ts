@@ -216,6 +216,10 @@ function status(s: unknown): Agent["status"] {
 export function build(entries: ChatEntry[]): Built {
   const items: Item[] = [];
   const calls = new Map<string, ToolCall>();
+  // Claude Code's "[Request interrupted by user]", seen since the last turn
+  // ended: not drawn, since it is Claude Code's bracketed plumbing, but the
+  // turn's line then says it was stopped.
+  let interrupted = false;
   const read = new Set<string>();
   let lastRead = 0;
   for (const e of entries) {
@@ -462,9 +466,11 @@ export function build(entries: ChatEntry[]): Built {
         const r = msg as ResultMessage;
         const facts = seconds(r.duration_ms);
         const ms = typeof r.duration_ms === "number" ? r.duration_ms : null;
-        if (r.subtype === "success" && !r.is_error) {
+        const cut = interrupted;
+        interrupted = false;
+        if (r.subtype === "success" && !r.is_error && !cut) {
           items.push({ kind: "turn", key, ok: true, stopped: false, text: facts, at, ms });
-        } else if (r.subtype === "error_during_execution") {
+        } else if (r.subtype === "error_during_execution" || cut) {
           // What an interrupt ends with. Stopping a turn is not a failure of it.
           items.push({ kind: "turn", key, ok: true, stopped: true, text: ["stopped", facts].filter(Boolean).join(" · "), at, ms });
         } else {
@@ -502,6 +508,10 @@ export function build(entries: ChatEntry[]): Built {
     const t = text.trim();
     if (!t) return;
     if (m.parent_tool_use_id !== null) return;
+    if (INTERRUPTED.test(t)) {
+      interrupted = true;
+      return;
+    }
     items.push({ kind: "note", key, tone: "dim", text: t.length > 400 ? `${t.slice(0, 400)}…` : t });
   }
 

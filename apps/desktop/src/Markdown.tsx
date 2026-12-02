@@ -10,14 +10,14 @@
 // the forge's own images, read through the tracker: the window loads nothing
 // from the network on anybody's say-so.
 
-import { createContext, memo, useContext, useEffect, useState } from "react";
+import { createContext, memo, useContext, useEffect, useRef, useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { api } from "./api";
 import { copy, useButtonMenu } from "./ContextMenu";
 import { Downloader, downloadItems, isPath } from "./Download";
-import { Copy } from "./icons";
+import { Chosen, Copy } from "./icons";
 import type { Picture } from "./gen/Picture";
 import { Zoomable } from "./Picture";
 
@@ -99,6 +99,36 @@ function Code({ className, children }: { className?: string; children?: React.Re
   );
 }
 
+/// A block of code, with a button in its corner that copies it whole: what
+/// the agent shows in one is usually something to paste somewhere.
+function CodeBlock({ children }: { children?: React.ReactNode }) {
+  const pre = useRef<HTMLPreElement>(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(t);
+  }, [copied]);
+  return (
+    <div className="doc-code-box">
+      <pre ref={pre} className="doc-code">
+        {children}
+      </pre>
+      <button
+        className="doc-code-copy"
+        title={copied ? "Copied" : "Copy"}
+        aria-label={copied ? "Copied" : "Copy the code"}
+        onClick={() => {
+          copy((pre.current?.textContent ?? "").replace(/\n$/, ""));
+          setCopied(true);
+        }}
+      >
+        {copied ? <Chosen /> : <Copy />}
+      </button>
+    </div>
+  );
+}
+
 const OPENABLE = /^(https?:|mailto:)/i;
 
 const components: Components = {
@@ -115,7 +145,7 @@ const components: Components = {
   h1: ({ children }) => <h3>{children}</h3>,
   h2: ({ children }) => <h4>{children}</h4>,
   h3: ({ children }) => <h5>{children}</h5>,
-  pre: ({ children }) => <pre className="doc-code">{children}</pre>,
+  pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   code: ({ className, children }) => <Code className={className}>{children}</Code>,
   table: ({ children }) => (
     <div className="doc-table">

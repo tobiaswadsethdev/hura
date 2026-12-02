@@ -127,6 +127,12 @@ toolchains: Array<string>, agent: string,
  */
 interface: Interface, 
 /**
+ * The model the agent was started on, when one was chosen; `None` is
+ * the agent's own default. Only the start: a chat's model can be changed
+ * in the conversation after, and what it is now is the chat's to say.
+ */
+model: string | null, 
+/**
  * Epoch seconds. Deliberately not a formatted timestamp: the display wants
  * a relative age, and storing epoch avoids a date-library dependency.
  */

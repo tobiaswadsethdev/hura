@@ -1,3 +1,4 @@
+import HuraKit
 import SwiftUI
 import UIKit
 
@@ -181,7 +182,13 @@ extension UIColor {
 /// What a ticket or a pull request is, at the top of its screen and on the
 /// canvas rather than in a row: where it is from, its title, and its chips.
 /// A section of a `CanvasForm` of its own, with no surface behind it.
+///
+/// A ticket and a pull request are read in one shape, as on the desktop: a
+/// mark with the key and what it is, the title, where it stands as a pill
+/// with what matters beside it, then the facts as rows, then what there is to
+/// read.
 struct DetailHeader<Chips: View>: View {
+    let glyph: Glyph
     let overline: String
     let title: String
     @ViewBuilder var chips: Chips
@@ -189,10 +196,12 @@ struct DetailHeader<Chips: View>: View {
     var body: some View {
         Section {
             VStack(alignment: .leading, spacing: 8) {
-                Text(overline)
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(.dim)
-                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Image(glyph: glyph)
+                    Text(overline).lineLimit(1)
+                }
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(.dim)
                 Text(title)
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(.ink)
@@ -204,6 +213,58 @@ struct DetailHeader<Chips: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
             .listRowBackground(Color.clear)
+        }
+    }
+}
+
+/// A search field drawn as the system's, for a list that wants it among its
+/// rows rather than in the navigation bar.
+struct SearchField: View {
+    let prompt: String
+    @Binding var text: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.dim)
+            TextField(prompt, text: $text)
+                .focused($focused)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .foregroundStyle(.ink)
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.dimmer)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(Color.surface2, in: Capsule())
+        .contentShape(Capsule())
+        .onTapGesture { focused = true }
+    }
+}
+
+/// Someone in a detail's facts: their tile and name, or what having nobody
+/// there means.
+struct PersonValue: View {
+    let person: IssuePerson?
+    var nobody = "Unassigned"
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let person {
+                ProjectMonogram(name: person.name, size: 18)
+                Text(person.me ? "\(person.name) (you)" : person.name).lineLimit(1)
+            } else {
+                Text(nobody)
+            }
         }
     }
 }

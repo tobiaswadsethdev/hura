@@ -85,7 +85,8 @@ import {
   type Typed,
   typed,
 } from "../chat/commands";
-import { type Attached, isPicture, read, size, UPLOAD_BYTES } from "../chat/files";
+import { AttachedFiles } from "../chat/Attached";
+import { type Attached, read, size, UPLOAD_BYTES } from "../chat/files";
 import { Found, Items, OpenAgent, Unpin } from "../chat/Items";
 import { arrived, build, group, type Item, locate, settle, turnStart } from "../chat/transcript";
 import { Since, Ticking } from "../chat/elapsed";
@@ -95,7 +96,6 @@ import { HeldPictures, type PictureSource } from "../chat/pictures";
 import { PullBar } from "../chat/PullBar";
 import type { PullRequest as Pull } from "../gen/PullRequest";
 import { ContextRing } from "../chat/Usage";
-import { Zoomable } from "../Picture";
 
 /// The reply being written, from the stream events: the main thread's
 /// current message, block by block.
@@ -332,31 +332,6 @@ export function modelName(id: string): string {
 /// A reasoning effort as Claude Code's `/effort` says it.
 function effortName(e: string): string {
   return e === "xhigh" ? "Extra High" : e.charAt(0).toUpperCase() + e.slice(1);
-}
-
-/// The files waiting in the composer: a picture as itself, anything else as
-/// its name, each with a way out of the message.
-function AttachedFiles({ files, onRemove }: { files: Attached[]; onRemove: (key: string) => void }) {
-  if (!files.length) return null;
-  return (
-    <ul className="chat-attached">
-      {files.map((f) => (
-        <li key={f.key} title={`${f.name}, ${size(f.size)}`}>
-          {isPicture(f.mime) ? (
-            <Zoomable src={`data:${f.mime};base64,${f.data}`} alt={f.name} />
-          ) : (
-            <span className="chat-file">
-              <Attach />
-              {f.name}
-            </span>
-          )}
-          <button className="chat-unattach" title="Take it out of the message" onClick={() => onRemove(f.key)}>
-            <Close aria-label={`Remove ${f.name}`} />
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
 }
 
 /// What is typed, drawn under the textarea in its place: a slash command the

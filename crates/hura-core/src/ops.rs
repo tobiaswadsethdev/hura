@@ -215,6 +215,57 @@ pub struct PolicyChoice {
     pub summary: String,
 }
 
+/// A model a new session's agent can start on.
+///
+/// Claude Code's aliases rather than ids: an alias follows the newest model
+/// of its family, so the list stays right as models come out, and both the
+/// command line's `--model` and the Agent SDK take one.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ModelChoice {
+    /// What goes into the draft.
+    pub model: String,
+    pub label: String,
+    pub summary: String,
+}
+
+/// The models a form offers, best first.
+pub fn model_choices() -> Vec<ModelChoice> {
+    [
+        ("opus", "Opus", "the most capable"),
+        ("sonnet", "Sonnet", "fast and capable"),
+        ("haiku", "Haiku", "the fastest"),
+    ]
+    .into_iter()
+    .map(|(model, label, summary)| ModelChoice {
+        model: model.to_string(),
+        label: label.to_string(),
+        summary: summary.to_string(),
+    })
+    .collect()
+}
+
+/// A model as a client sent it: trimmed, and `None` for nothing. It reaches
+/// a shell, quoted, and a command line, so it is held to what a model id or
+/// alias is made of -- `claude-opus-5-5`, `opus[1m]` -- rather than trusted.
+pub fn clean_model(model: Option<String>) -> Result<Option<String>, String> {
+    let Some(model) = model
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty())
+    else {
+        return Ok(None);
+    };
+    let ok = model.len() <= 100
+        && model
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':' | '[' | ']'));
+    if ok {
+        Ok(Some(model))
+    } else {
+        Err(format!("`{model}` is not a model"))
+    }
+}
+
 /// One toolchain a session's image can carry.
 ///
 /// Sent by name rather than as a [`Toolchain`], which holds a Dockerfile
@@ -280,6 +331,16 @@ pub struct NewOptions {
     /// server from before it could say.
     #[serde(default)]
     pub worktrees: bool,
+    /// The models a session can be started on. Empty from a server from
+    /// before it could start one on a model, which a form takes as there
+    /// being nothing to choose rather than offering a choice that would be
+    /// dropped.
+    #[serde(default)]
+    pub models: Vec<ModelChoice>,
+    /// Whether files can be sent with the task. No from a server from before
+    /// they could, which would start the session without them.
+    #[serde(default)]
+    pub task_files: bool,
 }
 
 /// The templates, with a configured YAML path in front of them when there is
@@ -349,6 +410,8 @@ pub fn new_options(backends: &Backends, cfg: &crate::config::Config) -> NewOptio
         mcp: cfg.mcp().iter().map(|e| e.name().to_string()).collect(),
         default_interface: cfg.interface(),
         worktrees: cfg.worktrees,
+        models: model_choices(),
+        task_files: true,
     }
 }
 
@@ -506,6 +569,135 @@ pub struct NewSession {
     /// the server's config file allows it; see [`NewOptions::worktrees`].
     #[serde(default)]
     pub worktree: bool,
+    /// The model the agent starts on: an alias from [`NewOptions::models`]
+    /// or a model id. `None` is the agent's own default.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// Files sent with the task, as a chat message's are. A chat's host sends
+    /// them with the first message, pictures as pictures; a terminal agent is
+    /// told where they were saved.
+    #[serde(default)]
+    pub files: Vec<crate::chat::ChatUpload>,
+}
+
+/// The most a new session's files may come to, decoded: a chat message's
+/// limit, `UPLOAD_BYTES` in `hura-agent.mjs`, since a chat's are sent as one.
+pub const TASK_FILES_BYTES: usize = 10 << 20;
+
+/// A file's name, reduced to one that can only name a file in the directory
+/// it is written to, as `uploadName` in `hura-agent.mjs` reduces it.
+fn upload_name(name: &str) -> String {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or("");
+    let base: String = base.chars().filter(|c| !c.is_control()).collect();
+    let base: String = base
+        .trim_start_matches('.')
+        .trim()
+        .chars()
+        .take(200)
+        .collect();
+    if base.is_empty() {
+        "file".to_string()
+    } else {
+        base
+    }
+}
+
+/// Files sent with a task, checked: base64 that decodes, and no more of it
+/// than a message may carry.
+fn check_files(files: &[crate::chat::ChatUpload]) -> Result<(), String> {
+    use base64::Engine as _;
+    let mut total = 0;
+    for f in files {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(f.data.as_bytes())
+            .map_err(|_| {
+                format!(
+                    "{} did not arrive whole; attach it again",
+                    upload_name(&f.name)
+                )
+            })?;
+        total += bytes.len();
+    }
+    if total > TASK_FILES_BYTES {
+        return Err(format!(
+            "the files come to {} MiB; a task takes {} MiB",
+            total.div_ceil(1 << 20),
+            TASK_FILES_BYTES >> 20
+        ));
+    }
+    Ok(())
+}
+
+/// Put a new session's files where its agent will find them, before the
+/// seeder starts it. A chat's host is handed them as they came, and sends
+/// them with the task the way a message's are sent; a terminal agent has no
+/// such thing, so they are saved for it and the task says where.
+fn place_files(
+    backend: &dyn Backend,
+    s: &mut Session,
+    files: &[crate::chat::ChatUpload],
+) -> Result<(), String> {
+    use base64::Engine as _;
+    if files.is_empty() {
+        return Ok(());
+    }
+    let paths = backend.paths(s);
+    // On stdin, since an argument is capped at 128 KiB.
+    let write = |s: &Session, path: &str, bytes: &[u8]| -> Result<(), String> {
+        let script = r#"mkdir -p "$(dirname "$1")" && cat > "$1""#;
+        let out = backend
+            .exec_stdin(s, &["sh", "-c", script, "sh", path], bytes)
+            .map_err(|e| e.to_string())?;
+        if out.ok() {
+            Ok(())
+        } else {
+            Err(format!(
+                "could not save the task's files: {}",
+                out.stderr.trim()
+            ))
+        }
+    };
+    if s.interface == crate::chat::Interface::Chat {
+        let json = serde_json::to_vec(files).map_err(|e| e.to_string())?;
+        return write(s, &paths.task_files(), &json);
+    }
+    let mut taken = BTreeSet::new();
+    let mut listed = Vec::new();
+    for f in files {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(f.data.as_bytes())
+            .map_err(|e| e.to_string())?;
+        // Two files with one name are two files.
+        let first = upload_name(&f.name);
+        let mut name = first.clone();
+        let mut n = 2;
+        while taken.contains(&name) {
+            name = match first.rsplit_once('.') {
+                Some((stem, ext)) if !stem.is_empty() => format!("{stem}-{n}.{ext}"),
+                _ => format!("{first}-{n}"),
+            };
+            n += 1;
+        }
+        let path = format!("{}/{name}", paths.task_uploads());
+        write(s, &path, &bytes)?;
+        listed.push(format!("- {path} ({})", f.mime));
+        taken.insert(name);
+    }
+    s.task = task_with_files(&s.task, &listed);
+    Ok(())
+}
+
+/// A terminal agent's task, with where its files were saved after it.
+fn task_with_files(task: &str, listed: &[String]) -> String {
+    let note = format!(
+        "Files sent with this task, saved at:\n{}",
+        listed.join("\n")
+    );
+    [task.trim(), &note]
+        .into_iter()
+        .filter(|t| !t.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 impl NewSession {
@@ -591,6 +783,11 @@ impl NewSession {
             start: self.start,
             interface: self.interface.unwrap_or_else(|| cfg.interface()),
             worktree: self.worktree,
+            model: clean_model(self.model)?,
+            files: {
+                check_files(&self.files)?;
+                self.files
+            },
         })
     }
 }
@@ -663,6 +860,12 @@ pub struct Draft {
     /// A plain worktree on the server rather than a sandbox. Already checked
     /// against the config file by whoever built this.
     pub worktree: bool,
+    /// The model the agent starts on; `None` for its default. See
+    /// [`Session::model`].
+    pub model: Option<String>,
+    /// Files sent with the task. Not on the session's record: they are the
+    /// first message's, and are kept where its agent was told they are.
+    pub files: Vec<crate::chat::ChatUpload>,
 }
 
 /// A stage of creating a session, reported as it begins.
@@ -878,6 +1081,10 @@ pub fn create(
         session::Kind::Worktree => effort::Effort::default(),
     };
 
+    if let Err(e) = place_files(backend, &mut s, &draft.files) {
+        return Err(fail(s, e, &mut warnings));
+    }
+
     s.state = State::Seeding;
     save(s.clone(), &mut warnings);
 
@@ -986,6 +1193,7 @@ fn record(draft: &Draft) -> Session {
     s.mcp = draft.mcp.clone();
     s.skills = draft.skills.clone();
     s.interface = draft.interface;
+    s.model = draft.model.clone();
     if draft.worktree {
         s.backend = session::Kind::Worktree;
     }
@@ -2557,6 +2765,60 @@ mod tests {
     /// A blank name is the normal case from a form, and the rule that fills it
     /// has to be the same one `hura new` uses -- which is why it lives here and
     /// not in a client.
+    /// A model is an alias or an id; anything that is not one is refused
+    /// rather than handed to a shell, and nothing is the default.
+    #[test]
+    fn a_model_is_held_to_what_a_model_is_made_of() {
+        assert_eq!(clean_model(None), Ok(None));
+        assert_eq!(clean_model(Some("  ".into())), Ok(None));
+        assert_eq!(clean_model(Some(" opus ".into())), Ok(Some("opus".into())));
+        assert_eq!(
+            clean_model(Some("claude-opus-5-5[1m]".into())),
+            Ok(Some("claude-opus-5-5[1m]".into()))
+        );
+        assert!(clean_model(Some("opus; rm -rf /".into())).is_err());
+        let draft = NewSession {
+            name: Some("a".into()),
+            repo: "https://github.com/o/thing.git".into(),
+            model: Some("haiku".into()),
+            ..Default::default()
+        }
+        .into_draft(&crate::config::Config::default(), &[])
+        .unwrap();
+        assert_eq!(draft.model.as_deref(), Some("haiku"));
+    }
+
+    /// A task's files are held to a message's limit and to base64 that
+    /// decodes, and a name cannot reach outside the directory it is saved in.
+    #[test]
+    fn a_tasks_files_are_checked_and_named_where_they_land() {
+        use base64::Engine as _;
+        let file = |bytes: usize| crate::chat::ChatUpload {
+            name: "a.txt".into(),
+            mime: "text/plain".into(),
+            data: base64::engine::general_purpose::STANDARD.encode(vec![b'x'; bytes]),
+        };
+        assert_eq!(check_files(&[file(3), file(5)]), Ok(()));
+        assert!(check_files(&[file(TASK_FILES_BYTES), file(1)]).is_err());
+        let torn = crate::chat::ChatUpload {
+            data: "not base64!".into(),
+            ..file(1)
+        };
+        assert!(check_files(&[torn]).is_err());
+
+        assert_eq!(upload_name("../../etc/passwd"), "passwd");
+        assert_eq!(upload_name("C:\\Users\\me\\.env"), "env");
+        assert_eq!(upload_name(".."), "file");
+        assert_eq!(
+            task_with_files("Fix it", &["- /x/a.txt (text/plain)".into()]),
+            "Fix it\n\nFiles sent with this task, saved at:\n- /x/a.txt (text/plain)"
+        );
+        assert_eq!(
+            task_with_files("  ", &["- /x/a.txt (text/plain)".into()]),
+            "Files sent with this task, saved at:\n- /x/a.txt (text/plain)"
+        );
+    }
+
     #[test]
     fn a_new_session_with_no_name_is_named_from_its_task() {
         let cfg = crate::config::Config::default();

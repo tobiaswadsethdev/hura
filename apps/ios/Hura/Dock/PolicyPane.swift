@@ -111,10 +111,10 @@ struct PolicyPane: View {
         .tint(.primary)
         .swipeActions {
             if !readOnly, rules.count == 1, let r = rules.first {
-                Button("Remove", role: .destructive) { remove(r, host: host) }
+                Button("Remove", systemImage: "trash", role: .destructive) { remove(r, host: host) }
             }
             if !readOnly, !denied {
-                Button("Block") { blocking = endpoint }.tint(Color.bad)
+                Button("Block", systemImage: "nosign") { blocking = endpoint }.tint(Color.bad)
             }
         }
     }
@@ -168,7 +168,7 @@ struct PolicyPane: View {
         }
         .tint(.primary)
         .swipeActions {
-            Button("Unlist", role: .destructive) {
+            Button("Unlist", systemImage: "minus.circle", role: .destructive) {
                 change(endpoint) { try await server.api.unlist(name, endpoint: endpoint) }
             }
         }

@@ -41,7 +41,22 @@ struct WorkspaceTests {
             "ticket": .null,
             "pull": .null,
             "worktree": .bool(false),
+            "model": .null,
+            "files": .array([]),
         ])
+    }
+
+    /// A model and the task's files go as the server reads a chat message's:
+    /// each file its name, type and base64, and nothing the phone keeps.
+    @Test func sendsTheModelAndFilesASessionStartsWith() throws {
+        let file = ChatUpload(name: "notes.txt", mime: "text/plain", bytes: Data("hi".utf8))
+        let s = NewSession(project: nil, name: nil, repo: "r", task: "t", base: nil, policy: "standard",
+                           providers: [], toolchains: [], interface: nil, model: "opus", files: [file])
+        let sent = try json(Op(op: "create", body: s))
+        #expect(sent["model"] == .string("opus"))
+        #expect(sent["files"] == .array([.object([
+            "name": .string("notes.txt"), "mime": .string("text/plain"), "data": .string("aGk="),
+        ])]))
     }
 
     /// A session says where it runs; one from an older server says nothing

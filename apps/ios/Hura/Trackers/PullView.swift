@@ -150,10 +150,15 @@ struct PullView: View {
     var body: some View {
         Loaded(value: store.detail, error: store.error) { d in
             CanvasForm {
-                DetailHeader(overline: "\(d.key) · \(d.repo)", title: d.title) {
-                    WordChip(d.state, color: d.state == "open" ? Color.ok : nil)
-                    if d.draft { WordChip("draft") }
-                    if d.conflicts { WordChip("conflicts", color: Color.warn) }
+                DetailHeader(glyph: .pullRequest, overline: "\(d.key) · \(d.repo) · Pull request", title: d.title) {
+                    // Where it stands, in the pill a ticket's status is in.
+                    if d.draft, d.state == "open" {
+                        WordChip("Draft")
+                    } else {
+                        WordChip(d.state.prefix(1).uppercased() + d.state.dropFirst(),
+                                 color: d.state == "open" ? Color.ok : nil)
+                    }
+                    if d.conflicts { WordChip("Conflicts", color: Color.warn) }
                     Spacer(minLength: 0)
                     if let a = d.additions, let r = d.deletions {
                         Text("+\(a)").foregroundStyle(Color.ok).monospacedDigit()
@@ -161,17 +166,11 @@ struct PullView: View {
                     }
                 }
                 Section {
+                    LabeledContent("Author") { PersonValue(person: d.author, nobody: "Unknown") }
                     LabeledContent("Branch") {
                         Text("\(d.branch) → \(d.base)").font(.footnote.monospaced()).lineLimit(1).truncationMode(.middle)
                     }
-                    if let a = d.author {
-                        LabeledContent("Author") {
-                            HStack(spacing: 6) {
-                                ProjectMonogram(name: a.name, size: 18)
-                                Text(a.me ? "\(a.name) (you)" : a.name)
-                            }
-                        }
-                    }
+                    if !ago(d.created).isEmpty { LabeledContent("Opened", value: ago(d.created)) }
                     ForEach(d.warnings, id: \.self) { Label($0, glyph: .warning).font(.footnote).foregroundStyle(Color.warn) }
                 }
                 Picker("Show", selection: $tab) {
@@ -538,9 +537,9 @@ struct PullEntryRow: View {
             }
         }
         .swipeActions {
-            if t.canReply, !folded { Button("Reply") { writing.replying = t }.tint(Color.accentColor) }
+            if t.canReply, !folded { Button("Reply", systemImage: "arrowshape.turn.up.left") { writing.replying = t }.tint(Color.accentColor) }
             if let r = t.resolve {
-                Button(t.resolved ? "Reopen" : "Resolve") { resolve(r, !t.resolved) }
+                Button(t.resolved ? "Reopen" : "Resolve", systemImage: t.resolved ? "arrow.uturn.backward" : "checkmark") { resolve(r, !t.resolved) }
                     .tint(t.resolved ? Color.dim : Color.ok)
                     .disabled(busy)
             }

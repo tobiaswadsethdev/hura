@@ -50,6 +50,14 @@
   --row-hover: rgb(255 255 255 / 0.08);
   --row-active: rgb(255 255 255 / 0.11);
   --row-selected: rgb(255 255 255 / 0.07);
+  /* A card at rest -- a session in the sidebar, a ticket or pull request in
+     the inbox: a faint fill and a hairline, so each reads as one thing on the
+     black rather than lines of text floating on it. The open one takes
+     `--row-active` and a firmer edge. */
+  --card-rest: rgb(255 255 255 / 0.035);
+  --card-hover: var(--row-hover);
+  --card-line: rgb(255 255 255 / 0.07);
+  --card-on-line: rgb(255 255 255 / 0.18);
   /* A row's second rank in the sidebar: the project over a title, the time. */
   --secondary-label: #8f8f8f;
 
@@ -151,6 +159,12 @@
   --row-hover: #fcfcfc;
   --row-active: #ffffff;
   --row-selected: #ffffff;
+  /* In light a card is white on the grey, with a hairline; under the pointer
+     it greys a touch, and the open one keeps the white with a darker edge. */
+  --card-rest: #ffffff;
+  --card-hover: #f6f6f7;
+  --card-line: rgb(9 9 11 / 0.08);
+  --card-on-line: rgb(9 9 11 / 0.2);
   --secondary-label: #71717b;
 
   --accent: #1b4ed8;
@@ -266,6 +280,14 @@ body, html, #root {
      where hinting decides whether it looks like an application or like a web
      page from 2009. */
   -webkit-font-smoothing: antialiased;
+}
+/* The window is an application, not a page: every pane scrolls inside its own
+   box, so the document itself never does. Without this a stray pixel of
+   overflow, or a trackpad flick at a pane's end, rubber-bands the whole window
+   -- title bar and all -- past its edges. */
+html, body {
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 /* The root at the browser's 16 pixels, as T3 Code's is, so a rem in the
    rebuilt components (Tailwind's sizes, T3 Code's classes) is the size it is
@@ -973,28 +995,28 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 }
 .inbox .empty { padding: 24px 14px; }
 
-/* One ticket or pull request. The worktree card's shape: inset, a
-   transparent border at rest so the open one colours a border that was
-   already there, and the same hover. */
-.inbox-rows { list-style: none; margin: 0 0 4px; padding: 0; }
-/* A row, T3 Code's issue row: no box at rest, a fill under the pointer and
-   a firmer one for the one open in the panel. */
+/* One ticket or pull request: a card, the same as a session's in the
+   sidebar -- a fill and a hairline at rest, firmer under the pointer, and the
+   firmest edge for the one open in the panel. */
+.inbox-rows { list-style: none; margin: 0 0 4px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .inbox-row {
   display: flex;
   flex-direction: column;
   gap: 2px;
   margin: 0;
   padding: 10px 12px;
-  border: none;
+  background: var(--card-rest);
+  border: 1px solid var(--card-line);
   border-radius: var(--r-sm);
   cursor: pointer;
 }
 @media (hover: hover) {
-  .inbox-row:hover { background: rgb(var(--fg) / 0.03); }
-  .inbox-row.on:hover { background: rgb(var(--fg) / 0.045); }
+  .inbox-row:hover { background: var(--card-hover); }
+  .inbox-row.on:hover { background: var(--row-active); }
 }
 .inbox-row:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }
-.inbox-row.on { background: rgb(var(--fg) / 0.045); }
+.inbox-row.on { background: var(--row-active); border-color: var(--card-on-line); }
+[data-theme="light"] .inbox-row.on { background: var(--card-rest); }
 .inbox-row-top { display: flex; align-items: center; gap: 6px; min-width: 0; line-height: 18px; }
 .inbox-key { flex: none; font-variant-numeric: tabular-nums; font-size: 11.5px; color: var(--text); }
 .inbox-out { flex: none; width: 11px; height: 11px; color: var(--dimmer); }
@@ -2257,12 +2279,34 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 .ticket-panel-tools a.quiet-icon { text-decoration: none; }
 .ticket-panel-title { margin: -6px 0 0; font-size: 16px; font-weight: 600; line-height: 1.35; color: var(--text); }
 
-/* The fields: a label column and a value column, like the facts pane. */
+/* A ticket and a pull request are read in one shape: a mark, the key and
+   what it is, and the tools; the title; where it stands, as a pill with what
+   matters beside it; then the facts in a card; then what there is to read. */
+.detail-mark { flex: none; width: 15px; height: 15px; color: var(--dim); }
+.detail-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: -4px; font-size: 12px; }
+.detail-chip {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--dim);
+}
+.detail-chip.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
+.detail-when { margin-left: auto; font-size: 11px; color: var(--dimmer); }
+.detail-status .pull-size + .detail-when { margin-left: 8px; }
+.detail-status .pull-size { margin-left: auto; }
+
+/* The fields: a label column and a value column, in a card of their own. */
 .ticket-fields {
   display: grid;
   grid-template-columns: 78px 1fr;
   gap: 7px 12px;
   margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: rgb(var(--fg) / 0.02);
   font-size: 12px;
   align-items: center;
 }
@@ -2294,6 +2338,11 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 .stage.todo { color: var(--dim); }
 .stage.doing { color: var(--text); border-color: var(--selected-line); background: var(--selected); }
 .stage.done { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+/* A pull request's state in the same pill: open in the forges' green, the
+   rest quiet. */
+.stage.pull.open { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+.stage.pull.merged { color: var(--text); border-color: var(--selected-line); background: var(--selected); }
+.stage.pull.draft, .stage.pull.closed { color: var(--dim); }
 
 /* A person: initials in a circle, then the name. */
 .who { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
@@ -2394,7 +2443,7 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 }
 
 /* Who wants what merged where: the branches as the identifiers they are. */
-.pull-line { margin: -6px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+.pull-branches { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .pull-line .hint { color: var(--dimmer); }
 .pull-line code {
   max-width: 100%;
@@ -2409,7 +2458,6 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
   font-size: 11.5px;
   line-height: 18px;
 }
-.pull-line .pull-size { margin-left: auto; }
 .pull-size { flex: none; font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; }
 .pull-size .added { color: var(--ok); }
 .pull-size .removed { color: var(--bad); }
@@ -2625,6 +2673,31 @@ img.zoomable { cursor: zoom-in; }
   white-space: pre;
 }
 .doc .doc-code code { padding: 0; border: none; background: none; }
+/* A block's copy button, in its top corner: there under the pointer, and
+   always for the keyboard and a touch screen. */
+.doc-code-box { position: relative; }
+.doc-code-copy {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--dim);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.doc-code-copy .lucide { width: 13px; height: 13px; }
+.doc-code-box:hover .doc-code-copy, .doc-code-copy:focus-visible { opacity: 1; }
+@media (hover: none) { .doc-code-copy { opacity: 1; } }
+.doc-code-copy:hover { color: var(--text); border-color: var(--hover-line); }
 .doc blockquote { margin: 0 0 8px; padding-left: 10px; border-left: 2px solid var(--line-strong); color: var(--dim); }
 .doc hr { border: none; border-top: 1px solid var(--line); margin: 12px 0; }
 .doc-panel {
@@ -3537,6 +3610,7 @@ img.zoomable { cursor: zoom-in; }
 .chat-follow:hover { color: var(--text); }
 /* Files being dragged over the conversation: the whole pane takes them. */
 .chat.dropping { box-shadow: inset 0 0 0 2px var(--ring); }
+.chat-box.dropping { box-shadow: 0 0 0 2px var(--ring); }
 .chat-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 /* T3 Code's column: 736 pixels of conversation, centred, whatever the pane's
    width. The composer under it keeps to the same lane. */

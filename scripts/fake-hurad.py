@@ -229,7 +229,8 @@ conversations = {
         system("task_notification", task_id="b4m1q8", status="completed",
                summary="Checked 1,206 links in 142 pages: none broken.",
                output_file="/tmp/claude-1000/tasks/b4m1q8.output"),
-        say("m2", "The index builds with the site: 142 pages in 41 KB gzipped, fetched the first time someone presses ⌘K."),
+        say("m2", "The index builds with the site: 142 pages in 41 KB gzipped, fetched the first time someone presses ⌘K. "
+                  "To try it locally:\n\n```sh\nnpm run build\nnpx serve dist\n```"),
         done(286, 2.10),
         prompt("Rank a match in a heading above one in the text, and show which section it's in.", "u2"),
         {"kind": "read", "uuid": "u2"},
@@ -572,7 +573,11 @@ def answer(req):
                 "providers": [{"name": "claude", "kind": "anthropic"}, {"name": "github", "kind": "github"}],
                 "providers_error": None, "default_policy": "feature-work", "default_providers": ["claude"],
                 "default_base": "main", "skills": ["frontend-design"], "mcp": ["jira"],
-                "default_interface": "chat", "worktrees": True}
+                "default_interface": "chat", "worktrees": True,
+                "models": [{"model": "opus", "label": "Opus", "summary": "the most capable"},
+                           {"model": "sonnet", "label": "Sonnet", "summary": "fast and capable"},
+                           {"model": "haiku", "label": "Haiku", "summary": "the fastest"}],
+                "task_files": True}
     if op == "inspect":
         return {"reply": "inspect", "facts": {"uncommitted": 2, "unpushed": 1, "base_on_remote": True,
                 "toolchains": ["node", "rust"]}, "branch": "main", "providers": []}

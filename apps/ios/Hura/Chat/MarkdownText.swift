@@ -20,7 +20,7 @@ struct MarkdownText: View {
                         .font(level <= 2 ? .title3.weight(.semibold) : .headline)
                         .padding(.top, 4)
                 case let .code(c):
-                    CodeBlock(text: c)
+                    CodeBlock(text: c, copyable: true)
                 case let .table(rows):
                     TableView(rows: rows)
                 case let .image(alt, src):
@@ -163,6 +163,10 @@ struct MarkdownText: View {
 
 struct CodeBlock: View {
     let text: String
+    /// A button in the corner that copies it whole, for code in a reply:
+    /// what the agent shows in a block is usually something to paste.
+    var copyable = false
+    @State private var copied = false
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -170,10 +174,37 @@ struct CodeBlock: View {
                 .font(.system(.footnote, design: .monospaced))
                 .textSelection(.enabled)
                 .padding(10)
+                // Clear of the button, so the first line is never under it.
+                .padding(.trailing, copyable ? 30 : 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.sunken, in: RoundedRectangle(cornerRadius: Radius.control))
         .overlay(RoundedRectangle(cornerRadius: Radius.control).strokeBorder(Color.line, lineWidth: 1))
+        .overlay(alignment: .topTrailing) {
+            if copyable {
+                Button {
+                    UIPasteboard.general.string = text
+                    copied = true
+                } label: {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(copied ? Color.ok : Color.dim)
+                        .frame(width: 28, height: 28)
+                        .background(Color.surface, in: RoundedRectangle(cornerRadius: Radius.row))
+                        .overlay(RoundedRectangle(cornerRadius: Radius.row).strokeBorder(Color.line, lineWidth: 1))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(5)
+                .accessibilityLabel(copied ? "Copied" : "Copy the code")
+                .sensoryFeedback(.success, trigger: copied) { _, now in now }
+                .task(id: copied) {
+                    guard copied else { return }
+                    try? await Task.sleep(for: .seconds(1.5))
+                    copied = false
+                }
+            }
+        }
     }
 }
 

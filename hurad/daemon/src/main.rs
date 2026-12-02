@@ -376,6 +376,10 @@ struct NewArgs {
     /// `interface` in the config file, else `chat`.
     #[arg(long, value_parser = parse_interface)]
     interface: Option<chat::Interface>,
+    /// The model the agent starts on: `opus`, `sonnet`, `haiku`, or a model
+    /// id. Defaults to the agent's own default.
+    #[arg(long)]
+    model: Option<String>,
     /// A plain `git worktree` on this machine instead of a sandbox, running
     /// with this machine's own rights. Needs `worktrees = true` in the config
     /// file, and `--repo` to be a checkout on this machine.
@@ -948,6 +952,8 @@ fn cmd_new(backends: &Backends, args: NewArgs, cfg: &Config) -> Fallible {
         start: !args.no_start,
         interface: args.interface.unwrap_or_else(|| cfg.interface()),
         worktree: args.worktree,
+        model: ops::clean_model(args.model)?,
+        files: Vec::new(),
     };
     if draft.worktree && !cfg.worktrees {
         return Err(format!(
@@ -1049,6 +1055,8 @@ fn cmd_enqueue(args: NewArgs, cfg: &Config) -> Fallible {
         pull: None,
         interface: Some(args.interface.unwrap_or_else(|| cfg.interface())),
         worktree: args.worktree,
+        model: ops::clean_model(args.model)?,
+        files: Vec::new(),
     };
     let id = queue::add(new, at, None, cfg)?;
     let q = queue::view(cfg)?;

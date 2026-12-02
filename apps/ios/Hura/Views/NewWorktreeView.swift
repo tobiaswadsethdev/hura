@@ -1,4 +1,5 @@
 import HuraKit
+import PhotosUI
 import SwiftUI
 
 /// Starting a worktree, as T3 Code starts a thread and the desktop's draft
@@ -44,6 +45,13 @@ struct NewWorktreeView: View {
     @State private var base = ""
     @State private var policy = ""
     @State private var agentInterface = "chat"
+    /// "" for the agent's own default.
+    @State private var startModel = ""
+    /// Sent with the task, as a message's files are with a message.
+    @State private var attached: [ChatUpload] = []
+    @State private var photos: [PhotosPickerItem] = []
+    @State private var choosingPhotos = false
+    @State private var choosingFiles = false
     /// A worktree on the server instead of a sandbox; only offered where the
     /// server's config allows it.
     @State private var worktree = false
@@ -172,6 +180,9 @@ struct NewWorktreeView: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if !attached.isEmpty {
+                AttachedStrip(files: attached) { f in attached.removeAll { $0.id == f.id } }
+            }
             // Said, because nothing else here does: this is the agent's first
             // prompt, sent the moment the clone finishes.
             TextField("Describe the task. It starts on it once the \(worktree ? "worktree" : "sandbox") is ready; sent empty, the agent waits.",
@@ -183,6 +194,7 @@ struct NewWorktreeView: View {
                 .padding(.top, 14)
                 .padding(.bottom, 10)
             HStack(spacing: 2) {
+                if options?.taskFiles == true { attachMenu }
                 ControlMenu(label: agentInterface == "terminal" ? "Terminal" : "Chat",
                             glyph: agentInterface == "terminal" ? .agentTerminal : .chat) {
                     Picker("Agent", selection: $agentInterface) {
@@ -192,6 +204,20 @@ struct NewWorktreeView: View {
                 }
                 .disabled(options == nil)
                 .accessibilityLabel("Agent: \(agentInterface == "terminal" ? "Terminal" : "Chat")")
+                // Only from a server that can start one on a model: an older
+                // one would drop the choice and start on the default.
+                if let models = options?.models, !models.isEmpty {
+                    let chosen = models.first { $0.model == startModel }
+                    ControlMenu(label: chosen?.label ?? "Model", systemImage: "cpu") {
+                        Picker("Model", selection: $startModel) {
+                            Text("Default").tag("")
+                            ForEach(models) { m in
+                                Text("\(m.label), \(m.summary)").tag(m.model)
+                            }
+                        }
+                    }
+                    .accessibilityLabel("Model: \(chosen?.label ?? "Default")")
+                }
                 ControlMenu(label: whenLabel, systemImage: whenSymbol) {
                     Picker("Starts", selection: $when) {
                         Label("Now", systemImage: "play").tag(When.now)
@@ -219,6 +245,60 @@ struct NewWorktreeView: View {
         .contentShape(RoundedRectangle(cornerRadius: Radius.composer))
         .onTapGesture { typing = true }
         .onAppear { if origin == nil { typing = true } }
+    }
+
+    /// Files to send with the task, from the photo library or Files, as a
+    /// chat's `+` has them. Only from a server that keeps them: an older one
+    /// would start the session without them.
+    private var attachMenu: some View {
+        Menu {
+            Button("Photo Library", systemImage: "photo.on.rectangle") { choosingPhotos = true }
+            Button("Files", glyph: .folder) { choosingFiles = true }
+        } label: {
+            Image(systemName: "plus")
+                .font(.body.weight(.medium))
+                .foregroundStyle(Color.ink)
+                .frame(width: 30, height: 30)
+                .background(Color.surface2, in: Circle())
+                .contentShape(Circle())
+        }
+        .accessibilityLabel("Attach files")
+        .padding(.trailing, 4)
+        .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: 10, matching: .images)
+        .onChange(of: photos) {
+            let picked = photos
+            photos = []
+            Task {
+                for (i, item) in picked.enumerated() {
+                    guard let data = try? await item.loadTransferable(type: Data.self),
+                          let photo = Attachments.photo(data, name: "photo-\(attached.count + i + 1).jpg")
+                    else {
+                        error = "That photo couldn't be read."
+                        continue
+                    }
+                    take([photo])
+                }
+            }
+        }
+        .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            do {
+                take(try result.get().map(Attachments.file))
+            } catch {
+                self.error = error.userMessage
+            }
+        }
+    }
+
+    /// Attach what was picked, unless it takes the files past what a task
+    /// carries.
+    private func take(_ files: [ChatUpload]) {
+        let total = (attached + files).reduce(0) { $0 + $1.size }
+        guard total <= ChatUpload.limit else {
+            error = "A task takes \(ChatUpload.limit >> 20) MB of files; these come to \(ByteCountFormatter.string(fromByteCount: Int64(total), countStyle: .file))."
+            return
+        }
+        error = nil
+        attached += files
     }
 
     private var sendButton: some View {
@@ -593,7 +673,8 @@ struct NewWorktreeView: View {
                                  providers: options.providers.map(\.name).filter(providers.contains),
                                  toolchains: options.toolchains.map(\.name).filter(toolchains.contains),
                                  interface: agentInterface, ticket: ticketOrigin, pull: pullOrigin,
-                                 worktree: worktree)
+                                 worktree: worktree, model: startModel.isEmpty ? nil : startModel,
+                                 files: options.taskFiles == true ? attached : [])
         let target = server
         Task {
             defer { busy = false }

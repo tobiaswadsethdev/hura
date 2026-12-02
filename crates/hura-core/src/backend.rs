@@ -125,6 +125,15 @@ impl Paths {
     pub fn task(&self) -> String {
         format!("{}/task.txt", self.hura)
     }
+    /// The files sent with a chat's task, as the client sent them, for its
+    /// host to send with the first message. See [`crate::ops::Draft::files`].
+    pub fn task_files(&self) -> String {
+        format!("{}/task-files.json", self.hura)
+    }
+    /// Where a terminal agent's task files are saved, for it to be told of.
+    pub fn task_uploads(&self) -> String {
+        format!("{}/uploads/task", self.hura)
+    }
     pub fn status(&self) -> String {
         format!("{}/status.json", self.hura)
     }

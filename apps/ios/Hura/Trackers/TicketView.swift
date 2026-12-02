@@ -82,24 +82,23 @@ struct TicketView: View {
 
     /// Where it is from and what it is, on the canvas over its fields.
     private var header: some View {
-        DetailHeader(overline: "\(task.key) · \(task.tracker)", title: task.title) {
+        DetailHeader(glyph: .tracker, overline: "\(task.key) · \(task.tracker) · \(task.itemType)", title: task.title) {
             WordChip(task.status)
-            WordChip(task.itemType)
         }
     }
 
     private func content(_ issue: TrackerIssue) -> some View {
         CanvasForm {
-            DetailHeader(overline: "\(issue.key) · \(issue.tracker)", title: issue.title) {
+            DetailHeader(glyph: .tracker, overline: "\(issue.key) · \(issue.tracker) · \(issue.itemType)",
+                         title: issue.title) {
                 statusMenu(issue)
-                WordChip(issue.itemType)
                 if let p = issue.priority { WordChip(p) }
                 Spacer(minLength: 0)
-                Text(ago(issue.updated)).foregroundStyle(.dimmer)
+                if !ago(issue.updated).isEmpty { Text("updated \(ago(issue.updated))").foregroundStyle(.dimmer) }
             }
             Section {
-                LabeledContent("Assignee") { personValue(issue.assignee) }
-                if let r = issue.reporter { LabeledContent("Reporter") { personValue(r) } }
+                LabeledContent("Assignee") { PersonValue(person: issue.assignee) }
+                if let r = issue.reporter { LabeledContent("Reporter") { PersonValue(person: r) } }
                 if !issue.labels.isEmpty {
                     LabeledContent("Labels") {
                         HStack(spacing: 4) { ForEach(issue.labels, id: \.self) { WordChip($0) } }
@@ -138,8 +137,10 @@ struct TicketView: View {
                     .padding(.vertical, 2)
                     .swipeActions {
                         if c.author?.me == true {
-                            Button("Delete", role: .destructive) { deleting = c }
-                            Button("Edit") { rewriting = c }
+                            // Red by tint rather than `role: .destructive`,
+                            // which takes the row out before the dialog asks.
+                            Button("Delete", systemImage: "trash") { deleting = c }.tint(Color.bad)
+                            Button("Edit", systemImage: "pencil") { rewriting = c }.tint(Color.accentColor)
                         }
                     }
                     // The same, where a long press finds it, as on a pull
@@ -194,19 +195,6 @@ struct TicketView: View {
         .accessibilityLabel("Status: \(issue.status)")
         .accessibilityHint(transitions.isEmpty ? "" : "Moves the ticket")
     }
-
-    private func personValue(_ p: IssuePerson?) -> some View {
-        HStack(spacing: 6) {
-            if let p {
-                ProjectMonogram(name: p.name, size: 18)
-                Text(person(p)).lineLimit(1)
-            } else {
-                Text("Unassigned")
-            }
-        }
-    }
-
-    private func person(_ p: IssuePerson) -> String { p.me ? "\(p.name) (you)" : p.name }
 
     private func when(_ iso: String?) -> String {
         guard let iso, let d = ISO8601DateFormatter.lenient(iso) else { return iso ?? "" }

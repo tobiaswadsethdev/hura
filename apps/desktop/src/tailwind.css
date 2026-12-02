@@ -76,6 +76,10 @@
   --color-sidebar-row-hover: var(--row-hover);
   --color-sidebar-row-active: var(--row-active);
   --color-sidebar-row-selected: var(--row-selected);
+  --color-card-rest: var(--card-rest);
+  --color-card-hover: var(--card-hover);
+  --color-card-line: var(--card-line);
+  --color-card-on-line: var(--card-on-line);
   --color-sidebar-secondary-label: var(--secondary-label);
 
   --text-2xs: 0.6875rem;

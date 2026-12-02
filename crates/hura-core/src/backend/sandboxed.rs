@@ -791,6 +791,8 @@ mod tests {
             start: false,
             interface: crate::chat::Interface::Terminal,
             worktree: false,
+            model: None,
+            files: Vec::new(),
         }
     }
 

@@ -13,16 +13,20 @@
 import { useEffect, useRef, useState } from "react";
 
 import { api, messageOf } from "./api";
+import { AttachedFiles } from "./chat/Attached";
+import { type Attached, read, size, UPLOAD_BYTES } from "./chat/files";
 import { type MenuItem, useButtonMenu } from "./ContextMenu";
 import { Waiting } from "./Empty";
 import {
   Agent,
+  Attach,
   Branch,
   Busy,
   Disclosure,
   Edit,
   Heads,
   Integrations,
+  Model,
   Policy,
   Publish,
   PullRequest as PullMark,
@@ -194,6 +198,13 @@ function Form({
   const [toolchains, setToolchains] = useState<string[]>([]);
   const [providers, setProviders] = useState<string[]>([]);
   const [agentInterface, setAgentInterface] = useState<Interface>("chat");
+  // `null` is the agent's own default, which is what a session got before
+  // there was a choice.
+  const [model, setModel] = useState<string | null>(null);
+  // Sent with the task, as a message's files are with a message.
+  const [files, setFiles] = useState<Attached[]>([]);
+  const [dropping, setDropping] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
   // A sandbox unless this server allows otherwise and you say so.
   const [worktree, setWorktree] = useState(false);
   const [facts, setFacts] = useState<Facts | null>(null);
@@ -322,6 +333,8 @@ function Form({
         start: true,
         interface: agentInterface,
         worktree,
+        model,
+        files: files.map(({ name, mime, data }) => ({ name, mime, data })),
       };
       if (when === "now") {
         onCreated(await api.create(server, session));
@@ -342,6 +355,25 @@ function Form({
   // Skills this machine pushes, beside the ones the server already has. One
   // list, because to the agent they are one list.
   const skills = [...new Set([...(options?.skills ?? []), ...mine])];
+
+  // Only from a server that keeps them: an older one would start the session
+  // without them.
+  const takesFiles = options?.task_files ?? false;
+  const attach = (picked: File[]) => {
+    if (!picked.length || !takesFiles) return;
+    const total = [...files.map((f) => f.size), ...picked.map((f) => f.size)].reduce((a, b) => a + b, 0);
+    if (total > UPLOAD_BYTES) {
+      setError(`A task takes ${UPLOAD_BYTES >> 20} MB of files; these come to ${size(total)}.`);
+      return;
+    }
+    setError(null);
+    Promise.all(picked.map(read)).then(
+      (read) => setFiles((had) => [...had, ...read]),
+      (e) => setError(messageOf(e)),
+    );
+  };
+  // Only a drag carrying files is one to take.
+  const carriesFiles = (e: React.DragEvent) => e.dataTransfer.types.includes("Files");
 
   const [more, setMore] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -399,7 +431,26 @@ function Form({
       )}
 
       <div className="chat-composer draft-composer">
-        <div className="chat-box" onMouseDown={(e) => e.target === e.currentTarget && box.current?.focus()}>
+        <div
+          className={`chat-box${dropping ? " dropping" : ""}`}
+          onMouseDown={(e) => e.target === e.currentTarget && box.current?.focus()}
+          onDragOver={(e) => {
+            if (!carriesFiles(e)) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = takesFiles ? "copy" : "none";
+            setDropping(takesFiles);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false);
+          }}
+          onDrop={(e) => {
+            if (!carriesFiles(e)) return;
+            e.preventDefault();
+            setDropping(false);
+            attach([...e.dataTransfer.files]);
+          }}
+        >
+          <AttachedFiles files={files} onRemove={(key) => setFiles((had) => had.filter((f) => f.key !== key))} />
           <div className="chat-field">
             <textarea
               ref={box}
@@ -410,6 +461,14 @@ function Form({
               // first prompt, sent the moment the clone finishes.
               placeholder={`Describe the task. It starts on it once the ${worktree ? "worktree" : "sandbox"} is ready; sent empty, the agent waits.`}
               onChange={(e) => setTask(e.target.value)}
+              // A screenshot on the clipboard is a file to send rather than
+              // text to type, as in a chat's composer.
+              onPaste={(e) => {
+                const pasted = [...e.clipboardData.files];
+                if (!takesFiles || !pasted.length || e.clipboardData.getData("text/plain")) return;
+                e.preventDefault();
+                attach(pasted);
+              }}
               onKeyDown={(e) => {
                 if (e.nativeEvent.isComposing) return;
                 if (e.key === "Enter" && !e.shiftKey) {
@@ -423,6 +482,29 @@ function Form({
             />
           </div>
           <div className="chat-controls">
+            {takesFiles && (
+              <>
+                <button
+                  className="chat-ghost-button"
+                  title="Attach Files"
+                  aria-label="Attach Files"
+                  onClick={() => picker.current?.click()}
+                >
+                  <Attach size={16} />
+                </button>
+                <input
+                  ref={picker}
+                  type="file"
+                  multiple
+                  hidden
+                  onChange={(e) => {
+                    attach([...(e.target.files ?? [])]);
+                    // So picking the same file again is still a change.
+                    e.target.value = "";
+                  }}
+                />
+              </>
+            )}
             <MenuControl
               icon={Agent}
               label={agentInterface === "terminal" ? "Terminal" : "Chat"}
@@ -440,6 +522,29 @@ function Form({
                 }))
               }
             />
+            {/* Only from a server that can start one on a model: an older one
+                would drop the choice and start on the default. */}
+            {options && options.models.length > 0 && (
+              <MenuControl
+                icon={Model}
+                label={options.models.find((m) => m.model === model)?.label ?? "Default Model"}
+                title="The model the agent starts on. A chat can change it later."
+                items={() => [
+                  {
+                    label: "Default",
+                    hint: "Whatever the agent starts on by itself",
+                    checked: model === null,
+                    run: () => setModel(null),
+                  },
+                  ...options.models.map((m) => ({
+                    label: m.label,
+                    hint: m.summary,
+                    checked: m.model === model,
+                    run: () => setModel(m.model),
+                  })),
+                ]}
+              />
+            )}
             <MenuControl
               icon={WhenIcon}
               label={whens.find((w) => w.value === when)?.label ?? "Now"}
