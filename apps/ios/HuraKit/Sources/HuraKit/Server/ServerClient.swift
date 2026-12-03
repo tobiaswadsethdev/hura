@@ -127,6 +127,37 @@ public struct ServerClient: Sendable {
         try await call("reorder-sessions", Names(names: names), as: Sessions.self).sessions
     }
 
+    /// Pins, settles or snoozes a worktree, or undoes it. Answers with the
+    /// list.
+    public func triage(_ name: String, _ change: Triage.Change) async throws -> [Session] {
+        struct Body: Encodable { var name: String; var change: Triage.Change }
+        return try await call("triage", Body(name: name, change: change), as: Sessions.self).sessions
+    }
+
+    /// Puts worktrees in one of their project's groups, by its id, or with
+    /// nil in none. Answers with the list.
+    public func setGroup(_ names: [String], to group: String?) async throws -> [Session] {
+        struct Body: Encodable {
+            var names: [String]
+            var group: String?
+            // Null rather than left out: none is what is being asked for.
+            func encode(to encoder: Encoder) throws {
+                var c = encoder.container(keyedBy: CodingKeys.self)
+                try c.encode(names, forKey: .names)
+                try c.encode(group, forKey: .group)
+            }
+            enum CodingKeys: String, CodingKey { case names, group }
+        }
+        return try await call("set-group", Body(names: names, group: group), as: Sessions.self).sessions
+    }
+
+    /// Makes, renames or removes one of a project's groups. Answers with the
+    /// projects.
+    public func changeGroup(in project: String, _ change: WorktreeGroup.Change) async throws -> [Project] {
+        struct Body: Encodable { var project: String; var change: WorktreeGroup.Change }
+        return try await call("group", Body(project: project, change: change), as: ProjectsReply.self).projects
+    }
+
     // MARK: Beside the agent
 
     /// A chat session's conversations.
@@ -422,6 +453,15 @@ public struct Session: Decodable, Equatable, Identifiable, Sendable {
     /// Where it goes among its project's worktrees, lower first; nil for one
     /// nobody has placed. See `Server.byPlace`.
     public var rank: Int?
+    /// Pinned, settled or snoozed; empty from a server too old to keep it.
+    public var triage: Triage
+    /// The group of its project's it is in, by id. One that is not among its
+    /// project's groups counts for nothing: see `Server.group(of:)`.
+    public var group: String?
+    /// When the server put it to sleep: a settled worktree whose agent had
+    /// stopped, its sandbox stopped or its processes ended. Opening its
+    /// terminal or its chat wakes it, and so does unsettling it.
+    public var hibernated: Date?
     /// `creating`, `seeding`, `ready`, `running`, `waiting`, `idle`, `failed`
     /// or `dead`.
     public var state: String
@@ -471,7 +511,7 @@ public struct Session: Decodable, Equatable, Identifiable, Sendable {
     public var isLive: Bool { !["creating", "seeding", "failed", "dead"].contains(state) }
 
     enum CodingKeys: String, CodingKey {
-        case name, title, rank, state, task, interface, project, repo, failure, toolchains, providers, policy, sandbox, agent, skills, mcp,
+        case name, title, rank, triage, group, hibernated, state, task, interface, project, repo, failure, toolchains, providers, policy, sandbox, agent, skills, mcp,
              ticket, pull, backend, workdir, tmux
         case workBranch = "work_branch"
         case baseBranch = "base_branch"
@@ -482,9 +522,13 @@ public struct Session: Decodable, Equatable, Identifiable, Sendable {
                 project: String? = nil, repo: String = "", baseBranch: String? = nil, createdAt: Int64 = 0,
                 failure: String? = nil, toolchains: [String] = [], providers: [String] = [], policy: String? = nil,
                 sandbox: String = "", backend: String = "sandbox", workdir: String? = nil, title: String? = nil,
-                tmux: String = "agent", rank: Int? = nil) {
+                tmux: String = "agent", rank: Int? = nil, triage: Triage = Triage(), group: String? = nil,
+                hibernated: Date? = nil) {
         self.title = title
         self.rank = rank
+        self.triage = triage
+        self.group = group
+        self.hibernated = hibernated
         self.backend = backend
         self.workdir = workdir
         self.tmux = tmux
@@ -512,6 +556,10 @@ public struct Session: Decodable, Equatable, Identifiable, Sendable {
         name = try c.decode(String.self, forKey: .name)
         title = try c.decodeIfPresent(String.self, forKey: .title)
         rank = try c.decodeIfPresent(Int.self, forKey: .rank)
+        // Left out when empty, and by a server from before it kept them.
+        triage = try c.decodeIfPresent(Triage.self, forKey: .triage) ?? Triage()
+        group = try c.decodeIfPresent(String.self, forKey: .group)
+        hibernated = try c.decodeIfPresent(Double.self, forKey: .hibernated).map(Date.init(timeIntervalSince1970:))
         state = try c.decode(String.self, forKey: .state)
         workBranch = try c.decodeIfPresent(String.self, forKey: .workBranch) ?? ""
         task = try c.decodeIfPresent(String.self, forKey: .task) ?? ""

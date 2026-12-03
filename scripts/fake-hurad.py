@@ -68,6 +68,13 @@ sessions = [
     session("saved-carts", "storefront", "tobias/SHOP-398", "seeding", 0.02, "Saved carts survive signing out"),
 ]
 
+# A worktree settled a day ago and since put to sleep, for a screenshot of the
+# Settled shelf: FAKE_ASLEEP=ios-widgets.
+for asleep in sessions:
+    if asleep["name"] == os.environ.get("FAKE_ASLEEP"):
+        asleep["triage"] = {"settled": now - 86400}
+        asleep["hibernated"] = now - 86000
+
 # The desktop opens on whichever comes first, which is how a screenshot picks one.
 first = os.environ.get("FAKE_FIRST")
 sessions.sort(key=lambda s: s["name"] != first)
@@ -549,6 +556,40 @@ def answer(req):
         for s in sessions:
             if s["name"] in req["names"]: s["rank"] = req["names"].index(s["name"])
         return answer({"op": "ls"})
+    if op == "triage":
+        # The rules of `hura_core::triage::Triage::apply`, and the wake that
+        # unsettling a sleeping one is.
+        change = req["change"]
+        for s in sessions:
+            if s["name"] != name: continue
+            t = dict(s.get("triage") or {})
+            do = change["do"]
+            if do == "pin": t.update(pinned=True); t.pop("settled", None); t.pop("snoozed_until", None)
+            elif do == "unpin": t.pop("pinned", None)
+            elif do == "settle": t["settled"] = t.get("settled") or int(time.time()); t.pop("pinned", None); t.pop("snoozed_until", None)
+            elif do == "unsettle": t.pop("settled", None); s["hibernated"] = None
+            elif do == "snooze": t["snoozed_until"] = change["until"]; t.pop("settled", None)
+            elif do == "unsnooze": t.pop("snoozed_until", None)
+            if t: s["triage"] = t
+            else: s.pop("triage", None)
+        return answer({"op": "ls"})
+    if op == "set-group":
+        for s in sessions:
+            if s["name"] in req["names"]: s["group"] = req["group"]
+        return answer({"op": "ls"})
+    if op == "group":
+        change = req["change"]
+        for p in projects:
+            if p["name"] != req["project"]: continue
+            groups = p.setdefault("groups", [])
+            if change["do"] == "create" and not any(g["id"] == change["id"] for g in groups):
+                groups.append({"id": change["id"], "name": change["name"].strip() or "New group"})
+            elif change["do"] == "rename" and change["name"].strip():
+                for g in groups:
+                    if g["id"] == change["id"]: g["name"] = change["name"]
+            elif change["do"] == "remove":
+                p["groups"] = [g for g in groups if g["id"] != change["id"]]
+        return {"reply": "projects", "projects": projects}
     if op == "queue": return {"reply": "queue", **queue}
     if op == "queue-message":
         repeat = req.get("repeat")

@@ -134,6 +134,7 @@ import {
   MessageCircleMore,
   MessageCircleQuestionMark,
   AlarmClock,
+  Moon,
   ListTodo,
   Wrench,
   PenLine,
@@ -234,6 +235,9 @@ export const Pin = PinGlyph;
 export const Snooze = AlarmClock;
 export const Settle = CircleCheck;
 export const Undo = Undo2;
+/// A settled worktree the server has put to sleep: holding nothing until it
+/// is opened again.
+export const Asleep = Moon;
 export const SendSteer = CornerUpRight;
 /// A group's twisty, turned by CSS rather than swapped, as T3 Code's is.
 export const Disclosure = ChevronDown;

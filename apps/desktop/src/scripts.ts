@@ -3,9 +3,9 @@
 // header over the conversation, each run in a shell of its own in the
 // worktree's sandbox, in the drawer under the conversation.
 //
-// Kept per server and project in this window's `localStorage`, as the triage
-// is (see `triage.ts`): they are how this window works with a project, and a
-// project's own config is the repository's to say. Every control in the
+// Kept per server and project in this window's `localStorage`: they are how
+// this window works with a project, and a project's own config is the
+// repository's to say. Every control in the
 // window showing a project's scripts sees a change to them at once.
 
 import { useCallback, useEffect, useState } from "react";

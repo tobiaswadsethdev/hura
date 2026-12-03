@@ -49,6 +49,7 @@ import { ProjectMonogram } from "./shell/ProjectMonogram";
 import { AgentMark } from "./agents";
 import { Button } from "./ui/button";
 import {
+  Asleep,
   Branch,
   Chat as ChatGlyph,
   Copy,
@@ -746,6 +747,7 @@ function ShelfRow({
       >
         {s.project ? <ProjectMonogram name={s.project} className="opacity-50 grayscale" /> : <Branch className="size-4 shrink-0" />}
         <span className="min-w-0 flex-1 truncate">{s.title ?? s.name}</span>
+        {s.hibernated != null && <AsleepMark className="group-hover/shelf:hidden" />}
         <span className="shrink-0 text-xs tabular-nums group-hover/shelf:hidden">{note}</span>
         {/* The button below, unseen and in its place while it is shown, so a
             long title is cut short before it rather than under it. */}
@@ -765,6 +767,22 @@ function ShelfRow({
         {undo}
       </button>
     </li>
+  );
+}
+
+/// That the server has put a worktree to sleep: settled, and quiet for long
+/// enough that it holds no resources. Said rather than hidden, because opening
+/// one takes a few seconds longer than opening one awake, and that should not
+/// read as the window being slow.
+function AsleepMark({ className }: { className?: string }) {
+  return (
+    <span
+      className={cn("inline-flex shrink-0 text-sidebar-muted-foreground", className)}
+      title="Asleep — settled and quiet, so it holds no resources. Opening it wakes it."
+      aria-label="Asleep"
+    >
+      <Asleep className="size-3.5" />
+    </span>
   );
 }
 
@@ -1067,6 +1085,7 @@ function Worktree({
               )}
               {stat && <Stat stat={stat} />}
               <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
+                {s.hibernated != null && <AsleepMark />}
                 {s.backend === "worktree" && (
                   <span className="inline-flex text-warning-foreground" title="A worktree on the server: not isolated">
                     <Unsandboxed className="size-3.5" />

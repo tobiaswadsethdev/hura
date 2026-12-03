@@ -17,6 +17,7 @@ mod auth;
 #[cfg(windows)]
 mod console;
 mod forward;
+mod hibernate;
 #[cfg(windows)]
 mod job;
 mod push;
@@ -1837,6 +1838,9 @@ fn serve(opts: Serve) -> Fallible {
         // said. On disk, so what was waiting when the server stopped carries
         // on from here.
         tokio::spawn(schedule::run());
+        // Settled sessions put to sleep once they are quiet, and unsettled
+        // ones woken if the request that unsettled them did not manage it.
+        tokio::spawn(hibernate::run());
 
         let config = axum_server::tls_rustls::RustlsConfig::from_pem(
             identity.cert_pem.into_bytes(),

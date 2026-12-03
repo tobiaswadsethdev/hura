@@ -61,9 +61,11 @@ struct ServerDot: View {
 
 /// A hura server: its projects as T3 Code's folders with their worktrees as
 /// cards, a project's groups of them first, then sessions that belong to
-/// none. Above them the worktrees pinned
-/// to the top, and below them the shelves of what is put off and what is
-/// done, as the desktop's sidebar has it (`Tree.tsx`).
+/// none. Above them the worktrees pinned to the top, and below them the
+/// shelves of what is put off and what is done, as the desktop's sidebar has
+/// it (`Tree.tsx`). The pins, shelves and groups are the server's, so the
+/// list is arranged the same on every device; only what is folded is this
+/// phone's.
 struct ServerView: View {
     let server: Server
     @Environment(AppModel.self) private var model
@@ -83,11 +85,9 @@ struct ServerView: View {
     /// to drag it by, and the projects are listed at the top to be dragged
     /// the same way, since a folder has nothing to hold.
     @State private var editMode: EditMode = .inactive
-    /// Pinned, snoozed and settled worktrees: this phone's, see `Triage`.
-    @State private var triage: TriageBook
-    /// Groups of related worktrees within each project: this phone's too, see
-    /// `GroupBook`.
-    @State private var groups: GroupBook
+    /// The groups folded shut, by id: this phone's, where the groups
+    /// themselves are the server's. See `FoldedGroups`.
+    @State private var foldedGroups: Set<String>
     /// A group whose name is being asked for, and the name typed so far.
     @State private var naming: GroupNaming?
     @State private var groupName = ""
@@ -104,8 +104,10 @@ struct ServerView: View {
 
     init(server: Server) {
         self.server = server
-        _triage = State(initialValue: TriageBook.load(server: server.id))
-        _groups = State(initialValue: GroupBook.load(server: server.id))
+        // With what was folded when the phone kept the groups itself, in
+        // case that has not been moved over yet.
+        _foldedGroups = State(initialValue: FoldedGroups().read(server: server.id)
+            .union(LocalTriageMigration.keptFolded(server: server.id)))
         _folded = State(initialValue: Set(UserDefaults.standard.stringArray(forKey: Self.foldedKey(server.id)) ?? []))
     }
 
@@ -195,13 +197,15 @@ struct ServerView: View {
         .refreshable { await server.refresh() }
         // A snooze runs out while nobody touches the list, so the list is
         // placed again when the soonest one does.
-        .task(id: triage.nextWake(after: now)) {
-            guard let wake = triage.nextWake(after: now) else { return }
+        .task(id: Triage.nextWake(of: server.sessions, after: now)) {
+            guard let wake = Triage.nextWake(of: server.sessions, after: now) else { return }
             try? await Task.sleep(for: .seconds(max(1, wake.timeIntervalSinceNow)))
             if !Task.isCancelled { now = Date() }
         }
-        .onChange(of: triage) { _, book in book.save(server: server.id) }
-        .onChange(of: groups) { _, book in book.save(server: server.id) }
+        // What this phone kept for itself before the server kept it, moved
+        // over once the server's lists are in.
+        .task(id: server.state) { await LocalTriageMigration.run(on: server) }
+        .onChange(of: foldedGroups) { _, ids in FoldedGroups().write(ids, server: server.id) }
         .onChange(of: folded) { _, names in
             UserDefaults.standard.set(names.sorted(), forKey: Self.foldedKey(server.id))
         }
@@ -313,7 +317,7 @@ struct ServerView: View {
     }
 
     private func place(_ s: Session) -> Triage.Place {
-        triage[s.name].place(needsYou: liveState(s, server.reports[s.name]) == "waiting", now: now)
+        s.triage.place(needsYou: liveState(s, server.reports[s.name]) == "waiting", now: now)
     }
 
     /// Every worktree, in the order the folders draw them, for the shelves.
@@ -354,7 +358,7 @@ struct ServerView: View {
 
     private func folder(_ project: Project) -> some View {
         let worktrees = shown(server.worktrees(in: project))
-        let arranged = groups.arrange(worktrees, in: project.name, name: \.name)
+        let arranged = Arrangement(worktrees, groups: project.groups) { server.group(of: $0)?.id }
         let waiting = shown(server.waiting(in: project))
         let open = searching || !folded.contains(project.name)
         return Section {
@@ -383,12 +387,12 @@ struct ServerView: View {
     @ViewBuilder
     private func group(_ g: Arrangement<Session>.Grouped, in project: String, among worktrees: [Session]) -> some View {
         if !searching || !g.rows.isEmpty {
-            let open = searching || !g.group.folded
+            let open = searching || !foldedGroups.contains(g.id)
             GroupHeader(group: g.group, open: open, count: g.rows.count,
                         needsYou: g.rows.filter { liveState($0, server.reports[$0.name]) == "waiting" }.count,
-                        toggle: { regroup { $0.fold(g.id, in: project) } },
+                        toggle: { foldGroup(g.id) },
                         rename: { name(.rename(project: project, g.group)) },
-                        remove: { regroup { $0.remove(g.id, in: project) } })
+                        remove: { regroup(project, .remove(id: g.id)) })
                 .canvasRow(.group)
             if open {
                 if g.rows.isEmpty {
@@ -450,9 +454,9 @@ struct ServerView: View {
                 .canvasRow(.head)
                 if open {
                     ForEach(rows) { s in
-                        let t = triage[s.name]
+                        let t = s.triage
                         let undo = which == .snoozed ? "Wake It" : "Unsettle"
-                        let undoing: Triage.Change = which == .snoozed ? .wake : .unsettle
+                        let undoing: Triage.Change = which == .snoozed ? .unsnooze : .unsettle
                         ShelfRow(session: s, note: which == .snoozed
                                  ? "back \(startsAt(t.snoozedUntil ?? now))"
                                  : age(Int64((t.settled ?? now).timeIntervalSince1970)))
@@ -476,22 +480,34 @@ struct ServerView: View {
         }
     }
 
-    private func change(_ name: String, _ change: Triage.Change) {
+    private func foldGroup(_ id: String) {
         withAnimation {
-            now = Date()
-            triage.apply(change, to: name)
+            if foldedGroups.contains(id) { foldedGroups.remove(id) } else { foldedGroups.insert(id) }
         }
+    }
+
+    /// Pins, settles or snoozes a worktree on the server, which every other
+    /// device then draws the same; shown here at once.
+    private func change(_ name: String, _ change: Triage.Change) {
+        withAnimation { now = Date() }
+        act { try await server.triage(name, change) }
     }
 
     /// A folder's worktrees after a drag among `part` of them -- one group's,
     /// or the ones in none -- sent as the order to keep for the whole folder.
     private func reorder(_ all: [Session], moving part: [Session], from: IndexSet, to: Int) {
-        let names = GroupBook.reordered(all.map(\.name), moving: part.map(\.name), from: from, to: to)
+        let names = Grouping.reordered(all.map(\.name), moving: part.map(\.name), from: from, to: to)
         act { try await server.reorderSessions(names) }
     }
 
-    private func regroup(_ change: (inout GroupBook) -> Void) {
-        withAnimation { change(&groups) }
+    /// Makes, renames or removes one of a project's groups on the server.
+    private func regroup(_ project: String, _ change: WorktreeGroup.Change) {
+        act { try await server.changeGroup(in: project, change) }
+    }
+
+    /// Puts worktrees in a group on the server, or with nil in none.
+    private func join(_ names: [String], _ group: String?) {
+        act { try await server.setGroup(names, to: group) }
     }
 
     /// Asks for a group's name: a new one's, or one being renamed.
@@ -503,11 +519,17 @@ struct ServerView: View {
     private func named(_ what: GroupNaming, _ name: String) {
         switch what {
         case let .new(project, session):
-            regroup { $0.create(in: project, named: name, with: session.map { [$0] } ?? []) }
+            // The id is made here, so the worktree can go in before the
+            // server has answered.
+            let id = UUID().uuidString
+            act {
+                try await server.changeGroup(in: project, .create(id: id, name: name))
+                if let session { try await server.setGroup([session], to: id) }
+            }
             // Made from a folded project's menu, it would be made out of sight.
             withAnimation { _ = folded.remove(project) }
         case let .rename(project, g):
-            regroup { $0.rename(g.id, in: project, to: name) }
+            regroup(project, .rename(id: g.id, name: name))
         }
     }
 
@@ -515,8 +537,8 @@ struct ServerView: View {
 
     private func card(_ s: Session, showingProject: Bool = false, fit: RowFit = .card) -> some View {
         let pull = sessionPull(s, in: trackers.inbox?.pulls ?? [])
-        let t = triage[s.name]
-        let inGroup = groups.group(of: s.name, in: s.project) != nil
+        let t = s.triage
+        let inGroup = server.group(of: s) != nil
         return SessionRow(session: s, report: server.reports[s.name], pull: pull,
                           waiting: server.queue.messages(for: s.name),
                           project: showingProject ? s.project : nil)
@@ -529,13 +551,13 @@ struct ServerView: View {
                     t.pinned
                         ? CardAction(label: "Unpin", systemImage: "pin.slash") { change(s.name, .unpin) }
                         : CardAction(label: "Pin", systemImage: "pin") { change(s.name, .pin) },
-                    CardAction(label: "Settle", systemImage: "checkmark.circle", tint: .ok) { change(s.name, .settle(Date())) },
+                    CardAction(label: "Settle", systemImage: "checkmark.circle", tint: .ok) { change(s.name, .settle) },
                 ],
                 trailing: [
                     // Asks first, in the dialog on the row below.
                     CardAction(label: "Delete", systemImage: "trash", tint: .bad) { destroying = s },
                 ] + (inGroup ? [
-                    CardAction(label: "Ungroup", systemImage: "arrow.uturn.backward", tint: .dim) { regroup { $0.assign(s.name, to: nil) } },
+                    CardAction(label: "Ungroup", systemImage: "arrow.uturn.backward", tint: .dim) { join([s.name], nil) },
                 ] : [])
             )
             .canvasRow(fit)
@@ -556,7 +578,7 @@ struct ServerView: View {
                     Button("Pin to the Top", systemImage: "pin") { change(s.name, .pin) }
                 }
                 if t.snoozedUntil.map({ $0 > now }) ?? false {
-                    Button("Wake It", systemImage: "alarm") { change(s.name, .wake) }
+                    Button("Wake It", systemImage: "alarm") { change(s.name, .unsnooze) }
                 } else {
                     Menu {
                         // The time is worked out when one is picked, not when
@@ -574,7 +596,7 @@ struct ServerView: View {
                 if t.settled != nil {
                     Button("Unsettle", systemImage: "arrow.uturn.backward") { change(s.name, .unsettle) }
                 } else {
-                    Button("Settle", systemImage: "checkmark.circle") { change(s.name, .settle(Date())) }
+                    Button("Settle", systemImage: "checkmark.circle") { change(s.name, .settle) }
                 }
                 groupMenu(s)
             }
@@ -596,8 +618,6 @@ struct ServerView: View {
                 set: { if !$0 { destroying = nil } }
             ), titleVisibility: .visible) {
                 Button("Delete Worktree", role: .destructive) {
-                    triage.forget(s.name)
-                    groups.forget(s.name)
                     server.destroy(s.name)
                 }
             } message: {
@@ -613,8 +633,8 @@ struct ServerView: View {
     @ViewBuilder
     private func groupMenu(_ s: Session) -> some View {
         if let project = s.project, server.projects.contains(where: { $0.name == project }) {
-            let all = groups.groups(in: project)
-            let current = groups.group(of: s.name, in: project)
+            let all = server.projects.first { $0.name == project }?.groups ?? []
+            let current = server.group(of: s)?.id
             Divider()
             if all.isEmpty {
                 Button("New Group…", systemImage: "square.stack") { name(.new(project: project, with: s.name)) }
@@ -624,7 +644,7 @@ struct ServerView: View {
                     // as the desktop's menu has it.
                     ForEach(all) { g in
                         Button {
-                            regroup { $0.toggle(s.name, in: g.id, project: project) }
+                            join([s.name], Grouping.joining(g.id, from: current))
                         } label: {
                             if g.id == current { Label(g.name, systemImage: "checkmark") } else { Text(g.name) }
                         }
@@ -637,7 +657,7 @@ struct ServerView: View {
             }
             if current != nil {
                 Button("Take Out of the Group", systemImage: "arrow.uturn.backward") {
-                    regroup { $0.assign(s.name, to: nil) }
+                    join([s.name], nil)
                 }
             }
         }
@@ -999,6 +1019,8 @@ struct SessionRow: View {
                 Spacer(minLength: 6)
                 if let pull { PullChip(pull: pull) }
                 if !waiting.isEmpty { WaitingMark(messages: waiting) }
+                // Settled, but back in sight because it asks something.
+                if session.hibernated != nil { AsleepMark() }
                 if session.isWorktree {
                     Image(glyph: .unsandboxed)
                         .font(.caption)
@@ -1046,11 +1068,25 @@ private struct ShelfRow: View {
             }
             Text(session.label).font(.subheadline).lineLimit(1)
             Spacer(minLength: 8)
+            if session.hibernated != nil { AsleepMark() }
             Text(note).font(.caption.monospacedDigit()).foregroundStyle(.dimmer)
         }
         .foregroundStyle(.dim)
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
+    }
+}
+
+/// That the server has put a settled worktree to sleep: its sandbox stopped,
+/// or its processes ended, so it holds nothing while it is out of the way.
+/// Nothing to do about it here: opening it wakes it, and so does unsettling
+/// it.
+private struct AsleepMark: View {
+    var body: some View {
+        Image(systemName: "moon.zzz")
+            .font(.caption)
+            .foregroundStyle(.dimmer)
+            .accessibilityLabel("Asleep")
     }
 }
 

@@ -83,11 +83,14 @@ struct WorktreeView: View {
         // A chat's agent is assumed until the host says otherwise: one being
         // prepared has its notice to show, and attaching to a closed
         // conversation is only refused. A terminal agent's waits, because
-        // attaching to a closed one starts another.
+        // attaching to a closed one starts another -- unless the server has
+        // put the worktree to sleep, when its agent is only stopped: opening
+        // its terminal wakes the sandbox and brings that agent back, where
+        // the shells would say there is none and offer a new one.
         // The side chat is in its sheet, not a tab.
         let agent: [WorkTab] = session.isChat
             ? (conversations ?? ["agent"]).filter { $0 != side }.map(WorkTab.chat)
-            : shells?.agent == true ? [.terminal(nil)] : []
+            : shells?.agent == true || session.hibernated != nil ? [.terminal(nil)] : []
         return agent + (shells?.shells ?? []).map { WorkTab.terminal($0) }
     }
 
