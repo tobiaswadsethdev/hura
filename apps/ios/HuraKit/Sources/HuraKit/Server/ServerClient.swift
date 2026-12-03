@@ -465,6 +465,9 @@ public struct Session: Decodable, Equatable, Identifiable, Sendable {
     public var label: String { title ?? name }
     public var isWorktree: Bool { backend == "worktree" }
     public var isChat: Bool { interface == "chat" }
+    /// A session with no repository: a conversation, with no code behind it,
+    /// in a sandbox whose working copy starts empty.
+    public var isChatOnly: Bool { repo.trimmingCharacters(in: .whitespaces).isEmpty }
     public var isLive: Bool { !["creating", "seeding", "failed", "dead"].contains(state) }
 
     enum CodingKeys: String, CodingKey {

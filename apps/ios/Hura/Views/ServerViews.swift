@@ -70,6 +70,8 @@ struct ServerView: View {
     @Environment(TrackersModel.self) private var trackers
     @State private var addingProject = false
     @State private var creatingIn: Project?
+    /// A chat with no project being drafted.
+    @State private var creatingChat = false
     @State private var destroying: Session?
     @State private var renaming: Session?
     @State private var newTitle = ""
@@ -162,6 +164,7 @@ struct ServerView: View {
             ForEach(shownProjects) { project in
                 folder(project)
             }
+            chatsFolder
             unfiledFolder
             if !searching {
                 shelf(.snoozed, "Snoozed", snoozed)
@@ -178,6 +181,7 @@ struct ServerView: View {
                 } actions: {
                     Button("New Project") { addingProject = true }
                         .buttonStyle(.borderedProminent)
+                    Button("New Chat") { creatingChat = true }
                 }
                 .canvasRow(.card)
             }
@@ -213,6 +217,11 @@ struct ServerView: View {
         .modifier(GroupNamingAlert(naming: $naming, name: $groupName, done: named))
         .sheet(isPresented: $addingProject) {
             NewProjectView(server: server)
+        }
+        .sheet(isPresented: $creatingChat) {
+            NewWorktreeView(server: server, project: nil) { on, name in
+                model.pendingRoute = [.server(on.id), .session(serverID: on.id, name: name)]
+            }
         }
         .sheet(item: $creatingIn) { project in
             // To the server it was started on, which the draft may have moved
@@ -264,6 +273,7 @@ struct ServerView: View {
                         Label("New Worktree", glyph: .branch)
                     }
                 }
+                Button { creatingChat = true } label: { Label("New Chat", glyph: .chat) }
             } label: {
                 Label("Add", systemImage: "plus")
             }
@@ -308,7 +318,7 @@ struct ServerView: View {
 
     /// Every worktree, in the order the folders draw them, for the shelves.
     private var everyone: [Session] {
-        server.projects.flatMap { server.worktrees(in: $0) } + server.unfiled
+        server.projects.flatMap { server.worktrees(in: $0) } + server.chatOnly + server.unfiled
     }
 
     private var pinned: [Session] { everyone.filter { place($0) == .pinned } }
@@ -337,6 +347,7 @@ struct ServerView: View {
 
     private var nothingFound: Bool {
         shownProjects.isEmpty && shown(server.unfiled).isEmpty && shown(server.waitingUnfiled).isEmpty
+            && shown(server.chatOnly).isEmpty && shown(server.waitingChatOnly).isEmpty
     }
 
     // MARK: Folders and shelves
@@ -389,6 +400,21 @@ struct ServerView: View {
                 }
                 ForEach(g.rows) { card($0, fit: .inGroup) }
                     .onMove { reorder(worktrees, moving: g.rows, from: $0, to: $1) }
+            }
+        }
+    }
+
+    /// Chats: sessions started with no project, and no code behind them.
+    @ViewBuilder
+    private var chatsFolder: some View {
+        let chats = shown(server.chatOnly)
+        let waiting = shown(server.waitingChatOnly)
+        if !chats.isEmpty || !waiting.isEmpty {
+            Section {
+                ShelfHead(label: "Chats").canvasRow(.head)
+                ForEach(chats) { card($0) }
+                    .onMove { reorder(chats, moving: chats, from: $0, to: $1) }
+                ForEach(waiting) { waitingRow($0) }
             }
         }
     }
@@ -965,7 +991,8 @@ struct SessionRow: View {
                     ProjectMonogram(name: project, size: 15)
                     Text(project).lineLimit(1).layoutPriority(1)
                 }
-                if !session.workBranch.isEmpty {
+                // A chat's branch is the empty repository's, and nobody's business.
+                if !session.workBranch.isEmpty, !session.isChatOnly {
                     if project == nil { Image(glyph: .branch).font(.caption2) }
                     Text(session.workBranch).lineLimit(1).truncationMode(.middle)
                 }

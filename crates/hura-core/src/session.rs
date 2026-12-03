@@ -481,6 +481,8 @@ pub struct Session {
     /// Name of the tmux session inside the sandbox. Stored rather than assumed
     /// so an older session keeps working if the default ever changes.
     pub tmux: String,
+    /// The clone URL. Empty for a chat with no code behind it, whose sandbox
+    /// starts in an empty directory instead; see [`Session::is_chat_only`].
     pub repo: String,
     /// The project this worktree belongs to, by name. `None` for a session
     /// created before projects existed, or from the command line, which does
@@ -597,11 +599,27 @@ pub fn humanize_age(created_at: u64, now: u64) -> String {
     }
 }
 
+/// Whether a clone URL names no repository at all, which is what a session
+/// started without a project sends.
+pub fn is_chat_only(repo: &str) -> bool {
+    repo.trim().is_empty()
+}
+
+/// The branch a chat-only session's empty repository is made on, and its base.
+/// Local only: there is no remote for it to have come from.
+pub const CHAT_ONLY_BASE: &str = "main";
+
 impl Session {
     /// What to call this session in a list: its title, or its name when it
     /// has none.
     pub fn label(&self) -> &str {
         self.title.as_deref().unwrap_or(&self.name)
+    }
+
+    /// A session with no repository: a conversation, in a sandbox whose
+    /// working copy starts empty rather than as a clone.
+    pub fn is_chat_only(&self) -> bool {
+        is_chat_only(&self.repo)
     }
 
     pub fn new(name: String, repo: String, task: String) -> Self {

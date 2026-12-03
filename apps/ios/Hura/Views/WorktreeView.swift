@@ -314,7 +314,7 @@ struct WorktreeView: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Color.ink)
                 if let session {
-                    Text([session.project, session.workBranch.isEmpty ? nil : session.workBranch]
+                    Text([session.project, session.workBranch.isEmpty || session.isChatOnly ? nil : session.workBranch]
                         .compactMap { $0 }.joined(separator: " / "))
                         .font(.caption2)
                         .foregroundStyle(Color.dim)
@@ -404,11 +404,13 @@ struct WorktreeView: View {
                 let report = server.reports[session.name]
                 Section {
                     LabeledContent("State") { StatusBadge(status: agentStatus(session, report)) }
-                    if !session.workBranch.isEmpty {
-                        LabeledContent("Branch") { Text(session.workBranch).font(.footnote) }
-                    }
-                    LabeledContent("Base") {
-                        Text(session.baseBranch ?? "default branch").font(.footnote)
+                    if !session.isChatOnly {
+                        if !session.workBranch.isEmpty {
+                            LabeledContent("Branch") { Text(session.workBranch).font(.footnote) }
+                        }
+                        LabeledContent("Base") {
+                            Text(session.baseBranch ?? "default branch").font(.footnote)
+                        }
                     }
                     if let project = session.project { LabeledContent("Project", value: project) }
                     LabeledContent("Agent", value: session.isChat ? "Chat" : "Terminal")

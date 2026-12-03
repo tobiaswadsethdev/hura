@@ -30,6 +30,7 @@ import { Empty } from "./Empty";
 import {
   Account,
   Branch,
+  Chat as ChatGlyph,
   DrawerToggle,
   InboxToggle,
   Find,
@@ -73,7 +74,7 @@ import { onCloudChanges } from "./inboxNotify";
 import { close, nextChannelId, open } from "./stream";
 import { NewProjectDialog } from "./NewProject";
 import { forgetChat, sayFirst } from "./panes/Chat";
-import { NewWorktreeDraft } from "./NewWorktree";
+import { CHAT, NewWorktreeDraft } from "./NewWorktree";
 import { fit, type Folding, useRoom } from "./layout";
 import { Sidebar } from "./shell/Sidebar";
 import { WorkspaceHeader } from "./shell/WorkspaceHeader";
@@ -308,8 +309,10 @@ export default function App() {
   }, []);
   /// The project a new worktree is being drafted in: the draft takes the
   /// workspace's place, as T3 Code's new thread does (`NewWorktree.tsx`).
-  const [creatingIn, setCreatingIn] = useState<Project | null>(null);
-  const startDraft = (project: Project) => {
+  /// `CHAT` for a chat with no project, and no code, behind it.
+  const [creatingIn, setCreatingIn] = useState<Project | typeof CHAT | null>(null);
+  const draftProject = creatingIn === CHAT ? null : creatingIn;
+  const startDraft = (project: Project | typeof CHAT) => {
     setScreen(null);
     setCreatingIn(project);
   };
@@ -326,7 +329,8 @@ export default function App() {
   // A draft taken to another server goes with it: to the same repository's
   // project there, or the first one, or away when the server has none.
   useEffect(() => {
-    if (!creatingIn || projects.some((p) => p.name === creatingIn.name && p.repo === creatingIn.repo)) return;
+    if (!creatingIn || creatingIn === CHAT) return;
+    if (projects.some((p) => p.name === creatingIn.name && p.repo === creatingIn.repo)) return;
     const there = projects.find((p) => p.repo === creatingIn.repo) ?? projects[0] ?? null;
     if (there) setCreatingIn(there);
     else setCreatingIn(null);
@@ -476,7 +480,7 @@ export default function App() {
     else openInbox(view);
   };
   // Where the sidebar's new-worktree button starts one: the project in front,
-  // or the first there is.
+  // or the first there is, or a chat when there are none.
   const newIn = projects.find((p) => p.name === session?.project) ?? projects[0] ?? null;
 
   // A handle dragged. The other sidebars are written at the widths they are
@@ -1092,7 +1096,7 @@ export default function App() {
   // Everything the palette offers, built when it opens from what is here now.
   keyActions.current = {
     sidebar: () => setPrefs({ treeOpen: !prefs.treeOpen }),
-    newWorktree: () => newIn && startDraft(newIn),
+    newWorktree: () => server && startDraft(newIn ?? CHAT),
     runScript: () => {
       if (scripts[0] && !preparing && !gone) runScript(scripts[0]);
     },
@@ -1106,7 +1110,7 @@ export default function App() {
         id: `wt:${s.name}`,
         group: "Worktrees",
         label: s.title ?? s.name,
-        hint: [s.project, polls[s.name]?.branch ?? s.work_branch].filter(Boolean).join(" · "),
+        hint: [s.project, s.repo ? (polls[s.name]?.branch ?? s.work_branch) : null].filter(Boolean).join(" · "),
         keywords: `${s.name} ${s.task ?? ""}`,
         icon: Branch,
         run: () => {
@@ -1115,6 +1119,15 @@ export default function App() {
         },
       });
     }
+    items.push({
+      id: "new-chat",
+      group: "Projects",
+      label: "New Chat",
+      hint: "No project: a conversation in a sandbox of its own",
+      keywords: "chat conversation without project",
+      icon: ChatGlyph,
+      run: () => startDraft(CHAT),
+    });
     for (const p of projects) {
       items.push({
         id: `new:${p.name}`,
@@ -1242,7 +1255,8 @@ export default function App() {
               newProject={{ disabled: !server, onClick: () => setCreatingProject(true) }}
               newSession={{
                 project: newIn?.name ?? null,
-                onClick: () => newIn && startDraft(newIn),
+                disabled: !server,
+                onClick: () => startDraft(newIn ?? CHAT),
               }}
               // The foot's settings-like buttons each open the card at their
               // page, and are lit while it shows it.
@@ -1296,7 +1310,8 @@ export default function App() {
                 onSelect={goToWorktree}
                 pulls={inbox?.pulls ?? []}
                 onPull={showPull}
-                onNewWorktree={setCreatingIn}
+                onNewWorktree={startDraft}
+                onNewChat={() => startDraft(CHAT)}
                 onForget={(p) => {
                   if (!server) return;
                   api
@@ -1385,7 +1400,7 @@ export default function App() {
           <WorkspaceHeader
             sidebarOpen={fitted.tree !== null}
             onSidebar={() => setPrefs({ treeOpen: true })}
-            project={creatingIn ? creatingIn.name : (session?.project ?? null)}
+            project={creatingIn ? (draftProject?.name ?? null) : (session?.project ?? null)}
             onProject={
               !creatingIn && session?.project
                 ? () => {
@@ -1394,7 +1409,7 @@ export default function App() {
                   }
                 : null
             }
-            title={creatingIn ? "New Worktree" : session ? (session.title ?? session.name) : null}
+            title={creatingIn ? (draftProject ? "New Worktree" : "New Chat") : session ? (session.title ?? session.name) : null}
             titleHint={!creatingIn && session?.title ? session.name : undefined}
             panel={hasDock ? { open: dockOpen, keys: keysOf("panel"), onToggle: () => toggle("dock") } : null}
             inbox={{ open: inboxOpen, keys: keysOf("tickets"), onToggle: () => toggle("inbox") }}
@@ -1413,8 +1428,8 @@ export default function App() {
                 servers={(servers ?? []).map((s) => s.name)}
                 onServer={setServer}
                 projects={projects}
-                project={creatingIn}
-                onProject={setCreatingIn}
+                project={draftProject}
+                onProject={(p) => setCreatingIn(p ?? CHAT)}
                 canRepeat={queue?.utc_offset != null}
                 from={fromTask}
                 fromPull={fromPull}

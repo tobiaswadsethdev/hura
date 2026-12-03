@@ -69,8 +69,9 @@ export function Sidebar({
   query: string;
   onQuery: (query: string) => void;
   newProject: { disabled: boolean; onClick: () => void };
-  /// A new worktree in the project in front, when there is one to put it in.
-  newSession: { project: string | null; onClick: () => void };
+  /// A new worktree in the project in front, or a chat when there is no
+  /// project to put one in.
+  newSession: { project: string | null; disabled: boolean; onClick: () => void };
   /// The screen showing, if it is one of the foot's.
   place: string | null;
   onPlace: (place: Place | null) => void;
@@ -162,9 +163,9 @@ export function Sidebar({
           variant="ghost"
           size="icon-sm"
           className="text-sidebar-muted-foreground"
-          disabled={newSession.project === null}
-          title={newSession.project ? `New Worktree in ${newSession.project}` : "New Worktree"}
-          aria-label="New worktree"
+          disabled={newSession.disabled}
+          title={newSession.project ? `New Worktree in ${newSession.project}` : "New Chat"}
+          aria-label={newSession.project ? "New worktree" : "New chat"}
           onClick={newSession.onClick}
         >
           <NewSession />
