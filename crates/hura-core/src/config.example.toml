@@ -125,12 +125,12 @@
 # interface = "chat"
 
 # How a session started without a name is named. "ai" asks Claude Haiku for a
-# short title and a branch-safe name from the task: through the Messages API when
-# this server has a key -- set from an app's Settings, or ANTHROPIC_API_KEY in
-# its environment -- otherwise through the `claude` command if it is installed
-# here and signed in. It is a few seconds before the create starts, and anything that goes wrong -- no key, no `claude`,
-# a timeout -- falls back to "rules": the first words of the task that carry
-# meaning. The task text is sent to Anthropic either way the model is reached.
+# short title and a branch-safe name from the task, through the `claude` command
+# here, as the Claude account the session is created on (the default one when it
+# names none, and this machine's own login for a credential from this file). It
+# is a few seconds before the create starts, and anything that goes wrong -- no
+# `claude`, no login, a timeout -- falls back to "rules": the first words of the
+# task that carry meaning. The task text is sent to Anthropic when it is asked.
 # names = "ai"
 
 # How many sessions the queue lets run at once. A session added to the queue

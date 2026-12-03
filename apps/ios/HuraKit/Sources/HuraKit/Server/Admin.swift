@@ -219,16 +219,12 @@ public struct SettingsView: Decodable, Equatable, Sendable {
     public var present: Bool
     public var settings: ServerSettings
     public var defaultBranchPrefix: String
-    /// Where naming's API key comes from: `stored`, `environment` or `none`.
-    /// Never the key.
-    public var namingKey: String
     /// Whether the server is signed in for each agent.
     public var agents: [AgentAuth]
 
     enum CodingKeys: String, CodingKey {
         case path, present, settings, agents
         case defaultBranchPrefix = "default_branch_prefix"
-        case namingKey = "naming_key"
     }
 
     public init(from decoder: Decoder) throws {
@@ -237,8 +233,6 @@ public struct SettingsView: Decodable, Equatable, Sendable {
         present = try c.decode(Bool.self, forKey: .present)
         settings = try c.decode(ServerSettings.self, forKey: .settings)
         defaultBranchPrefix = try c.decode(String.self, forKey: .defaultBranchPrefix)
-        // A server from before naming had a key says nothing about one.
-        namingKey = try c.decodeIfPresent(String.self, forKey: .namingKey) ?? "none"
         // A server from before sign-ins has none to offer.
         agents = try c.decodeIfPresent([AgentAuth].self, forKey: .agents) ?? []
     }

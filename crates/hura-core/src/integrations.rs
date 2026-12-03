@@ -91,11 +91,6 @@ fn named_from(entries: &[mcp::Entry], stored: &[String]) -> Vec<secrets::Named> 
             note(name, Some(entry.name()));
         }
     }
-    // Only when stored: naming does without a key, so an absent one is not
-    // the missing-secret failure this list exists to point at.
-    if stored.iter().any(|s| s == crate::naming::KEY) {
-        note(crate::naming::KEY, Some("session naming"));
-    }
     for name in stored {
         note(name, None);
     }
@@ -143,17 +138,6 @@ mod tests {
         assert!(!named[0].set);
         assert_eq!(named[1].name, "LEFTOVER");
         assert!(named[1].set && named[1].used_by.is_empty());
-    }
-
-    /// The naming key is used by something even with no integration asking
-    /// for it, and is only listed when it is stored.
-    #[test]
-    fn a_stored_naming_key_is_used_by_session_naming() {
-        let stored = [crate::naming::KEY.to_string()];
-        let named = named_from(&[], &stored);
-        assert_eq!(named.len(), 1, "{named:?}");
-        assert_eq!(named[0].used_by, ["session naming"]);
-        assert!(named_from(&[], &[]).is_empty());
     }
 
     /// An external entry has no secrets of its own here: whoever runs it gave it

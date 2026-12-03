@@ -766,8 +766,12 @@ impl NewSession {
                 (session::unique_name("chat", taken), asked_title)
             }
             None => {
-                let named = naming::name(&self.task, &self.repo, cfg.naming(), taken)
-                    .ok_or("could not work out a name for this session; give it one")?;
+                // As the account the session will run on, which its
+                // credentials say: see `agent_auth::login_for`.
+                let login = crate::agent_auth::login_for(&self.providers, cfg.credentials());
+                let named =
+                    naming::name(&self.task, &self.repo, cfg.naming(), taken, login.as_ref())
+                        .ok_or("could not work out a name for this session; give it one")?;
                 (named.name, asked_title.or(named.title))
             }
         };

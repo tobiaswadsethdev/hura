@@ -284,13 +284,13 @@ for several at once.
 the slug its sandbox, worktree directory and branch are keyed by, which never
 changes, and a title, which is what the window and the phone show and what
 renaming a session changes. `"ai"`, the default, asks Claude Haiku for both from
-the task -- through the Messages API when `hurad` has an API key, otherwise
-through the `claude` command if it is on `hurad`'s `PATH` and signed in. The key
-is set from the desktop or iOS app's Settings, under Session names, and kept in
-the server's secret store beside the MCP secrets: per server, and never sent
-back to an app. `ANTHROPIC_API_KEY` in `hurad`'s environment works too; a stored
-key wins over it. That is a second or three before a create starts, and the
-task's text goes to Anthropic. Anything that goes wrong -- no key, no `claude`, ten
+the task, through the `claude` command on `hurad`'s `PATH`, run as the Claude
+account the session is created on: the signed-in account it names, else the
+default one. A session given a config file's Claude credential, whose value hura
+never reads, or a server with no account signed in, asks as whoever runs
+`hurad`. There is no API key to set. That is a second or three before a create
+starts, one small call on the account's subscription, and the task's text goes
+to Anthropic. Anything that goes wrong -- no `claude`, no login, ten
 seconds without an answer -- names it by `"rules"` instead: the slug from the
 task's first meaningful words, the title from its first sentence. `"rules"` on
 its own never sends anything anywhere.

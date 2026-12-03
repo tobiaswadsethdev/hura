@@ -389,12 +389,9 @@ pub fn learn_models_in(
 ) -> Result<Vec<crate::ops::ModelChoice>, String> {
     let agent_dir = agent_dir(dir, agent)?;
     let label = self::label(label)?;
-    let token = std::fs::read_to_string(agent_dir.join(&label))
-        .map_err(|e| format!("could not read the account's token: {e}"))?;
+    let login = login_at(&agent_dir, &label)?;
     let claude = claude().ok_or("`claude` is not installed on the server")?;
-    let home = home_path(&agent_dir, &label);
-    crate::state::private_dir(&home).map_err(|e| format!("{}: {e}", home.display()))?;
-    let reply = initialize(&claude, &home, token.trim())?;
+    let reply = initialize(&claude, &login)?;
     let models = models_of(&reply)?;
     let learnt = Learnt {
         at: now(),
@@ -406,10 +403,92 @@ pub fn learn_models_in(
     Ok(models)
 }
 
-/// Run `claude` as a token, send it `initialize`, and answer with its reply.
-fn initialize(claude: &Path, home: &Path, token: &str) -> Result<serde_json::Value, String> {
+/// What `claude` on the server needs to run as a signed-in account: its token,
+/// and a home of the account's own, so what Claude Code keeps between runs is
+/// that account's and not whoever runs the server.
+pub struct Login {
+    token: String,
+    home: PathBuf,
+}
+
+impl Login {
+    /// Make `command` -- a `claude` -- run as this account.
+    pub fn apply(&self, command: &mut std::process::Command) {
+        command
+            .env("CLAUDE_CONFIG_DIR", &self.home)
+            .env("CLAUDE_CODE_OAUTH_TOKEN", &self.token)
+            // The server's own key would be preferred to the token, and
+            // answer for a different account.
+            .env_remove("ANTHROPIC_API_KEY");
+    }
+}
+
+impl std::fmt::Debug for Login {
+    // Never the token, even in a debug print.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Login")
+            .field("home", &self.home)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A login as a token, with a home of its own, for a test elsewhere in the
+/// crate to run `claude` as.
+#[cfg(test)]
+pub(crate) fn login_for_test(token: &str, home: &Path) -> Login {
+    crate::state::private_dir(home).unwrap();
+    Login {
+        token: token.to_string(),
+        home: home.to_path_buf(),
+    }
+}
+
+fn login_at(agent_dir: &Path, label: &str) -> Result<Login, String> {
+    let token = std::fs::read_to_string(agent_dir.join(label))
+        .map_err(|e| format!("could not read the account's token: {e}"))?
+        .trim()
+        .to_string();
+    let home = home_path(agent_dir, label);
+    crate::state::private_dir(&home).map_err(|e| format!("{}: {e}", home.display()))?;
+    Ok(Login { token, home })
+}
+
+/// The signed-in account a session given `providers` runs on, to run `claude`
+/// as: the account it names, or the default when it names none of Claude's
+/// credentials -- the rule the sandboxed backend gives it the token by.
+/// `None` when it is given a config file's Claude credential, whose value hura
+/// never reads, and when nothing is signed in.
+pub fn login_for(providers: &[String], configured: &[Credential]) -> Option<Login> {
+    login_for_in(&dir(), providers, configured)
+}
+
+pub fn login_for_in(dir: &Path, providers: &[String], configured: &[Credential]) -> Option<Login> {
+    let agent_dir = agent_dir(dir, "claude").ok()?;
+    let named = providers.iter().find_map(|p| p.strip_prefix("claude:"));
+    let label = match named {
+        Some(label) => self::label(label).ok()?,
+        None if providers.iter().any(|p| {
+            configured
+                .iter()
+                .any(|c| &c.name == p && c.kind == Kind::ClaudeOauth)
+        }) =>
+        {
+            return None;
+        }
+        None => accounts_at(&agent_dir).1?,
+    };
+    if !has_token(&agent_dir.join(&label)) {
+        return None;
+    }
+    login_at(&agent_dir, &label).ok()
+}
+
+/// Run `claude` as an account, send it `initialize`, and answer with its reply.
+fn initialize(claude: &Path, login: &Login) -> Result<serde_json::Value, String> {
     use std::io::{BufRead as _, Write as _};
-    let mut child = crate::host::command(claude)
+    let mut command = crate::host::command(claude);
+    login.apply(&mut command);
+    let mut child = command
         .args([
             "-p",
             "--input-format",
@@ -423,12 +502,7 @@ fn initialize(claude: &Path, home: &Path, token: &str) -> Result<serde_json::Val
             "--setting-sources",
             "",
         ])
-        .current_dir(home)
-        .env("CLAUDE_CONFIG_DIR", home)
-        .env("CLAUDE_CODE_OAUTH_TOKEN", token)
-        // The server's own key would be preferred to the token, and answer
-        // for a different account.
-        .env_remove("ANTHROPIC_API_KEY")
+        .current_dir(&login.home)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
@@ -782,6 +856,39 @@ mod tests {
             account_models_in(&dir).keys().collect::<Vec<_>>(),
             ["claude:personal"]
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Naming runs as the account the session will: the one it names, else
+    /// the default, and none for a config file's Claude credential.
+    #[test]
+    fn a_session_logs_in_as_its_own_account() {
+        let dir = temp("login");
+        store_in(&dir, "claude", "work", TOKEN).unwrap();
+        store_in(
+            &dir,
+            "claude",
+            "personal",
+            "sk-ant-oat01-personal-personal-personal",
+        )
+        .unwrap();
+        make_default_in(&dir, "claude", "work").unwrap();
+        let configured = [Credential::value(
+            "claude",
+            Kind::ClaudeOauth,
+            Source::Command("true".into()),
+        )];
+        let token = |providers: &[&str]| {
+            let providers: Vec<String> = providers.iter().map(|p| (*p).to_string()).collect();
+            login_for_in(&dir, &providers, &configured).map(|l| l.token)
+        };
+        assert!(token(&["claude:personal"]).unwrap().contains("personal"));
+        assert_eq!(token(&["github"]).as_deref(), Some(TOKEN), "the default");
+        assert_eq!(token(&["claude"]), None, "the config file's");
+        assert_eq!(token(&["claude:nobody"]), None);
+        let login = login_for_in(&dir, &[], &configured).unwrap();
+        assert!(!format!("{login:?}").contains("sk-ant"), "{login:?}");
+        assert!(login.home.is_dir());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

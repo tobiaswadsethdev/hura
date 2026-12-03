@@ -46,16 +46,6 @@ struct AdminTests {
         #expect(s.settings.autoUpdate == false && s.settings.policy == "open" && s.defaultBranchPrefix == "hura")
     }
 
-    /// Naming's key is reported as where it comes from, and an older server
-    /// that says nothing about it has none.
-    @Test func readsWhereTheNamingKeyComesFrom() throws {
-        let raw = #"{"path":"/c.toml","present":true,"settings":{"branch_prefix":null,"base":null,"policy":null,"providers":null,"auto_update":null,"interface":null,"names":"rules"},"default_branch_prefix":"hura","naming_key":"stored"}"#
-        let s = try JSONDecoder().decode(SettingsView.self, from: Data(raw.utf8))
-        #expect(s.namingKey == "stored" && s.settings.names == "rules")
-        let old = #"{"path":"/c.toml","present":false,"settings":{"branch_prefix":null,"base":null,"policy":null,"providers":null,"auto_update":null,"interface":null},"default_branch_prefix":"hura"}"#
-        #expect(try JSONDecoder().decode(SettingsView.self, from: Data(old.utf8)).namingKey == "none")
-    }
-
     /// A server lists an agent's accounts and the sign-in waiting on a code;
     /// an older one says nothing, and has no accounts.
     @Test func readsTheAgentAccounts() throws {

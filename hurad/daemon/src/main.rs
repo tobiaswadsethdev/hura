@@ -908,11 +908,24 @@ fn cmd_new(backends: &Backends, args: NewArgs, cfg: &Config) -> Fallible {
     // A name from --name, else one made from the task -- by a model when the
     // config file allows, else the slug rules -- else the repo's last path
     // segment, with a counter on a made one that is taken, as the window's has.
+    let providers = if args.providers.is_empty() {
+        cfg.providers().to_vec()
+    } else {
+        args.providers
+    };
     let (name, title) = match args.name {
         Some(n) => (n, None),
         None => {
-            let named = naming::name(&args.task, &repo, cfg.naming(), &Store::load()?.names())
-                .ok_or("could not derive a session name; pass --name")?;
+            // As the account the session will run on.
+            let login = hura_core::agent_auth::login_for(&providers, cfg.credentials());
+            let named = naming::name(
+                &args.task,
+                &repo,
+                cfg.naming(),
+                &Store::load()?.names(),
+                login.as_ref(),
+            )
+            .ok_or("could not derive a session name; pass --name")?;
             (named.name, named.title)
         }
     };
@@ -938,11 +951,7 @@ fn cmd_new(backends: &Backends, args: NewArgs, cfg: &Config) -> Fallible {
         // Replace rather than merge: `--provider` on the command line is the
         // whole answer for this session, and a config entry silently added to it
         // would attach a credential nobody asked for.
-        providers: if args.providers.is_empty() {
-            cfg.providers().to_vec()
-        } else {
-            args.providers
-        },
+        providers,
         // No flag to override this: an MCP server is a tool the agent has, set
         // up once in the config file next to the container that serves it, and
         // a URL typed on a command line would be a policy hole opened by hand.

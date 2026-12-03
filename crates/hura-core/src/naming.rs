@@ -7,18 +7,15 @@
 //! point. A model can, in a second or two, and the answer is both: "Add
 //! MaxGaming customer id to importer" and `add-maxgaming-customer-id-importer`.
 //!
-//! **Two ways to reach one, and neither is required.** The Messages API when the
-//! server has an API key, which is fast and is what a key is for; else
-//! the `claude` command, signed in as whoever runs the server, which is what
-//! most machines running hura already have. The Claude Code credential hura
-//! hands to sandboxes is not used for this: that token is for Claude Code.
-//!
-//! **The key is the server's.** Set from a client's settings screen it goes in
-//! the server's secret store under [`KEY`], write-only like every secret there,
-//! and so it is per server: each machine names with its own key, or with none.
-//! Stored wins over `ANTHROPIC_API_KEY` in `hurad`'s environment, because it is
-//! the later and the more visible decision -- the screen that set it says it is
-//! set, and an environment variable says nothing to anybody.
+//! **Asked as the account the session runs on.** The `claude` command, run on
+//! the server with that account's token -- the signed-in account the session
+//! names, else the default one, by the same rule its sandbox is given the
+//! token by (see [`crate::agent_auth::login_for`]) -- so a name is one small
+//! Haiku call on the subscription the work itself goes on. A session given a
+//! config file's Claude credential, whose value hura never reads, or a server
+//! with no account signed in, asks the `claude` command as whoever runs the
+//! server, signed in or not. There is no API key: naming used to take one, and
+//! an account is the same model without a second thing to set up and pay for.
 //!
 //! **Everything fails to the rules.** No key and no `claude`, a timeout, a
 //! refusal, an answer that is not JSON -- each is the slug rules and a title
@@ -36,10 +33,6 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::session;
-
-/// The name the API key is stored under, in [`crate::secrets`] and in the
-/// environment alike.
-pub const KEY: &str = "ANTHROPIC_API_KEY";
 
 /// How a session given no name is named. See the config file's `names`.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, rename = "NamingMode"))]
@@ -69,47 +62,6 @@ impl Mode {
     }
 }
 
-/// Where the API key naming would use comes from, for a settings screen to
-/// say. Never the key.
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, rename = "NamingKey"))]
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum KeySource {
-    /// In the server's secret store, set from a client.
-    Stored,
-    /// `ANTHROPIC_API_KEY` in `hurad`'s environment.
-    Environment,
-    /// Neither: naming asks the `claude` command, or uses the rules.
-    #[default]
-    None,
-}
-
-/// Which key [`api_key`] would answer with.
-pub fn key_source() -> KeySource {
-    if crate::secrets::get(KEY).is_some() {
-        KeySource::Stored
-    } else if env_key().is_some() {
-        KeySource::Environment
-    } else {
-        KeySource::None
-    }
-}
-
-/// The key to call the API with: the stored one, then the environment's.
-fn api_key() -> Option<String> {
-    crate::secrets::get(KEY)
-        .map(|k| k.trim().to_string())
-        .filter(|k| !k.is_empty())
-        .or_else(env_key)
-}
-
-fn env_key() -> Option<String> {
-    std::env::var(KEY)
-        .ok()
-        .map(|k| k.trim().to_string())
-        .filter(|k| !k.is_empty())
-}
-
 /// A name and a title for a session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Named {
@@ -120,13 +72,9 @@ pub struct Named {
 /// How long a create waits for a model before naming by the rules instead.
 ///
 /// The `claude` command takes about three seconds from a cold start, most of it
-/// the command starting; the API, about one. Ten covers a slow day for either
-/// without making the create form feel stuck on the worst one.
+/// the command starting. Ten covers a slow day without making the create form
+/// feel stuck on the worst one.
 pub const TIMEOUT: Duration = Duration::from_secs(10);
-
-/// The model asked. Haiku: naming is a small job, and a small fast model is
-/// what keeps it from being the slow part of a create.
-const MODEL: &str = "claude-haiku-5-5";
 
 /// How much of the task is sent. A name comes from what the task is about,
 /// which is said at the start; a task with a pasted log after it does not need
@@ -141,7 +89,7 @@ the way a person would label it in a list. Keep a ticket key such as PROJ-123 at
 only, at most 40 characters, usable as a git branch name.\n\
 Name the work, not the request: leave out words like \"I want to\", \"please\" or \"can you\".";
 
-/// The JSON schema both ways of asking constrain the answer to.
+/// The JSON schema the answer is constrained to.
 fn schema() -> serde_json::Value {
     serde_json::json!({
         "type": "object",
@@ -154,13 +102,22 @@ fn schema() -> serde_json::Value {
     })
 }
 
-/// Name a session that was given no name, stepping around the names `taken`.
+/// Name a session that was given no name, stepping around the names `taken`,
+/// asking as `login` -- the account it will run on, from
+/// [`crate::agent_auth::login_for`] -- or as the server's own `claude` login
+/// when it has none.
 ///
 /// `None` only when there is nothing at all to name it from: no task, and a
 /// repository whose last path segment makes no slug.
-pub fn name(task: &str, repo: &str, mode: Mode, taken: &[String]) -> Option<Named> {
+pub fn name(
+    task: &str,
+    repo: &str,
+    mode: Mode,
+    taken: &[String],
+    login: Option<&crate::agent_auth::Login>,
+) -> Option<Named> {
     let asked = match mode {
-        Mode::Ai if !task.trim().is_empty() => ask(task),
+        Mode::Ai if !task.trim().is_empty() => ask(task, login),
         _ => None,
     };
     let named = asked.or_else(|| {
@@ -175,20 +132,16 @@ pub fn name(task: &str, repo: &str, mode: Mode, taken: &[String]) -> Option<Name
     })
 }
 
-/// Ask whichever model can be reached. `None` when none can, or none answered
-/// with something usable.
-fn ask(task: &str) -> Option<Named> {
+/// Ask the model. `None` when it cannot be reached, or did not answer with
+/// something usable.
+fn ask(task: &str, login: Option<&crate::agent_auth::Login>) -> Option<Named> {
     // The suite is hermetic: no test may reach a network or a signed-in CLI,
     // and every test that creates a draft with no name would otherwise do both.
     if cfg!(test) {
         return None;
     }
     let task: String = task.chars().take(TASK_CHARS).collect();
-    let answer = match api_key() {
-        Some(key) => ask_api(&task, &key),
-        None => ask_claude(&task),
-    };
-    match answer {
+    match ask_claude(&task, login) {
         Ok(named) => Some(named),
         Err(e) => {
             // Said on the server's own output and nowhere else: the session is
@@ -199,51 +152,19 @@ fn ask(task: &str) -> Option<Named> {
     }
 }
 
-/// The Messages API, through curl, with the key on curl's standard input
-/// rather than its command line. See `tracker::run_curl` for why curl.
-fn ask_api(task: &str, key: &str) -> Result<Named, String> {
-    let body = serde_json::json!({
-        "model": MODEL,
-        "max_tokens": 1024,
-        "system": SYSTEM,
-        // Low: this is a label, not a problem to think about.
-        "output_config": {
-            "effort": "low",
-            "format": {"type": "json_schema", "schema": schema()},
-        },
-        "messages": [{"role": "user", "content": task}],
-    });
-    let quote = crate::tracker::quote;
-    let mut config = String::new();
-    config.push_str("url = \"https://api.anthropic.com/v1/messages\"\n");
-    config.push_str(&format!(
-        "header = {}\n",
-        quote(&format!("x-api-key: {key}"))
-    ));
-    config.push_str("header = \"anthropic-version: 2026-10-21\"\n");
-    config.push_str("header = \"Content-Type: application/json\"\n");
-    config.push_str("user-agent = \"hura\"\n");
-    config.push_str("silent\nshow-error\n");
-    config.push_str(&format!("max-time = {}\n", TIMEOUT.as_secs()));
-    config.push_str(&format!("data-raw = {}\n", quote(&body.to_string())));
-
-    let out = run(
-        crate::host::command(crate::host::system_tool("curl")).args(["-K", "-"]),
-        &config,
-        "curl",
-    )?;
-    parse_api(&out)
-}
-
 /// The `claude` command, as a one-shot with no tools, no project, no history.
 ///
 /// Run from the temporary directory so no repository's `CLAUDE.md` is read
 /// into it, with settings and MCP servers off for the same reason, and without
 /// saving the session: a name being made is not a conversation anybody will
-/// want to resume.
-fn ask_claude(task: &str) -> Result<Named, String> {
+/// want to resume. As `login` when there is one, and with the server's own
+/// `claude` login otherwise.
+fn ask_claude(task: &str, login: Option<&crate::agent_auth::Login>) -> Result<Named, String> {
     let schema = schema().to_string();
     let mut command = crate::host::command("claude");
+    if let Some(login) = login {
+        login.apply(&mut command);
+    }
     command
         .current_dir(std::env::temp_dir())
         .args(["-p", "--model", "haiku", "--output-format", "json"])
@@ -300,31 +221,6 @@ fn run(command: &mut Command, input: &str, what: &str) -> Result<String, String>
     }
 }
 
-/// A Messages API reply: the first text block, which structured output makes
-/// the JSON asked for.
-fn parse_api(body: &str) -> Result<Named, String> {
-    let reply: serde_json::Value = serde_json::from_str(body)
-        .map_err(|e| format!("the API answered something not JSON: {e}"))?;
-    if let Some(message) = reply["error"]["message"].as_str() {
-        return Err(format!("the API refused: {message}"));
-    }
-    if reply["stop_reason"] == "refusal" {
-        return Err("the model declined".into());
-    }
-    let text = reply["content"]
-        .as_array()
-        .and_then(|blocks| {
-            blocks
-                .iter()
-                .find(|b| b["type"] == "text")
-                .and_then(|b| b["text"].as_str())
-        })
-        .ok_or("the API answered with no text")?;
-    let answer: serde_json::Value = serde_json::from_str(text)
-        .map_err(|e| format!("the model answered something not JSON: {e}"))?;
-    named(&answer)
-}
-
 /// `claude -p --output-format json`: one result object, with the structured
 /// answer under `structured_output`.
 fn parse_claude(stdout: &str) -> Result<Named, String> {
@@ -353,34 +249,6 @@ fn named(answer: &serde_json::Value) -> Result<Named, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// What the Messages API answers, trimmed to what is read.
-    #[test]
-    fn an_api_reply_is_read_from_its_text_block() {
-        let body = r#"{
-            "type": "message",
-            "stop_reason": "end_turn",
-            "content": [
-                {"type": "thinking", "thinking": ""},
-                {"type": "text", "text": "{\"title\":\"Fix flaky login test\",\"slug\":\"fix-flaky-login-test\"}"}
-            ]
-        }"#;
-        assert_eq!(
-            parse_api(body),
-            Ok(Named {
-                name: "fix-flaky-login-test".into(),
-                title: Some("Fix flaky login test".into()),
-            })
-        );
-    }
-
-    #[test]
-    fn an_api_error_or_refusal_is_no_answer() {
-        let error = r#"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"#;
-        assert!(parse_api(error).unwrap_err().contains("invalid x-api-key"));
-        let refused = r#"{"type":"message","stop_reason":"refusal","content":[]}"#;
-        assert!(parse_api(refused).is_err());
-    }
 
     /// Captured from `claude -p --output-format json --json-schema ...`, with
     /// the fields nothing reads cut out.
@@ -429,12 +297,12 @@ mod tests {
     #[test]
     fn by_the_rules_a_title_comes_from_the_first_sentence() {
         let task = "fix the flaky login test. It fails on CI about once a day.";
-        let named = name(task, "", Mode::Rules, &[]).unwrap();
+        let named = name(task, "", Mode::Rules, &[], None).unwrap();
         assert_eq!(named.name, session::derive_name(task, "").unwrap());
         assert_eq!(named.title.as_deref(), Some("Fix the flaky login test"));
 
         let taken = vec!["fix-flaky-login-test".to_string()];
-        let again = name("fix the flaky login test", "", Mode::Rules, &taken).unwrap();
+        let again = name("fix the flaky login test", "", Mode::Rules, &taken, None).unwrap();
         assert_eq!(
             again.name, "fix-flaky-login-test-2",
             "a taken name steps aside"
@@ -445,7 +313,14 @@ mod tests {
     /// repository's name it is, with no title, which shows the name.
     #[test]
     fn with_no_task_the_repository_names_it_and_nothing_is_asked() {
-        let named = name("  ", "https://github.com/you/api-server.git", Mode::Ai, &[]).unwrap();
+        let named = name(
+            "  ",
+            "https://github.com/you/api-server.git",
+            Mode::Ai,
+            &[],
+            None,
+        )
+        .unwrap();
         assert_eq!(named.name, "api-server");
         assert_eq!(named.title, None);
     }
@@ -456,11 +331,29 @@ mod tests {
     #[test]
     #[ignore]
     fn the_claude_command_names_a_task() {
-        let named = ask_claude("I want to add the MaxGaming Scala customer id to the importer")
-            .expect("claude should have answered");
+        let named = ask_claude(
+            "I want to add the MaxGaming Scala customer id to the importer",
+            None,
+        )
+        .expect("claude should have answered");
         assert!(session::validate_name(&named.name).is_ok(), "{named:?}");
         assert!(named.title.is_some(), "{named:?}");
         eprintln!("{named:?}");
+    }
+
+    /// Against the `claude` on this machine, as a token that is no account's:
+    /// refused, rather than answered by this machine's own login, which is
+    /// what says the session's account is the one asked. Ignored, as the one
+    /// above is.
+    #[test]
+    #[ignore]
+    fn the_claude_command_is_asked_as_the_account() {
+        let home = std::env::temp_dir().join(format!("hura-naming-login-{}", std::process::id()));
+        let login =
+            crate::agent_auth::login_for_test(&format!("sk-ant-oat01-{}", "x".repeat(90)), &home);
+        let e = ask_claude("Fix the flaky login test", Some(&login)).unwrap_err();
+        eprintln!("{e}");
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

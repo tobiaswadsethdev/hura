@@ -116,7 +116,7 @@ const FINDS: { page: SettingsPageId; title: string; terms: string }[] = [
   { page: "sessions", title: "Policy", terms: "sandbox network rules" },
   { page: "sessions", title: "Credentials", terms: "providers secrets" },
   { page: "sessions", title: "Named", terms: "names title slug haiku" },
-  { page: "sessions", title: "API key", terms: "anthropic naming" },
+  { page: "sessions", title: "Claude accounts", terms: "anthropic subscription sign in login account claude" },
   { page: "sessions", title: "Run at once", terms: "queue limit" },
   { page: "sessions", title: "Auto-update", terms: "hurad update server" },
   { page: "integrations", title: "MCP servers, skills and secrets", terms: "mcp skills secrets tools" },

@@ -373,13 +373,10 @@ struct ServerSettingsView: View {
                         Text("By Claude Haiku").tag("ai")
                         Text("By the rules").tag("rules")
                     }
-                    NamingKeyRow(server: server, source: view.namingKey) { source in
-                        self.view?.namingKey = source
-                    }
                 } header: {
                     Text("Session names")
                 } footer: {
-                    Text(namingFooter(view.namingKey))
+                    Text("For a session started without a name. Claude Haiku is asked as the account the session runs on; Save writes this.")
                 }
                 Section {
                     Stepper(value: Binding(get: { draft.queueLimit ?? 2 }, set: { draft.queueLimit = $0 }),
@@ -398,15 +395,6 @@ struct ServerSettingsView: View {
                 } footer: {
                     Text("Written to \(view.path)\(view.present ? "" : ", which doesn't exist yet"). Save writes these; the name and notifications above apply at once.")
                 }
-    }
-
-    private func namingFooter(_ source: String) -> String {
-        let key = switch source {
-        case "stored": "The API key is stored on this server and can't be shown again."
-        case "environment": "The API key comes from ANTHROPIC_API_KEY in hurad's environment; one stored here is used instead."
-        default: "With no API key, naming uses the claude command on the server if it's there and signed in."
-        }
-        return "For a session started without a name. \(key) Keys are stored at once; Save writes the rest."
     }
 
     /// A text field over an optional string: empty is nil, the default.
@@ -434,48 +422,6 @@ struct ServerSettingsView: View {
                 let v = try await server.api.setSettings(draft)
                 view = v
                 draft = v.settings
-            } catch {
-                failed = error.userMessage
-            }
-        }
-    }
-}
-
-/// The Anthropic API key naming calls Claude with, in the server's secret
-/// store: per server, and write-only. Stored or forgotten at once, since it
-/// isn't part of the config file Save writes.
-private struct NamingKeyRow: View {
-    let server: Server
-    let source: String
-    let changed: (String) -> Void
-    @State private var value = ""
-    @State private var busy = false
-    @State private var failed: String?
-
-    var body: some View {
-        HStack {
-            SecureField(source == "stored" ? "Stored, paste to replace" : "API key", text: $value)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            if busy {
-                Spinner().foregroundStyle(Color.dim)
-            } else if !value.isEmpty {
-                Button("Store") { change(value.trimmingCharacters(in: .whitespacesAndNewlines)) }
-            } else if source == "stored" {
-                Button("Forget", role: .destructive) { change(nil) }
-            }
-        }
-        .failure($failed)
-    }
-
-    private func change(_ next: String?) {
-        busy = true
-        Task {
-            defer { busy = false }
-            do {
-                _ = try await server.api.secret("ANTHROPIC_API_KEY", value: next)
-                value = ""
-                changed(try await server.api.settings().namingKey)
             } catch {
                 failed = error.userMessage
             }

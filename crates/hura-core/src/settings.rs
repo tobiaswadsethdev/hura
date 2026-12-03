@@ -88,11 +88,6 @@ pub struct SettingsView {
     pub settings: Settings,
     /// [`session::DEFAULT_BRANCH_PREFIX`], for the placeholder.
     pub default_branch_prefix: String,
-    /// Where naming's API key comes from, if anywhere. Not a setting -- the
-    /// key is a secret, set with [`crate::secrets`] -- but this is the screen
-    /// that sets it, and it has to be able to say whether there is one.
-    #[serde(default)]
-    pub naming_key: crate::naming::KeySource,
     /// Whether the server is signed in for each agent, which is what a session
     /// not given the agent's credential by name runs on. A secret too, and
     /// here for the same reason as the naming key. See [`crate::agent_auth`].
@@ -165,7 +160,6 @@ pub fn view(cfg: &Config) -> SettingsView {
         present: cfg.present,
         settings: Settings::from(cfg),
         default_branch_prefix: session::DEFAULT_BRANCH_PREFIX.to_string(),
-        naming_key: crate::naming::key_source(),
         agents: crate::agent_auth::AGENTS
             .iter()
             .map(|a| crate::agent_auth::view(a))
