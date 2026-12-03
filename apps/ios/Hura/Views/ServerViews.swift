@@ -195,20 +195,8 @@ struct ServerView: View {
         .navigationTitle(server.record.name)
         .scrollDismissesKeyboard(.immediately)
         .refreshable { await server.refresh() }
-        // A snooze runs out while nobody touches the list, so the list is
-        // placed again when the soonest one does.
-        .task(id: Triage.nextWake(of: server.sessions, after: now)) {
-            guard let wake = Triage.nextWake(of: server.sessions, after: now) else { return }
-            try? await Task.sleep(for: .seconds(max(1, wake.timeIntervalSinceNow)))
-            if !Task.isCancelled { now = Date() }
-        }
-        // What this phone kept for itself before the server kept it, moved
-        // over once the server's lists are in.
-        .task(id: server.state) { await LocalTriageMigration.run(on: server) }
-        .onChange(of: foldedGroups) { _, ids in FoldedGroups().write(ids, server: server.id) }
-        .onChange(of: folded) { _, names in
-            UserDefaults.standard.set(names.sorted(), forKey: Self.foldedKey(server.id))
-        }
+        .modifier(Keeping(server: server, now: $now, foldedGroups: foldedGroups, folded: folded,
+                          foldedKey: Self.foldedKey(server.id)))
         .toolbar {
             if editMode.isEditing {
                 ToolbarItem(placement: .confirmationAction) {
@@ -1177,3 +1165,33 @@ func agentStatus(_ session: Session, _ report: AgentReport?) -> String {
     }
 }
 
+/// What the server list keeps up to date while it is shown: the time a snooze
+/// runs out, what this phone kept for itself before the server kept it, and
+/// which folders and groups are folded here. Apart from the list's own long
+/// chain of modifiers, which the compiler cannot type-check in reasonable time
+/// with these in it.
+private struct Keeping: ViewModifier {
+    let server: Server
+    @Binding var now: Date
+    let foldedGroups: Set<String>
+    let folded: Set<String>
+    let foldedKey: String
+
+    func body(content: Content) -> some View {
+        content
+            // A snooze runs out while nobody touches the list, so the list is
+            // placed again when the soonest one does.
+            .task(id: Triage.nextWake(of: server.sessions, after: now)) {
+                guard let wake = Triage.nextWake(of: server.sessions, after: now) else { return }
+                try? await Task.sleep(for: .seconds(max(1, wake.timeIntervalSinceNow)))
+                if !Task.isCancelled { now = Date() }
+            }
+            // What this phone kept for itself before the server kept it, moved
+            // over once the server's lists are in.
+            .task(id: server.state) { await LocalTriageMigration.run(on: server) }
+            .onChange(of: foldedGroups) { _, ids in FoldedGroups().write(ids, server: server.id) }
+            .onChange(of: folded) { _, names in
+                UserDefaults.standard.set(names.sorted(), forKey: foldedKey)
+            }
+    }
+}
