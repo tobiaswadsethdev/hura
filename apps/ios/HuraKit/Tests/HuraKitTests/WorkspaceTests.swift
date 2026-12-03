@@ -115,10 +115,13 @@ struct WorkspaceTests {
         server.load(projects: [Project(name: "hura", repo: "r", path: "/p")],
                     sessions: [Session(name: "old", state: "idle", project: "hura", createdAt: 1),
                                Session(name: "new", state: "idle", project: "hura", createdAt: 2),
-                               Session(name: "stray", state: "idle", project: "gone"),
-                               Session(name: "cli", state: "idle")])
+                               Session(name: "stray", state: "idle", project: "gone", repo: "r"),
+                               Session(name: "cli", state: "idle", repo: "r"),
+                               Session(name: "chat", state: "idle")])
         #expect(server.worktrees(in: server.projects[0]).map(\.name) == ["new", "old"])
         #expect(Set(server.unfiled.map(\.name)) == ["stray", "cli"])
+        // No repository is a chat, kept apart from the ones a project lost.
+        #expect(server.chatOnly.map(\.name) == ["chat"])
     }
 
     /// Placed worktrees keep the order they were put in; one nobody has

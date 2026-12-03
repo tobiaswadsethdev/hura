@@ -106,6 +106,9 @@ const CLONE_FILTER: &str = "--filter=blob:none";
 /// race nobody can see should never cost the whole session, so the retry stays.
 pub(crate) fn clone_and_branch(session: &Session, paths: &Paths) -> String {
     let (name, email) = host_git_identity();
+    if session.is_chat_only() {
+        return empty_repository(session, paths, &name, &email);
+    }
 
     let base_branch_arg = match &session.base_branch {
         Some(b) => format!("--branch {} ", sh_quote(b)),
@@ -163,6 +166,39 @@ fi
         filter = CLONE_FILTER,
         tries = CLONE_ATTEMPTS,
         delay = CLONE_RETRY_SECS,
+    )
+}
+
+/// A chat's working copy: nothing to clone, so an empty repository instead,
+/// with one empty commit on its base and the work branch cut from it.
+///
+/// A repository rather than a bare directory because everything that looks at
+/// a session's working copy -- the diff, the files, the git pane -- reads it
+/// through git, and an agent asked to write something down has somewhere to
+/// keep it that those all show. Idempotent, as the clone is: a re-seed finds
+/// the repository and only switches.
+fn empty_repository(session: &Session, paths: &Paths, name: &str, email: &str) -> String {
+    let base = session
+        .base_branch
+        .as_deref()
+        .unwrap_or(crate::session::CHAT_ONLY_BASE);
+    format!(
+        r#"if [ ! -d {repo}/.git ]; then
+  mkdir -p {repo}
+  git -C {repo} init --quiet
+  git -C {repo} symbolic-ref HEAD refs/heads/{base}
+  git -C {repo} -c user.name={gname} -c user.email={gemail} commit --quiet --allow-empty -m 'Start'
+fi
+cd {repo}
+git config user.name {gname}
+git config user.email {gemail}
+{switch}
+"#,
+        repo = sh_quote(&paths.repo),
+        base = sh_quote(base),
+        gname = sh_quote(name),
+        gemail = sh_quote(email),
+        switch = switch_script(session),
     )
 }
 
@@ -838,6 +874,44 @@ mod tests {
             parse_seed_state("pid 41\nstep clone\nfailed 12: fatal: repository not found\n"),
             SeedState::Failed("12: fatal: repository not found".into())
         );
+    }
+
+    /// A chat has nothing to clone: its script makes an empty repository on
+    /// the base, cuts the work branch from it, and can run again over what it
+    /// made. Run for real, since a script is only right if a shell agrees.
+    #[test]
+    fn a_chat_seeds_an_empty_repository_on_its_work_branch() {
+        let mut s = Session::new("talk".into(), String::new(), String::new());
+        s.base_branch = Some(crate::session::CHAT_ONLY_BASE.into());
+        let dir = std::env::temp_dir().join(format!("hura-chat-seed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let paths = Paths {
+            repo: dir.join("repo").display().to_string(),
+            hura: String::new(),
+            boot: String::new(),
+        };
+        let script = format!("set -eu\n{}", clone_and_branch(&s, &paths));
+        assert!(!script.contains("clone"), "{script}");
+        for _ in 0..2 {
+            let out = crate::host::sh().arg("-c").arg(&script).output().unwrap();
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+        let git = |args: &[&str]| {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(&paths.repo)
+                .args(args)
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        assert_eq!(git(&["branch", "--show-current"]), s.work_branch);
+        assert_eq!(git(&["rev-list", "--count", "main"]), "1");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// What the detached script has to do, in the order it has to do it. Each of

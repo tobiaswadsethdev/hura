@@ -46,16 +46,26 @@ export function Facts({ session, usage }: { session: Session; usage: Usage | nul
       {usage ? <Spend usage={usage} /> : <p className="facts-note">Progress shows here once the agent has reported.</p>}
 
       <section>
-        <h4>Worktree</h4>
-        <Fact icon={Branch} label="Branch">
-          <span className="mono">{session.work_branch}</span>
-          <span className="quiet"> from {session.base_branch ?? "the remote's default"}</span>
-        </Fact>
-        <Fact icon={Repo} label="Repo">
-          <span className="mono" title={session.repo}>
-            {repoName(session.repo)}
-          </span>
-        </Fact>
+        <h4>{session.repo ? "Worktree" : "Chat"}</h4>
+        {/* A chat has no repository, and its branch is only the empty one
+            made for it to work in. */}
+        {session.repo ? (
+          <>
+            <Fact icon={Branch} label="Branch">
+              <span className="mono">{session.work_branch}</span>
+              <span className="quiet"> from {session.base_branch ?? "the remote's default"}</span>
+            </Fact>
+            <Fact icon={Repo} label="Repo">
+              <span className="mono" title={session.repo}>
+                {repoName(session.repo)}
+              </span>
+            </Fact>
+          </>
+        ) : (
+          <Fact icon={Repo} label="Repo">
+            <span className="quiet">None: a chat, in an empty directory</span>
+          </Fact>
+        )}
         {session.backend === "worktree" ? (
           <Fact icon={Unsandboxed} label="Not isolated">
             <span className="mono" title={session.workdir ?? undefined}>

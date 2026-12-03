@@ -224,10 +224,21 @@ public final class Server: Identifiable {
         queue.sessions.filter { $0.new.project == project.name }
     }
 
-    /// Sessions waiting to start in no project this server knows.
+    /// Sessions waiting to start in no project this server knows, chats
+    /// apart.
     public var waitingUnfiled: [QueuedSession] {
         let known = Set(projects.map(\.name))
-        return queue.sessions.filter { $0.new.project.map { !known.contains($0) } ?? true }
+        return queue.sessions.filter { w in
+            !w.new.repo.isEmpty && (w.new.project.map { !known.contains($0) } ?? true)
+        }
+    }
+
+    /// Chats waiting to start.
+    public var waitingChatOnly: [QueuedSession] {
+        let known = Set(projects.map(\.name))
+        return queue.sessions.filter { w in
+            w.new.repo.isEmpty && (w.new.project.map { !known.contains($0) } ?? true)
+        }
     }
 
     /// Starts a session later: at `at`, or once the queue has room.
@@ -249,11 +260,22 @@ public final class Server: Identifiable {
         queue = try await client.queueMessage(name, text: text, at: at, repeat: rule)
     }
 
-    /// Sessions that belong to no project this server knows.
+    /// Sessions that belong to no project this server knows, chats apart.
     public var unfiled: [Session] {
         let known = Set(projects.map(\.name))
-        return sessions.filter { $0.project.map { !known.contains($0) } ?? true }
-            .sorted(by: Self.byPlace)
+        return sessions.filter { s in
+            !s.isChatOnly && (s.project.map { !known.contains($0) } ?? true)
+        }
+        .sorted(by: Self.byPlace)
+    }
+
+    /// Chats: sessions with no repository, and so no project.
+    public var chatOnly: [Session] {
+        let known = Set(projects.map(\.name))
+        return sessions.filter { s in
+            s.isChatOnly && (s.project.map { !known.contains($0) } ?? true)
+        }
+        .sorted(by: Self.byPlace)
     }
 
     public func newProject(from repo: LocalRepo) async throws {

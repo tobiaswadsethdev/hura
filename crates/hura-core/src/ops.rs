@@ -735,6 +735,11 @@ impl NewSession {
                     asked_title.or_else(|| session::clean_title(&n)),
                 )
             }
+            // A chat with nothing typed yet has no task and no repository to
+            // be named after, and is a chat.
+            None if session::is_chat_only(&self.repo) && self.task.trim().is_empty() => {
+                (session::unique_name("chat", taken), asked_title)
+            }
             None => {
                 let named = naming::name(&self.task, &self.repo, cfg.naming(), taken)
                     .ok_or("could not work out a name for this session; give it one")?;
@@ -755,6 +760,13 @@ impl NewSession {
             None => format!("{}/{name}", cfg.branch_prefix()),
         };
         session::validate_branch(&branch).map_err(|e| e.to_string())?;
+        let chat_only = session::is_chat_only(&self.repo);
+        if chat_only && (self.worktree || self.pull.is_some()) {
+            return Err(
+                "a session with no repository runs in a sandbox, and has no pull request"
+                    .to_string(),
+            );
+        }
         if self.worktree && !cfg.worktrees {
             return Err("this server does not make worktree sessions;                         `worktrees = true` in its config file turns them on"
                 .to_string());
@@ -763,9 +775,15 @@ impl NewSession {
             name,
             title,
             project: self.project,
-            repo: self.repo,
+            // A chat's repository is made empty in the sandbox, on a branch
+            // of its own: no remote's default or configured base applies.
+            base: if chat_only {
+                Some(session::CHAT_ONLY_BASE.to_string())
+            } else {
+                self.base.or_else(|| cfg.base.clone())
+            },
+            repo: if chat_only { String::new() } else { self.repo },
             task: self.task,
-            base: self.base.or_else(|| cfg.base.clone()),
             branch: Some(branch),
             ticket: self.ticket,
             pull: self.pull,
@@ -969,8 +987,10 @@ pub fn create(
     //
     // Not for a worktree, which never clones: it is added to a checkout that
     // already has its remote, whatever form that takes.
+    //
+    // Nor for a chat, which has no repository to clone.
     match forge::Remote::parse(&draft.repo) {
-        _ if draft.worktree => {}
+        _ if draft.worktree || session::is_chat_only(&draft.repo) => {}
         Ok(_) => {}
         Err(e @ (forge::Error::Ssh(_) | forge::Error::Incomplete { .. })) => {
             return Err(e.to_string());
@@ -2889,9 +2909,9 @@ mod tests {
     }
 
     /// With no task to slug, the repository names the session -- and with
-    /// neither, the client is told rather than handed a session called nothing.
+    /// neither, it is a chat with nothing said yet, and called one.
     #[test]
-    fn with_no_task_the_repository_names_it_and_with_neither_it_refuses() {
+    fn with_no_task_the_repository_names_it_and_with_neither_it_is_a_chat() {
         let cfg = crate::config::Config::default();
         let draft = NewSession {
             name: None,
@@ -2903,8 +2923,40 @@ mod tests {
         .expect("the repository should have named it");
         assert_eq!(draft.name, "thing");
 
-        let err = NewSession::default().into_draft(&cfg, &[]).unwrap_err();
-        assert!(err.contains("name"), "{err}");
+        let chat = NewSession::default()
+            .into_draft(&cfg, &["chat".into()])
+            .unwrap();
+        assert_eq!(chat.name, "chat-2");
+    }
+
+    /// A session with no repository is a chat: in a sandbox, on an empty
+    /// repository of its own, so no configured base, worktree or pull request
+    /// can apply to it.
+    #[test]
+    fn a_session_with_no_repository_is_a_chat_in_a_sandbox() {
+        let cfg = crate::config::Config {
+            base: Some("develop".into()),
+            worktrees: true,
+            ..Default::default()
+        };
+        let draft = NewSession {
+            repo: "  ".into(),
+            task: "What is a monad?".into(),
+            ..Default::default()
+        }
+        .into_draft(&cfg, &[])
+        .unwrap();
+        assert_eq!(draft.repo, "");
+        assert_eq!(draft.base.as_deref(), Some(session::CHAT_ONLY_BASE));
+        assert!(!draft.worktree);
+
+        let err = NewSession {
+            worktree: true,
+            ..Default::default()
+        }
+        .into_draft(&cfg, &[])
+        .unwrap_err();
+        assert!(err.contains("sandbox"), "{err}");
     }
 
     /// A name that is not a slug is words, and becomes the title -- so a

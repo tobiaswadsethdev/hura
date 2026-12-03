@@ -22,15 +22,23 @@ struct FactsPane: View {
                     }
                 }
                 progress
-                Section("Worktree") {
-                    LabeledContent("Branch") {
-                        VStack(alignment: .trailing) {
-                            Text(session.workBranch).font(.footnote)
-                            Text("from \(session.baseBranch ?? "the remote's default")").font(.caption).foregroundStyle(.secondary)
+                Section(session.isChatOnly ? "Chat" : "Worktree") {
+                    // A chat has no repository, and its branch is only the
+                    // empty one made for it to work in.
+                    if session.isChatOnly {
+                        LabeledContent("Repository") {
+                            Text("None: a chat, in an empty directory").font(.footnote).foregroundStyle(.secondary)
                         }
-                    }
-                    LabeledContent("Repository") {
-                        Text(repoName(session.repo)).font(.footnote)
+                    } else {
+                        LabeledContent("Branch") {
+                            VStack(alignment: .trailing) {
+                                Text(session.workBranch).font(.footnote)
+                                Text("from \(session.baseBranch ?? "the remote's default")").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        LabeledContent("Repository") {
+                            Text(repoName(session.repo)).font(.footnote)
+                        }
                     }
                     if session.isWorktree {
                         LabeledContent("Runs") {

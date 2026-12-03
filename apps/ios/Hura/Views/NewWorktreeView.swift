@@ -22,9 +22,10 @@ enum WorkOrigin: Hashable {
 }
 
 struct NewWorktreeView: View {
-    /// The server it was opened from, and the project there.
+    /// The server it was opened from, and the project there: `nil` for a
+    /// chat, with no project and no code behind it.
     private let opened: Server
-    private let project: Project
+    private let project: Project?
     var origin: WorkOrigin?
     /// Opens the new worktree once it exists, on the server it was started
     /// on, which the draft's server chip may have moved from `opened`.
@@ -38,6 +39,9 @@ struct NewWorktreeView: View {
     /// Another of the server's projects, picked in the headline, or the one
     /// the draft went to on another server.
     @State private var picked: Project?
+    /// No project picked in the headline: a chat. Starts as whether it was
+    /// opened as one.
+    @State private var chatting: Bool
     @State private var options: NewOptions?
     @State private var facts: Facts?
     @State private var task = ""
@@ -76,14 +80,15 @@ struct NewWorktreeView: View {
     /// Given only the name, as it always was. A caller that opens the name on
     /// the server it passed in goes to the wrong one once the draft has moved
     /// to another, so the app's own callers take the server as well.
-    init(server: Server, project: Project, origin: WorkOrigin? = nil, onCreated: @escaping (String) -> Void = { _ in }) {
+    init(server: Server, project: Project?, origin: WorkOrigin? = nil, onCreated: @escaping (String) -> Void = { _ in }) {
         self.init(server: server, project: project, origin: origin) { _, name in onCreated(name) }
     }
 
     /// `onCreated` is given the server the worktree was started on, and its name.
-    init(server: Server, project: Project, origin: WorkOrigin? = nil, onCreated: @escaping (Server, String) -> Void) {
+    init(server: Server, project: Project?, origin: WorkOrigin? = nil, onCreated: @escaping (Server, String) -> Void) {
         opened = server
         self.project = project
+        _chatting = State(initialValue: project == nil)
         self.origin = origin
         created = onCreated
     }
@@ -91,7 +96,11 @@ struct NewWorktreeView: View {
     /// The server it starts on.
     private var server: Server { moved ?? opened }
 
-    private var current: Project { picked ?? project }
+    /// `nil` while it is a chat.
+    private var current: Project? { chatting ? nil : picked ?? project }
+    /// No repository: an empty directory in a sandbox, so no base, no
+    /// checkout to read and no worktree.
+    private var chat: Bool { current == nil }
 
     var body: some View {
         NavigationStack {
@@ -104,7 +113,7 @@ struct NewWorktreeView: View {
                         strip
                         status
                     }
-                    if options != nil, worktree { worktreeNote }
+                    if options != nil, worktree, !chat { worktreeNote }
                     if more { moreRows }
                 }
                 .padding(.horizontal, 16)
@@ -124,7 +133,7 @@ struct NewWorktreeView: View {
             // Again for each project picked, and each server: the checkout
             // says the base and the toolchains, and the project its own
             // defaults.
-            .task(id: "\(server.id)/\(current.name)") { await load() }
+            .task(id: "\(server.id)/\(current?.name ?? "")") { await load() }
         }
     }
 
@@ -134,11 +143,15 @@ struct NewWorktreeView: View {
     /// server's others, as T3 Code's is. A pull request's draft is its
     /// repository's, so it stays put.
     private var headline: some View {
-        let choosable = !isPull && server.projects.count > 1
+        // A ticket's or a pull request's work is in its repository.
+        let offersChat = origin == nil
+        let choosable = !isPull && server.projects.count + (offersChat ? 1 : 0) > 1
+        let lead = chat ? "What should we talk about " : "What should we build in "
+        let place = current?.name ?? "without a project"
         // The chevron and the mark held to the name by a space that does not
         // break, so a long name never leaves them on a line of their own.
-        let words = Text("What should we build in ").foregroundStyle(.dim)
-            + Text(current.name).foregroundStyle(.ink)
+        let words = Text(lead).foregroundStyle(.dim)
+            + Text(place).foregroundStyle(.ink)
             + Text(choosable ? "\u{00A0}\(Image(systemName: "chevron.down"))" : "").font(.title3.weight(.semibold))
                 .foregroundStyle(.dimmer)
             + Text("?").foregroundStyle(.dim)
@@ -146,8 +159,17 @@ struct NewWorktreeView: View {
             ForEach(server.projects) { p in
                 Button {
                     picked = p
+                    chatting = false
                 } label: {
-                    if p.name == current.name { Label(p.name, systemImage: "checkmark") } else { Text(p.name) }
+                    if p.name == current?.name { Label(p.name, systemImage: "checkmark") } else { Text(p.name) }
+                }
+            }
+            if offersChat {
+                Divider()
+                Button {
+                    chatting = true
+                } label: {
+                    if chat { Label("No Project", systemImage: "checkmark") } else { Text("No Project") }
                 }
             }
         } label: {
@@ -157,7 +179,7 @@ struct NewWorktreeView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .disabled(!choosable || busy)
-        .accessibilityLabel("What should we build in \(current.name)?")
+        .accessibilityLabel("\(lead)\(place)?")
         .accessibilityHint(choosable ? "Picks another project" : "")
     }
 
@@ -185,7 +207,8 @@ struct NewWorktreeView: View {
             }
             // Said, because nothing else here does: this is the agent's first
             // prompt, sent the moment the clone finishes.
-            TextField("Describe the task. It starts on it once the \(worktree ? "worktree" : "sandbox") is ready; sent empty, the agent waits.",
+            TextField(chat ? "Ask anything. There is no code here, only a sandbox to work in; sent empty, the agent waits."
+                           : "Describe the task. It starts on it once the \(worktree ? "worktree" : "sandbox") is ready; sent empty, the agent waits.",
                       text: $task, axis: .vertical)
                 .lineLimit(3...12)
                 .focused($typing)
@@ -360,20 +383,22 @@ struct NewWorktreeView: View {
             HStack(spacing: 6) {
                 if model.servers.count > 1 { serverChip }
 
-                Menu {
-                    Choice(title: "Sandbox", note: "Its own VM, under a policy", on: !worktree) { worktree = false }
-                    Choice(title: "Worktree", note: "On the server, as its user", on: worktree) { worktree = true }
-                } label: {
-                    Chip(glyph: worktree ? .unsandboxed : nil, systemImage: "shippingbox",
-                         text: worktree ? "Worktree" : "Sandbox", tint: worktree ? .attention : nil)
-                }
-                // This server's config allows only sandboxes.
-                .disabled(options?.worktrees != true)
-                .accessibilityLabel("Runs in: \(worktree ? "Worktree" : "Sandbox")")
+                if !chat {
+                    Menu {
+                        Choice(title: "Sandbox", note: "Its own VM, under a policy", on: !worktree) { worktree = false }
+                        Choice(title: "Worktree", note: "On the server, as its user", on: worktree) { worktree = true }
+                    } label: {
+                        Chip(glyph: worktree ? .unsandboxed : nil, systemImage: "shippingbox",
+                             text: worktree ? "Worktree" : "Sandbox", tint: worktree ? .attention : nil)
+                    }
+                    // This server's config allows only sandboxes.
+                    .disabled(options?.worktrees != true)
+                    .accessibilityLabel("Runs in: \(worktree ? "Worktree" : "Sandbox")")
 
-                FieldChip(glyph: .branch, placeholder: "Default branch", text: $base, mono: true)
-                    .disabled(isPull || options == nil)
-                    .accessibilityLabel(isPull ? "Merges into" : "Base branch")
+                    FieldChip(glyph: .branch, placeholder: "Default branch", text: $base, mono: true)
+                        .disabled(isPull || options == nil)
+                        .accessibilityLabel(isPull ? "Merges into" : "Base branch")
+                }
 
                 Menu {
                     ForEach(options?.policies ?? [], id: \.spec) { p in
@@ -413,7 +438,7 @@ struct NewWorktreeView: View {
         Menu {
             ForEach(model.servers) { s in
                 Choice(title: s.record.name, note: serverNote(s), on: s.id == server.id) { move(to: s) }
-                    .disabled(s.state != .online || project(on: s) == nil)
+                    .disabled(s.state != .online || (!chat && project(on: s) == nil))
             }
         } label: {
             Chip(glyph: .server, text: server.record.name)
@@ -425,16 +450,20 @@ struct NewWorktreeView: View {
     /// Why another server can't take the draft, said under its name.
     private func serverNote(_ s: Server) -> String? {
         if s.state != .online { return s.state.label }
-        if project(on: s) == nil { return isPull ? "No project clones this repository" : "No projects" }
+        if !chat, project(on: s) == nil { return isPull ? "No project clones this repository" : "No projects" }
         return nil
     }
 
     private func project(on s: Server) -> Project? {
-        DraftMove.project(like: current, in: s.projects, sameRepo: isPull)
+        guard let current else { return nil }
+        return DraftMove.project(like: current, in: s.projects, sameRepo: isPull)
     }
 
     private func move(to s: Server) {
-        guard s.id != server.id, s.state == .online, let there = project(on: s) else { return }
+        guard s.id != server.id, s.state == .online else { return }
+        // A chat goes as it is: it has no project to find there.
+        let there = project(on: s)
+        guard chat || there != nil else { return }
         // That server's answers, not this one's: its options and the checkout
         // are fetched again for the project there.
         options = nil
@@ -482,7 +511,7 @@ struct NewWorktreeView: View {
     /// agent is a process of the server user's, with their files, their
     /// credentials and the whole network.
     private var worktreeNote: some View {
-        Label("A git worktree of \(current.path) on the server. The agent runs there as the server's user, "
+        Label("A git worktree of \(current?.path ?? "the checkout") on the server. The agent runs there as the server's user, "
               + "with its files, credentials and network, and no policy. Its skills and MCP servers are that user's own.",
               glyph: .unsandboxed)
             .font(.footnote)
@@ -611,15 +640,18 @@ struct NewWorktreeView: View {
             var pullBase: String?
             if case let .pull(p, _)? = origin { pullBase = p.base }
             var checkout: Picked?
-            do {
-                checkout = try await server.api.inspect(path: current.path, branch: pullBase)
-            } catch {
-                self.error = error.userMessage
+            // A chat has no checkout to read.
+            if let current {
+                do {
+                    checkout = try await server.api.inspect(path: current.path, branch: pullBase)
+                } catch {
+                    self.error = error.userMessage
+                }
             }
             facts = checkout?.facts
-            let chosen = DraftDefaults(project: current.defaults, options: o, checkout: checkout, pullBase: pullBase)
+            let chosen = DraftDefaults(project: current?.defaults ?? .init(), options: o, checkout: checkout, pullBase: pullBase)
             agentInterface = chosen.interface
-            worktree = chosen.worktree
+            worktree = chosen.worktree && !chat
             policy = chosen.policy
             base = chosen.base
             toolchains = Set(chosen.toolchains)
@@ -668,12 +700,13 @@ struct NewWorktreeView: View {
             let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
             return t.isEmpty ? nil : t
         }
-        let session = NewSession(project: current.name, name: trimmed(name), repo: current.repo, task: task,
-                                 base: trimmed(base), branch: trimmed(branch), policy: policy,
+        // Empty for a chat, which the server makes an empty repository for.
+        let session = NewSession(project: current?.name, name: trimmed(name), repo: current?.repo ?? "", task: task,
+                                 base: chat ? nil : trimmed(base), branch: trimmed(branch), policy: policy,
                                  providers: options.providers.map(\.name).filter(providers.contains),
                                  toolchains: options.toolchains.map(\.name).filter(toolchains.contains),
                                  interface: agentInterface, ticket: ticketOrigin, pull: pullOrigin,
-                                 worktree: worktree, model: startModel.isEmpty ? nil : startModel,
+                                 worktree: worktree && !chat, model: startModel.isEmpty ? nil : startModel,
                                  files: options.taskFiles == true ? attached : [])
         let target = server
         Task {

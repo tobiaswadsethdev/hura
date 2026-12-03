@@ -64,7 +64,12 @@ agent_port?: number | null,
  * Name of the tmux session inside the sandbox. Stored rather than assumed
  * so an older session keeps working if the default ever changes.
  */
-tmux: string, repo: string, 
+tmux: string, 
+/**
+ * The clone URL. Empty for a chat with no code behind it, whose sandbox
+ * starts in an empty directory instead; see [`Session::is_chat_only`].
+ */
+repo: string, 
 /**
  * The project this worktree belongs to, by name. `None` for a session
  * created before projects existed, or from the command line, which does

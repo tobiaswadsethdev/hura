@@ -9,7 +9,8 @@
 // Worktrees whose session records no project -- everything created from the
 // terminal, which has none -- are grouped by their clone URL at the bottom
 // rather than hidden or forced into one. `hura new` is not going away, and a
-// worktree started from it should still be reachable here.
+// worktree started from it should still be reachable here. Chats, which have
+// no repository at all, are one group of their own among those.
 //
 // The shape of a row is a Mail message's, and deliberately: two lines, with
 // the agent's state in a fixed column to the left. The name and how old it is
@@ -49,6 +50,7 @@ import { AgentMark } from "./agents";
 import { Button } from "./ui/button";
 import {
   Branch,
+  Chat as ChatGlyph,
   Copy,
   Disclosure,
   Edit,
@@ -77,6 +79,8 @@ import {
 export type Group = {
   /// The project, or `null` for the by-repository groups at the bottom.
   project: Project | null;
+  /// The group of sessions with no repository: chats, with no code behind them.
+  chats?: boolean;
   label: string;
   hint: string;
   worktrees: Session[];
@@ -106,7 +110,8 @@ export function group(projects: Project[], sessions: Session[], queued: QueuedSe
   for (const repo of [...new Set(repos)].sort()) {
     groups.push({
       project: null,
-      label: shortRepo(repo),
+      chats: repo === "",
+      label: repo === "" ? "Chats" : shortRepo(repo),
       hint: repo,
       worktrees: loose.filter((s) => s.repo === repo).sort(byPlace),
       waiting: looseQueued.filter((q) => q.new.repo === repo),
@@ -248,6 +253,7 @@ export function Tree({
   pulls,
   onPull,
   onNewWorktree,
+  onNewChat,
   onForget,
   onDestroy,
   onRename,
@@ -279,6 +285,8 @@ export function Tree({
   pulls: Pull[];
   onPull: (pull: Pull) => void;
   onNewWorktree: (project: Project) => void;
+  /// Start a chat with no project, from the chats' group.
+  onNewChat: () => void;
   onForget: (project: Project) => void;
   onDestroy: (session: Session) => void;
   /// Give a worktree a new title. Blank takes it away, and the slug shows.
@@ -427,7 +435,9 @@ export function Tree({
                       "separator" as const,
                     ]
                   : []),
-                { label: "Copy Repository URL", icon: Copy, hint: g.hint, run: () => copy(g.hint) },
+                g.chats
+                  ? { label: "New Chat", icon: Plus, run: onNewChat }
+                  : { label: "Copy Repository URL", icon: Copy, hint: g.hint, run: () => copy(g.hint) },
                 ...(project
                   ? [
                       "separator" as const,
@@ -464,13 +474,17 @@ export function Tree({
               >
                 {project ? (
                   <ProjectMonogram name={project} />
+                ) : g.chats ? (
+                  <ChatGlyph className="size-4 shrink-0 text-sidebar-muted-foreground" />
                 ) : (
                   <Branch className="size-4 shrink-0 text-sidebar-muted-foreground" />
                 )}
                 <span
                   className={cn(
                     "min-w-0 flex-1 truncate",
-                    project ? "text-sm font-medium text-sidebar-foreground/90" : "font-mono text-xs text-sidebar-muted-foreground",
+                    project || g.chats
+                      ? "text-sm font-medium text-sidebar-foreground/90"
+                      : "font-mono text-xs text-sidebar-muted-foreground",
                   )}
                 >
                   {g.label}
@@ -495,6 +509,13 @@ export function Tree({
                     aria-label={`New worktree in ${g.project.name}`}
                     onClick={() => onNewWorktree(g.project!)}
                   >
+                    <Plus />
+                  </Button>
+                </span>
+              )}
+              {g.chats && (
+                <span className="absolute inset-y-0 right-6 flex items-center opacity-0 group-hover/folder:opacity-100 focus-within:opacity-100">
+                  <Button size="icon-xs" variant="ghost-muted" title="New Chat" aria-label="New chat" onClick={onNewChat}>
                     <Plus />
                   </Button>
                 </span>
@@ -934,7 +955,8 @@ function Worktree({
         { label: "Move Down", icon: MoveDown, disabled: last, run: () => onMove(1) },
         "separator",
         { label: "Copy Name", icon: Copy, hint: s.name, run: () => copy(s.name) },
-        { label: "Copy Branch", icon: Branch, hint: branch, run: () => copy(branch) },
+        // A chat's branch is the empty repository's, and nobody's business.
+        ...(s.repo ? [{ label: "Copy Branch", icon: Branch, hint: branch, run: () => copy(branch) }] : []),
         ...(pull ? [{ label: `Open ${pullName(pull)}`, icon: PullRequest, run: () => onPull(pull) }] : []),
         "separator",
         {
@@ -985,14 +1007,14 @@ function Worktree({
                   {project}
                 </span>
               </>
-            ) : (
+            ) : s.repo ? (
               <>
                 <Branch className="size-3.5 shrink-0 text-sidebar-secondary-label" />
                 <span className="min-w-0 flex-1 truncate text-xs text-sidebar-secondary-label" title={branch}>
                   {branch}
                 </span>
               </>
-            )}
+            ) : null}
             {status ? (
               <span className={cn("ml-auto inline-flex shrink-0 items-center gap-1 text-xs font-medium", WHILE_CONTROLS_HIDDEN, status.className)}>
                 <status.icon aria-hidden className="size-4 shrink-0" />

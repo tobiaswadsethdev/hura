@@ -57,6 +57,10 @@ import type { PullStart } from "./Pull";
 import { Pill } from "./Pill";
 import { CADENCES, type Cadence, otherClock, repeatOf } from "./repeats";
 
+/// What a draft is in when it is in no project: a chat, with no repository
+/// behind it, whose sandbox starts in an empty directory.
+export const CHAT = "chat" as const;
+
 /// A new worktree, as T3 Code starts a thread: no dialog, but the workspace
 /// itself, empty, with what to build asked over a composer, and sending it
 /// the start. Where it runs and the rest sit in a strip at the composer's
@@ -82,8 +86,9 @@ export function NewWorktreeDraft({
   onServer: (server: string) => void;
   /// Every project, for the headline's picker.
   projects: Project[];
-  project: Project;
-  onProject: (project: Project) => void;
+  /// `null` for a chat with no project.
+  project: Project | null;
+  onProject: (project: Project | null) => void;
   /// Whether the server can start one again and again: one whose queue says
   /// its clock (`utc_offset`). See `repeats.ts`.
   canRepeat: boolean;
@@ -118,7 +123,7 @@ export function NewWorktreeDraft({
       {/* Keyed by the project, so another one is a fresh draft with its own
           checkout's answers rather than the last one's. */}
       <Form
-        key={project.name}
+        key={project?.name ?? CHAT}
         server={server}
         servers={servers}
         onServer={onServer}
@@ -159,8 +164,8 @@ function Form({
   servers: string[];
   onServer: (server: string) => void;
   projects: Project[];
-  onProject: (project: Project) => void;
-  project: Project;
+  onProject: (project: Project | null) => void;
+  project: Project | null;
   canRepeat: boolean;
   from: Task | null;
   fromPull: { pull: PullRequest; mode: PullStart } | null;
@@ -228,13 +233,16 @@ function Form({
   const [picked, setPicked] = useState<Picked | null>(null);
 
   // The project's own defaults over the server's: see Settings, Projects.
-  const own = project.defaults ?? {};
+  const own = project?.defaults ?? {};
+  // No repository: an empty directory in a sandbox, so no base, no checkout
+  // to read and no worktree.
+  const chat = project === null;
 
   useEffect(() => {
     if (!options) return;
     setPolicy(own.policy ?? options.default_policy);
     setAgentInterface(own.interface ?? options.default_interface);
-    if (own.worktree != null && options.worktrees) setWorktree(own.worktree);
+    if (own.worktree != null && options.worktrees && !chat) setWorktree(own.worktree);
     // The project's are read once, with the server's: it is keyed by the
     // project, so another one is another form.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -270,6 +278,7 @@ function Form({
   // runtime call on the server, which is why it happens once, here, and not for
   // every row of the picker.
   useEffect(() => {
+    if (!project) return;
     let live = true;
     api
       // The project stores a path; which branch that checkout is on is a fact
@@ -286,7 +295,7 @@ function Form({
     return () => {
       live = false;
     };
-  }, [server, project.path, fromPull]);
+  }, [server, project?.path, fromPull]);
 
   const toggle = (list: string[], set: (v: string[]) => void, value: string) =>
     set(list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
@@ -311,7 +320,7 @@ function Form({
       if (mine.length > 0) await api.uploadSkills(server);
 
       const session = {
-        project: project.name,
+        project: project?.name ?? null,
         branch: branch || null,
         // A note on the session of where the work came from.
         ticket: from ? ticketOf(from) : null,
@@ -324,15 +333,16 @@ function Form({
         // are the title, with a slug made from them.
         name: name.trim() || null,
         title: null,
-        repo: project.repo,
+        // Empty for a chat, which the server makes an empty repository for.
+        repo: project?.repo ?? "",
         task,
-        base: base.trim() || null,
+        base: chat ? null : base.trim() || null,
         policy,
         providers,
         toolchains,
         start: true,
         interface: agentInterface,
-        worktree,
+        worktree: worktree && !chat,
         model,
         files: files.map(({ name, mime, data }) => ({ name, mime, data })),
       };
@@ -399,8 +409,15 @@ function Form({
   return (
     <div className="draft-stage">
       <h1 className="draft-headline">
-        <span>What should we build in</span>
-        <ProjectPicker project={project} projects={projects} onProject={onProject} locked={fromPull !== null} />
+        <span>{chat ? "What should we talk about" : "What should we build in"}</span>
+        <ProjectPicker
+          project={project}
+          projects={projects}
+          onProject={onProject}
+          locked={fromPull !== null}
+          // A ticket's work is in its repository.
+          chat={from === null && fromPull === null}
+        />
         <span className="draft-q">?</span>
       </h1>
 
@@ -459,7 +476,11 @@ function Form({
               value={task}
               // Said, because nothing else here does: this is the agent's
               // first prompt, sent the moment the clone finishes.
-              placeholder={`Describe the task. It starts on it once the ${worktree ? "worktree" : "sandbox"} is ready; sent empty, the agent waits.`}
+              placeholder={
+                chat
+                  ? "Ask anything. There is no code here, only a sandbox to work in; sent empty, the agent waits."
+                  : `Describe the task. It starts on it once the ${worktree ? "worktree" : "sandbox"} is ready; sent empty, the agent waits.`
+              }
               onChange={(e) => setTask(e.target.value)}
               // A screenshot on the clipboard is a file to send rather than
               // text to type, as in a chat's composer.
@@ -612,38 +633,42 @@ function Form({
                 <span className="draft-sep" aria-hidden />
               </>
             )}
-            <MenuControl
-              small
-              icon={worktree ? Unsandboxed : Sandbox}
-              label={worktree ? "Worktree" : "Sandbox"}
-              title={
-                options && !options.worktrees
-                  ? "Where the agent runs: this server's config allows only sandboxes"
-                  : "Where the agent runs"
-              }
-              disabled={!options?.worktrees}
-              items={() => [
-                { label: "Sandbox", hint: "Its own VM, under a policy", checked: !worktree, run: () => setWorktree(false) },
-                { label: "Worktree", hint: "On the server, as you", checked: worktree, run: () => setWorktree(true) },
-              ]}
-            />
-            <span className="draft-sep" aria-hidden />
-            <label
-              className="draft-field"
-              title={fromPull ? "The branch the pull request merges into" : "Base branch (the remote's default when blank)"}
-            >
-              <Branch />
-              <input
-                value={base}
-                // As wide as what it says, as T3 Code's branch picker is.
-                style={{ width: `${Math.max(base.length, base ? 1 : "Default branch".length) + 1}ch` }}
-                placeholder="Default branch"
-                spellCheck={false}
-                readOnly={fromPull !== null}
-                onChange={(e) => setBase(e.target.value)}
-              />
-            </label>
-            <span className="draft-sep" aria-hidden />
+            {!chat && (
+              <>
+                <MenuControl
+                  small
+                  icon={worktree ? Unsandboxed : Sandbox}
+                  label={worktree ? "Worktree" : "Sandbox"}
+                  title={
+                    options && !options.worktrees
+                      ? "Where the agent runs: this server's config allows only sandboxes"
+                      : "Where the agent runs"
+                  }
+                  disabled={!options?.worktrees}
+                  items={() => [
+                    { label: "Sandbox", hint: "Its own VM, under a policy", checked: !worktree, run: () => setWorktree(false) },
+                    { label: "Worktree", hint: "On the server, as you", checked: worktree, run: () => setWorktree(true) },
+                  ]}
+                />
+                <span className="draft-sep" aria-hidden />
+                <label
+                  className="draft-field"
+                  title={fromPull ? "The branch the pull request merges into" : "Base branch (the remote's default when blank)"}
+                >
+                  <Branch />
+                  <input
+                    value={base}
+                    // As wide as what it says, as T3 Code's branch picker is.
+                    style={{ width: `${Math.max(base.length, base ? 1 : "Default branch".length) + 1}ch` }}
+                    placeholder="Default branch"
+                    spellCheck={false}
+                    readOnly={fromPull !== null}
+                    onChange={(e) => setBase(e.target.value)}
+                  />
+                </label>
+                <span className="draft-sep" aria-hidden />
+              </>
+            )}
             <MenuControl
               small
               icon={Policy}
@@ -696,7 +721,7 @@ function Form({
       {/* Said where the choice is made, because nothing afterwards stops it:
           the agent is a process of the server user's, with their files, their
           credentials and the whole network. */}
-      {options && worktree && (
+      {options && worktree && project && (
         <div className="draft-note">
           <p className="unsandboxed-note">
             <Unsandboxed />
@@ -771,31 +796,47 @@ function Form({
 }
 
 /// The project in the headline, and the menu of the others: T3 Code's.
+/// Under them, no project at all, for a chat.
 function ProjectPicker({
   project,
   projects,
   onProject,
   locked,
+  chat,
 }: {
-  project: Project;
+  project: Project | null;
   projects: Project[];
-  onProject: (project: Project) => void;
+  onProject: (project: Project | null) => void;
   /// A pull request's draft is its repository's.
   locked: boolean;
+  /// Whether no project is one of the choices.
+  chat: boolean;
 }) {
   const menu = useButtonMenu();
-  const choosable = !locked && projects.length > 1;
+  const choices = projects.length + (chat ? 1 : 0);
+  const choosable = !locked && choices > 1;
   return (
     <button
       className="draft-project"
       disabled={!choosable}
       title={locked ? "The pull request's repository" : choosable ? "Another Project" : undefined}
       aria-haspopup={choosable ? "menu" : undefined}
-      onClick={menu(() =>
-        projects.map((p) => ({ label: p.name, checked: p.name === project.name, run: () => onProject(p) })),
-      )}
+      onClick={menu(() => [
+        ...projects.map((p) => ({ label: p.name, checked: p.name === project?.name, run: () => onProject(p) })),
+        ...(chat
+          ? [
+              ...(projects.length > 0 ? ["separator" as const] : []),
+              {
+                label: "No Project",
+                hint: "Just a chat, with no code behind it",
+                checked: project === null,
+                run: () => onProject(null),
+              },
+            ]
+          : []),
+      ])}
     >
-      {project.name}
+      {project ? project.name : "without a project"}
       {choosable && <Disclosure aria-hidden />}
     </button>
   );
