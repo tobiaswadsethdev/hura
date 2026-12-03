@@ -460,6 +460,23 @@ pub struct Session {
     /// set on one machine is the order on every other.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rank: Option<u32>,
+    /// Pinned, settled or snoozed. See [`crate::triage`]; on the record for
+    /// the reason the rank is.
+    #[serde(default, skip_serializing_if = "crate::triage::Triage::is_empty")]
+    pub triage: crate::triage::Triage,
+    /// The group within its project this worktree is in, by the group's id.
+    /// One that is not among its project's groups counts for nothing, so a
+    /// group's going leaves nothing to tidy. See [`crate::projects::Group`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// When it was put to sleep, in epoch seconds: a settled session whose
+    /// agent had stopped, whose sandbox has been stopped or whose processes
+    /// have been ended so it holds nothing while it is out of the way. See
+    /// [`crate::ops::hibernate`]. Nothing polls it while this is set; it is
+    /// woken by being unsettled.
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hibernated: Option<u64>,
     /// Where this session runs. See [`Kind`]; a record without it is a
     /// sandbox, which every session was until the server could say otherwise.
     #[serde(default)]
@@ -640,6 +657,9 @@ impl Session {
             name,
             title: None,
             rank: None,
+            triage: crate::triage::Triage::default(),
+            group: None,
+            hibernated: None,
             repo,
             project: None,
             base_branch: None,

@@ -3,6 +3,7 @@ import type { Against } from "./Against";
 import type { AgentAuthOp } from "./AgentAuthOp";
 import type { ChatDecision } from "./ChatDecision";
 import type { GitOp } from "./GitOp";
+import type { GroupChange } from "./GroupChange";
 import type { Loopback } from "./Loopback";
 import type { McpOp } from "./McpOp";
 import type { NewComment } from "./NewComment";
@@ -15,6 +16,7 @@ import type { Repeat } from "./Repeat";
 import type { Route } from "./Route";
 import type { Settings } from "./Settings";
 import type { SkillUpload } from "./SkillUpload";
+import type { TriageChange } from "./TriageChange";
 
 /**
  * Something a client asks the server to do.
@@ -22,7 +24,7 @@ import type { SkillUpload } from "./SkillUpload";
  * Tagged by `op` rather than positionally, so a message stays readable in a log
  * and an unknown variant is a name rather than an index.
  */
-export type Request = { "op": "ls" } | { "op": "poll", name: string, } | { "op": "diff", name: string, } | { "op": "policy", name: string, } | { "op": "events", name: string, } | { "op": "allow", name: string, endpoint: string, everywhere: boolean, } | { "op": "allow-paths", name: string, endpoint: string, routes: Array<Route>, everywhere: boolean, } | { "op": "block", name: string, endpoint: string, everywhere: boolean, } | { "op": "watch", name: string, endpoint: string, } | { "op": "unlist", name: string, endpoint: string, } | { "op": "remove-rule", name: string, id: string, } | { "op": "projects" } | { "op": "new-project" } & NewProject | { "op": "forget-project", name: string, } | { "op": "reorder-projects", names: Array<string>, } | { "op": "set-project-defaults", name: string, defaults: ProjectDefaults, } | { "op": "repos" } | { "op": "inspect", path: string, 
+export type Request = { "op": "ls" } | { "op": "poll", name: string, } | { "op": "diff", name: string, } | { "op": "policy", name: string, } | { "op": "events", name: string, } | { "op": "allow", name: string, endpoint: string, everywhere: boolean, } | { "op": "allow-paths", name: string, endpoint: string, routes: Array<Route>, everywhere: boolean, } | { "op": "block", name: string, endpoint: string, everywhere: boolean, } | { "op": "watch", name: string, endpoint: string, } | { "op": "unlist", name: string, endpoint: string, } | { "op": "remove-rule", name: string, id: string, } | { "op": "projects" } | { "op": "new-project" } & NewProject | { "op": "forget-project", name: string, } | { "op": "reorder-projects", names: Array<string>, } | { "op": "set-project-defaults", name: string, defaults: ProjectDefaults, } | { "op": "group", project: string, change: GroupChange, } | { "op": "repos" } | { "op": "inspect", path: string, 
 /**
  * The branch to measure against; `None` means the checkout's own.
  */
@@ -48,4 +50,4 @@ key: string, remarks: Array<PullRemark>, } | { "op": "answer", name: string, id:
  * Said again and again: see `hura_core::queue`. Offered, as a
  * repeating worktree is, only by a server whose queue says its clock.
  */
-repeat?: Repeat | null, } | { "op": "destroy", name: string, } | { "op": "retitle", name: string, title: string, } | { "op": "reorder-sessions", names: Array<string>, } | { "op": "integrations" } | { "op": "mcp", name: string, action: McpOp, } | { "op": "secret", name: string, value: string | null, } | { "op": "upload-skills", skills: Array<SkillUpload>, } | { "op": "forget-skill", name: string, } | { "op": "settings" } | { "op": "set-settings" } & Settings | { "op": "agent-auth", agent: string, action: AgentAuthOp, } | { "op": "push-configure" } & PushRoute | { "op": "push-status" } | { "op": "push-remove" } | { "op": "push-test" };
+repeat?: Repeat | null, } | { "op": "destroy", name: string, } | { "op": "retitle", name: string, title: string, } | { "op": "reorder-sessions", names: Array<string>, } | { "op": "triage", name: string, change: TriageChange, } | { "op": "set-group", names: Array<string>, group: string | null, } | { "op": "integrations" } | { "op": "mcp", name: string, action: McpOp, } | { "op": "secret", name: string, value: string | null, } | { "op": "upload-skills", skills: Array<SkillUpload>, } | { "op": "forget-skill", name: string, } | { "op": "settings" } | { "op": "set-settings" } & Settings | { "op": "agent-auth", agent: string, action: AgentAuthOp, } | { "op": "push-configure" } & PushRoute | { "op": "push-status" } | { "op": "push-remove" } | { "op": "push-test" };

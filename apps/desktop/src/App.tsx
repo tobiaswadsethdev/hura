@@ -55,6 +55,7 @@ import {
 import { CommandPalette, type PaletteItem } from "./shell/CommandPalette";
 import { useTriage } from "./triage";
 import { useGroups } from "./groups";
+import { hasLocal, migrateLocal } from "./migrateLocal";
 import { noteServerOffset } from "./repeats";
 import { type Script, useScripts } from "./scripts";
 import { pullName } from "./inboxNotify";
@@ -290,9 +291,6 @@ export default function App() {
     return () => clearInterval(id);
   }, [server]);
   const [creatingProject, setCreatingProject] = useState(false);
-  // Pinned, settled and snoozed worktrees: see `triage.ts`.
-  const [triage, setTriageOf] = useTriage(server);
-  const worktreeGroups = useGroups(server);
   // The command palette (`shell/CommandPalette.tsx`), on Command+K or Ctrl+K.
   const [palette, setPalette] = useState(false);
   useEffect(() => {
@@ -623,6 +621,7 @@ export default function App() {
       setSessions(list);
       setProjects(known);
       setQueue(waiting);
+      loadedFor.current = server;
       setError(null);
       // A worktree that has gone should not leave the panes showing its last
       // known state, which is indistinguishable from it still being there.
@@ -640,6 +639,30 @@ export default function App() {
       return null;
     }
   }, [server]);
+
+  // Pinned, settled and snoozed worktrees, and groups of them: see
+  // `triage.ts` and `groups.ts`. Both are the server's, read from the lists
+  // just refreshed.
+  const [triage, setTriageOf] = useTriage(server, sessions, setSessions, setError);
+  const worktreeGroups = useGroups(server, projects, setProjects, sessions, setSessions, setError);
+
+  // What this window kept of those for itself, before the server kept them,
+  // handed over once its sessions and projects are here: see `migrateLocal.ts`.
+  // Tried once per server per window, whatever the answer, so a server that
+  // refuses is not asked again every few seconds.
+  const migrated = useRef<Set<string>>(new Set());
+  const loadedFor = useRef<string | null>(null);
+  useEffect(() => {
+    loadedFor.current = null;
+  }, [server]);
+  useEffect(() => {
+    if (!server || migrated.current.has(server) || loadedFor.current !== server) return;
+    migrated.current.add(server);
+    if (!hasLocal(server)) return;
+    migrateLocal(server, sessions, projects)
+      .then((sent) => sent && void refresh())
+      .catch((e) => console.warn("could not hand this window's triage and groups to the server", e));
+  }, [server, sessions, projects, refresh]);
 
   /// Ask for the list until the new session is in it.
   ///

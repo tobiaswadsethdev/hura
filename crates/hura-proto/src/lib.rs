@@ -180,6 +180,13 @@ pub enum Request {
         name: String,
         defaults: hura_core::projects::ProjectDefaults,
     },
+    /// Make, rename or remove one of a project's groups of worktrees.
+    /// Answers with the projects. Which worktrees are in one is
+    /// [`Request::SetGroup`].
+    Group {
+        project: String,
+        change: hura_core::projects::GroupChange,
+    },
     /// Git repositories on the server's disk, for starting a session from one.
     ///
     /// The server's and not the client's: the checkout is only a way of *naming*
@@ -439,6 +446,23 @@ pub enum Request {
     ///
     /// Answered with the list, for the reason [`Request::Destroy`] is.
     ReorderSessions { names: Vec<String> },
+    /// Pin, settle or snooze a session, or undo one of those. Unsettling one
+    /// that was hibernating wakes it. Kept on the record, so every client
+    /// draws the same list.
+    ///
+    /// Answered with the list, for the reason [`Request::Destroy`] is.
+    Triage {
+        name: String,
+        change: hura_core::triage::Change,
+    },
+    /// Put these sessions in a group of their project's, by its id, or with
+    /// `null` in none.
+    ///
+    /// Answered with the list, for the reason [`Request::Destroy`] is.
+    SetGroup {
+        names: Vec<String>,
+        group: Option<String>,
+    },
 
     /// What the server holds on a session's behalf: the MCP catalog and what
     /// each managed container is doing, the secret *names* it has, and the
@@ -535,6 +559,8 @@ impl Request {
             | Request::ReorderProjects { .. }
             | Request::SetProjectDefaults { .. }
             | Request::ReorderSessions { .. }
+            | Request::Group { .. }
+            | Request::SetGroup { .. }
             | Request::Integrations
             | Request::Mcp { .. }
             | Request::Secret { .. }
@@ -589,7 +615,9 @@ impl Request {
             Request::Create(new) | Request::CreateFromPull(new) => new.name.as_deref(),
             Request::Enqueue { new, .. } => new.name.as_deref(),
             Request::QueueMessage { name, .. } => Some(name),
-            Request::Destroy { name } | Request::Retitle { name, .. } => Some(name),
+            Request::Destroy { name }
+            | Request::Retitle { name, .. }
+            | Request::Triage { name, .. } => Some(name),
         }
     }
 }

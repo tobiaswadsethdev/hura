@@ -179,6 +179,18 @@ impl ChannelHandle {
     }
 }
 
+/// Run a channel with a hold on its session, so the hold is let go however
+/// the channel ends: finished, or aborted by [`ChannelHandle::shutdown`].
+fn holding(
+    held: Option<crate::hibernate::Hold>,
+    work: impl std::future::Future<Output = ()> + Send + 'static,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let _held = held;
+        work.await;
+    })
+}
+
 /// `Ctrl-b d`: what a person types to leave a tmux session.
 ///
 /// The alternative would be killing the exec. Under OpenShell that wedged the
@@ -193,12 +205,30 @@ async fn open(
     out: mpsc::Sender<ServerFrame>,
 ) -> Result<ChannelHandle, String> {
     let name = channel.session().to_string();
+    // Looking at a session is using it: a terminal, a chat or a preview of a
+    // sleeping one wakes it first, and keeps it awake while open. It stays
+    // settled, and goes back to sleep once nothing has it open; see
+    // `crate::hibernate`. Status and events only read, and leave it asleep.
+    let uses = matches!(
+        channel,
+        Channel::Terminal { .. } | Channel::Chat { .. } | Channel::Port { .. }
+    );
+    let held = uses.then(|| crate::hibernate::hold(&name));
     let session = tokio::task::spawn_blocking(move || {
-        Store::load()
-            .map_err(|e| format!("could not read the session cache: {e}"))?
-            .get(&name)
-            .cloned()
-            .ok_or_else(|| format!("no session named `{name}`"))
+        let read = || {
+            Store::load()
+                .map_err(|e| format!("could not read the session cache: {e}"))?
+                .get(&name)
+                .cloned()
+                .ok_or_else(|| format!("no session named `{name}`"))
+        };
+        let session = read()?;
+        if uses && session.hibernated.is_some() {
+            let backends = crate::rpc::backends();
+            ops::wake(backends.for_session(&session), &name)?;
+            return read();
+        }
+        Ok(session)
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -223,7 +253,7 @@ async fn open(
             // which tmux session is special.
             let target = tmux.clone().unwrap_or_else(|| session.tmux.clone());
             ChannelHandle {
-                task: tokio::spawn(terminal(id, session, target, out, rx)),
+                task: holding(held, terminal(id, session, target, out, rx)),
                 to_terminal: Some(tx),
                 detach: true,
             }
@@ -231,7 +261,7 @@ async fn open(
         Channel::Port { port, host, .. } => {
             let (tx, rx) = mpsc::channel(BACKLOG);
             ChannelHandle {
-                task: tokio::spawn(port_channel(id, session, port, host, out, rx)),
+                task: holding(held, port_channel(id, session, port, host, out, rx)),
                 to_terminal: Some(tx),
                 detach: false,
             }
@@ -245,7 +275,7 @@ async fn open(
             let (tx, rx) = mpsc::channel(64);
             let attach = chat::Attach::new(&conv, since, fetch_pictures);
             ChannelHandle {
-                task: tokio::spawn(chat_channel(id, session, attach, out, rx)),
+                task: holding(held, chat_channel(id, session, attach, out, rx)),
                 to_terminal: Some(tx),
                 detach: false,
             }

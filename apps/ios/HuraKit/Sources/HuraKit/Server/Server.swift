@@ -319,6 +319,50 @@ public final class Server: Identifiable {
         }
     }
 
+    /// The group a worktree is in, when it is one of its project's. One kept
+    /// for a group since removed, or of another project, counts for nothing,
+    /// so a group's going leaves nothing to tidy.
+    public func group(of session: Session) -> WorktreeGroup? {
+        guard let id = session.group, let project = session.project else { return nil }
+        return projects.first { $0.name == project }?.groups.first { $0.id == id }
+    }
+
+    /// Pins, settles or snoozes a worktree, or undoes it. Shown at once, as
+    /// `reorderProjects` is, so a swiped row is gone from under the finger.
+    public func triage(_ name: String, _ change: Triage.Change) async throws {
+        if let i = listed.firstIndex(where: { $0.name == name }) { listed[i].triage.apply(change) }
+        do {
+            listed = try await client.triage(name, change)
+        } catch {
+            await refresh()
+            throw error
+        }
+    }
+
+    /// Puts worktrees in a group, which takes them out of the one they were
+    /// in, or with nil out of any. Shown at once, as `reorderProjects` is.
+    public func setGroup(_ names: [String], to group: String?) async throws {
+        for i in listed.indices where names.contains(listed[i].name) { listed[i].group = group }
+        do {
+            listed = try await client.setGroup(names, to: group)
+        } catch {
+            await refresh()
+            throw error
+        }
+    }
+
+    /// Makes, renames or removes one of a project's groups. Shown at once, as
+    /// `reorderProjects` is.
+    public func changeGroup(in project: String, _ change: WorktreeGroup.Change) async throws {
+        if let i = projects.firstIndex(where: { $0.name == project }) { projects[i].apply(change) }
+        do {
+            projects = try await client.changeGroup(in: project, change)
+        } catch {
+            await refresh()
+            throw error
+        }
+    }
+
     /// Starts a session and answers with its name, once the list has it.
     public func create(_ session: NewSession) async throws -> String {
         let name = try await client.create(session)

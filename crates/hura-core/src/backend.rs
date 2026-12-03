@@ -288,6 +288,16 @@ pub trait Backend {
     /// Remove what this session ran in. The record is the caller's to drop.
     fn tear_down(&self, name: &str, session: Option<&Session>) -> Result<Torn>;
 
+    /// Stop everything the session runs -- its agent, its shells, and the
+    /// sandbox they are in, when there is one -- keeping everything it has.
+    /// See [`crate::ops::hibernate`].
+    fn hibernate(&self, session: &Session) -> Result<()>;
+
+    /// Undo [`Backend::hibernate`] as far as what the session runs in: a
+    /// sandbox is started, and kept running. The agent is brought back by
+    /// [`crate::seed::resume_check`], as after any other restart.
+    fn wake(&self, session: &Session) -> Result<()>;
+
     /// Reconcile the cache against what the backend can see.
     fn live(&self, cached: Vec<Session>) -> Result<crate::store::Reconciliation>;
 
@@ -438,6 +448,9 @@ pub(crate) mod testing {
                 .interactive_argv(name, argv)
         }
         fn remove(&self, _: &str) -> SbxResult<()> {
+            unreachable!("no sandboxes in a script test")
+        }
+        fn stop(&self, _: &str) -> SbxResult<()> {
             unreachable!("no sandboxes in a script test")
         }
         fn rules(&self, _: &str) -> SbxResult<Vec<Rule>> {

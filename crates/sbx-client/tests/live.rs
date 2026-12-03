@@ -260,3 +260,28 @@ fn a_detached_sandbox_outlives_its_sessions() {
         .unwrap();
     assert_eq!(me.status, Status::Running);
 }
+
+/// What hibernating a session relies on: a stopped sandbox stays stopped when
+/// stopped again, and `run -d` starts it kept running, as it does a new one.
+#[test]
+#[ignore = "needs a signed-in sbx and KVM"]
+fn a_stopped_sandbox_starts_again_detached() {
+    let c = client();
+    let made = Made::new(&c, "hura-test-stopped");
+    let status = |c: &CliClient| {
+        c.list()
+            .unwrap()
+            .into_iter()
+            .find(|s| s.name == made.name)
+            .unwrap()
+            .status
+    };
+    c.detach(&made.name).unwrap();
+    c.stop(&made.name).unwrap();
+    assert_eq!(status(&c), Status::Stopped);
+    c.stop(&made.name).unwrap();
+    assert_eq!(status(&c), Status::Stopped);
+    c.detach(&made.name).unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(45));
+    assert_eq!(status(&c), Status::Running);
+}

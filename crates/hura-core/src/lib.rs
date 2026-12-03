@@ -60,6 +60,7 @@ pub mod status;
 pub mod store;
 pub mod toolchain;
 pub mod tracker;
+pub mod triage;
 pub mod update;
 pub mod usage;
 pub mod zip;

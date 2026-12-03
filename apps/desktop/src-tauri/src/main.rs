@@ -303,6 +303,34 @@ fn reorder_sessions(server: String, names: Vec<String>) -> Result<Vec<Session>, 
     expect_reply!(reply, Reply::Ls { sessions, .. } => sessions, "a session list")
 }
 
+/// Pin, settle or snooze a session, or undo one of those. Answers with the
+/// list, which is where the server's own clock stamped a settle.
+#[tauri::command(async)]
+fn triage(
+    server: String,
+    name: String,
+    change: hura_core::triage::Change,
+) -> Result<Vec<Session>, Failed> {
+    let reply = remote(&server)?
+        .call(Request::Triage { name, change })
+        .map_err(to_message)?;
+    expect_reply!(reply, Reply::Ls { sessions, .. } => sessions, "a session list")
+}
+
+/// Put these sessions in one of their project's groups, or with `None` in
+/// none. Answers with the list.
+#[tauri::command(async)]
+fn set_group(
+    server: String,
+    names: Vec<String>,
+    group: Option<String>,
+) -> Result<Vec<Session>, Failed> {
+    let reply = remote(&server)?
+        .call(Request::SetGroup { names, group })
+        .map_err(to_message)?;
+    expect_reply!(reply, Reply::Ls { sessions, .. } => sessions, "a session list")
+}
+
 #[tauri::command(async)]
 fn poll(server: String, name: String) -> Result<Poll, Failed> {
     let reply = remote(&server)?
@@ -789,6 +817,20 @@ fn new_project(server: String, project: NewProject) -> Result<Vec<Project>, Fail
 fn forget_project(server: String, name: String) -> Result<Vec<Project>, Failed> {
     let reply = remote(&server)?
         .call(Request::ForgetProject { name })
+        .map_err(to_message)?;
+    expect_reply!(reply, Reply::Projects { projects } => projects, "a project list")
+}
+
+/// Make, rename or remove one of a project's groups of worktrees. Answers
+/// with the projects, which is where the groups are kept.
+#[tauri::command(async)]
+fn group(
+    server: String,
+    project: String,
+    change: hura_core::projects::GroupChange,
+) -> Result<Vec<Project>, Failed> {
+    let reply = remote(&server)?
+        .call(Request::Group { project, change })
         .map_err(to_message)?;
     expect_reply!(reply, Reply::Projects { projects } => projects, "a project list")
 }
@@ -2057,6 +2099,8 @@ fn main() {
             destroy,
             retitle,
             reorder_sessions,
+            triage,
+            set_group,
             poll,
             policy,
             events,
@@ -2095,6 +2139,7 @@ fn main() {
             new_project,
             forget_project,
             reorder_projects,
+            group,
             set_project_defaults,
             repos,
             inspect,

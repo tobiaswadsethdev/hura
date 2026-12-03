@@ -1,4 +1,5 @@
 import Foundation
+import HuraKit
 import Testing
 @testable import Hura
 
@@ -14,35 +15,6 @@ private func date(_ y: Int, _ m: Int, _ d: Int, _ h: Int, _ min: Int = 0) -> Dat
     calendar.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))!
 }
 
-@Test func settlingUnpinsAndWakes() {
-    var t = Triage()
-    t.apply(.pin)
-    t.apply(.snooze(until: date(2026, 11, 27, 18)))
-    #expect(t.pinned)
-    t.apply(.settle(date(2026, 11, 27, 10)))
-    #expect(!t.pinned)
-    #expect(t.snoozedUntil == nil)
-    #expect(t.settled == date(2026, 11, 27, 10))
-}
-
-@Test func snoozingUnsettles() {
-    var t = Triage()
-    t.apply(.settle(date(2026, 11, 27, 10)))
-    t.apply(.snooze(until: date(2026, 11, 27, 18)))
-    #expect(t.settled == nil)
-    #expect(t.snoozedUntil == date(2026, 11, 27, 18))
-}
-
-@Test func pinningWakesAndUnsettles() {
-    var t = Triage()
-    t.apply(.snooze(until: date(2026, 11, 27, 18)))
-    t.apply(.pin)
-    #expect(t.pinned && t.snoozedUntil == nil)
-    t.apply(.settle(date(2026, 11, 27, 10)))
-    t.apply(.pin)
-    #expect(t.pinned && t.settled == nil)
-}
-
 @Test func aWorktreeGoesWhereItsTriageSays() {
     let now = date(2026, 11, 27, 12)
     var t = Triage()
@@ -54,7 +26,7 @@ private func date(_ y: Int, _ m: Int, _ d: Int, _ h: Int, _ min: Int = 0) -> Dat
     // Back by itself once the time has come, still pinned: snoozing only
     // unsettles.
     #expect(t.place(needsYou: false, now: date(2026, 11, 27, 13, 1)) == .pinned)
-    t.apply(.settle(now))
+    t.apply(.settle, now: now)
     #expect(t.place(needsYou: false, now: now) == .settled)
 }
 
@@ -63,30 +35,19 @@ private func date(_ y: Int, _ m: Int, _ d: Int, _ h: Int, _ min: Int = 0) -> Dat
     var t = Triage()
     t.apply(.snooze(until: date(2026, 11, 28, 9)))
     #expect(t.place(needsYou: true, now: now) == .active)
-    t.apply(.settle(now))
+    t.apply(.settle, now: now)
     #expect(t.place(needsYou: true, now: now) == .active)
 }
 
-@Test func aBookForgetsWhatIsLeftEmpty() {
-    var book = TriageBook()
-    book.apply(.pin, to: "fix-tests")
-    #expect(book["fix-tests"].pinned)
-    book.apply(.unpin, to: "fix-tests")
-    #expect(book.entries.isEmpty)
-    book.apply(.snooze(until: date(2026, 11, 27, 18)), to: "a")
-    book.apply(.snooze(until: date(2026, 11, 27, 14)), to: "b")
-    #expect(book.nextWake(after: date(2026, 11, 27, 12)) == date(2026, 11, 27, 14))
-    #expect(book.nextWake(after: date(2026, 11, 27, 15)) == date(2026, 11, 27, 18))
-    #expect(book.nextWake(after: date(2026, 11, 27, 19)) == nil)
-}
-
-@Test func aBookIsKeptPerServer() throws {
-    let defaults = try #require(UserDefaults(suiteName: "hura.tests.\(UUID().uuidString)"))
-    var book = TriageBook()
-    book.apply(.settle(date(2026, 11, 27, 10)), to: "done-thing")
-    book.save(server: "h_one", to: defaults)
-    #expect(TriageBook.load(server: "h_one", from: defaults) == book)
-    #expect(TriageBook.load(server: "h_two", from: defaults).entries.isEmpty)
+@Test func theListIsPlacedAgainWhenTheSoonestSnoozeRunsOut() {
+    let sessions = [
+        Session(name: "a", state: "idle", triage: Triage(snoozedUntil: date(2026, 11, 27, 18))),
+        Session(name: "b", state: "idle", triage: Triage(snoozedUntil: date(2026, 11, 27, 14))),
+        Session(name: "c", state: "idle", triage: Triage(pinned: true)),
+    ]
+    #expect(Triage.nextWake(of: sessions, after: date(2026, 11, 27, 12)) == date(2026, 11, 27, 14))
+    #expect(Triage.nextWake(of: sessions, after: date(2026, 11, 27, 15)) == date(2026, 11, 27, 18))
+    #expect(Triage.nextWake(of: sessions, after: date(2026, 11, 27, 19)) == nil)
 }
 
 @Test func snoozeChoicesBeforeFive() {
