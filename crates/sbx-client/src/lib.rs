@@ -607,6 +607,11 @@ pub trait Sbx {
 
     fn remove(&self, name: &str) -> Result<()>;
 
+    /// Stop a sandbox, keeping it: its disk is there when [`Sbx::detach`]
+    /// starts it again. An `exec` would start it too, but not detached, so it
+    /// would stop itself again thirty seconds after.
+    fn stop(&self, name: &str) -> Result<()>;
+
     /// Every rule that applies to the sandbox, global ones included.
     fn rules(&self, name: &str) -> Result<Vec<Rule>>;
 
@@ -1066,6 +1071,11 @@ impl Sbx for CliClient {
 
     fn remove(&self, name: &str) -> Result<()> {
         self.run_checked(&strings(&["rm", "--force", name]), Some(name))?;
+        Ok(())
+    }
+
+    fn stop(&self, name: &str) -> Result<()> {
+        self.run_checked(&strings(&["stop", name]), Some(name))?;
         Ok(())
     }
 

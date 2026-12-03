@@ -16,20 +16,25 @@ public struct Project: Codable, Equatable, Hashable, Identifiable, Sendable {
     /// What a new worktree in it starts with, over the server's own; empty
     /// from a server that keeps none.
     public var defaults: ProjectDefaults
+    /// Its groups of worktrees, in the order they were made; empty from a
+    /// server that keeps none.
+    public var groups: [WorktreeGroup]
 
     public var id: String { name }
 
     enum CodingKeys: String, CodingKey {
-        case name, repo, path, defaults
+        case name, repo, path, defaults, groups
         case createdAt = "created_at"
     }
 
-    public init(name: String, repo: String, path: String, createdAt: Int64 = 0, defaults: ProjectDefaults = .init()) {
+    public init(name: String, repo: String, path: String, createdAt: Int64 = 0, defaults: ProjectDefaults = .init(),
+                groups: [WorktreeGroup] = []) {
         self.name = name
         self.repo = repo
         self.path = path
         self.createdAt = createdAt
         self.defaults = defaults
+        self.groups = groups
     }
 
     public init(from decoder: Decoder) throws {
@@ -39,6 +44,7 @@ public struct Project: Codable, Equatable, Hashable, Identifiable, Sendable {
         path = try c.decode(String.self, forKey: .path)
         createdAt = try c.decodeIfPresent(Int64.self, forKey: .createdAt) ?? 0
         defaults = try c.decodeIfPresent(ProjectDefaults.self, forKey: .defaults) ?? .init()
+        groups = try c.decodeIfPresent([WorktreeGroup].self, forKey: .groups) ?? []
     }
 }
 

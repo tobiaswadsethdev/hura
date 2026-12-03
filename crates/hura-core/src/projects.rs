@@ -41,6 +41,41 @@ pub struct Project {
     /// What a new worktree in it starts with, over the server's own.
     #[serde(default, skip_serializing_if = "ProjectDefaults::is_empty")]
     pub defaults: ProjectDefaults,
+    /// Its groups of worktrees, in the order they were made. See [`Group`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<Group>,
+}
+
+/// A group of related worktrees within a project: a feature split across
+/// several, or a batch of tickets worked together. Named, and only a way of
+/// arranging the list; a worktree says which it is in, by
+/// [`crate::session::Session::group`].
+///
+/// Kept with the project, on the server, so every client arranges the list
+/// the same way. Whether one is folded is not: that is how much of the list
+/// one window has room for, which is that window's.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Group {
+    /// Made by the client that made the group, so it can put worktrees in it
+    /// before the answer comes back, and so a group a client kept for itself
+    /// before the server kept them keeps the id its worktrees name.
+    pub id: String,
+    pub name: String,
+}
+
+/// What can be done to a project's groups.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "kebab-case")]
+pub enum GroupChange {
+    /// At the end of the project's. An id already there is left alone, so a
+    /// client sending its own groups twice makes each once.
+    Create { id: String, name: String },
+    /// A blank name keeps the old one.
+    Rename { id: String, name: String },
+    /// The group goes; its worktrees stay, back among the project's own.
+    Remove { id: String },
 }
 
 /// What a new worktree in a project starts with, over the server's config:
@@ -143,6 +178,7 @@ pub fn add_at(path: &Path, new: NewProject) -> Result<Vec<Project>, String> {
         path: new.path,
         created_at: crate::session::now_epoch(),
         defaults: ProjectDefaults::default(),
+        groups: Vec::new(),
     });
     write(path, &all)?;
     Ok(all)
@@ -205,6 +241,59 @@ pub fn set_defaults_at(
         .find(|p| p.name == name)
         .ok_or_else(|| format!("no project named `{name}`"))?;
     project.defaults = defaults;
+    write(path, &all)?;
+    Ok(all)
+}
+
+/// Change one of a project's groups, and answer with the projects.
+///
+/// Removing one leaves its worktrees naming it; see [`Group`] for why that
+/// needs no tidying.
+pub fn change_group(project: &str, change: &GroupChange) -> Result<Vec<Project>, String> {
+    change_group_at(&default_path(), project, change)
+}
+
+pub fn change_group_at(
+    path: &Path,
+    project: &str,
+    change: &GroupChange,
+) -> Result<Vec<Project>, String> {
+    let tidy = |name: &str| name.trim().to_string();
+    let mut all = list_at(path);
+    let groups = &mut all
+        .iter_mut()
+        .find(|p| p.name == project)
+        .ok_or_else(|| format!("no project named `{project}`"))?
+        .groups;
+    match change {
+        GroupChange::Create { id, name } => {
+            if id.trim().is_empty() {
+                return Err("a group needs an id".into());
+            }
+            if !groups.iter().any(|g| g.id == *id) {
+                let name = tidy(name);
+                groups.push(Group {
+                    id: id.clone(),
+                    // A header with no name has nothing to read, so it is
+                    // called what both clients called one left unnamed.
+                    name: if name.is_empty() {
+                        "New group".into()
+                    } else {
+                        name
+                    },
+                });
+            }
+        }
+        GroupChange::Rename { id, name } => {
+            let name = tidy(name);
+            if let Some(g) = groups.iter_mut().find(|g| g.id == *id)
+                && !name.is_empty()
+            {
+                g.name = name;
+            }
+        }
+        GroupChange::Remove { id } => groups.retain(|g| g.id != *id),
+    }
     write(path, &all)?;
     Ok(all)
 }
@@ -336,5 +425,40 @@ mod tests {
         let read: Vec<Project> = serde_json::from_str(old).unwrap();
         assert!(read[0].defaults.is_empty());
         assert!(!serde_json::to_string(&read).unwrap().contains("defaults"));
+    }
+
+    /// A group made twice -- a client sending the groups it kept for itself
+    /// again -- is one group, and one renamed blank keeps its name.
+    #[test]
+    fn groups_are_made_once_renamed_and_removed() {
+        let store = scratch("groups");
+        add_at(&store, draft("/a/one", "https://h/o/one.git")).unwrap();
+        let create = |id: &str, name: &str| GroupChange::Create {
+            id: id.into(),
+            name: name.into(),
+        };
+        change_group_at(&store, "one", &create("g1", "Login")).unwrap();
+        change_group_at(&store, "one", &create("g1", "Login again")).unwrap();
+        let all = change_group_at(&store, "one", &create("g2", "  ")).unwrap();
+        let names = |all: &[Project]| {
+            all[0]
+                .groups
+                .iter()
+                .map(|g| g.name.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(&all), ["Login", "New group"]);
+
+        let rename = |id: &str, name: &str| GroupChange::Rename {
+            id: id.into(),
+            name: name.into(),
+        };
+        change_group_at(&store, "one", &rename("g2", "Billing")).unwrap();
+        let all = change_group_at(&store, "one", &rename("g1", " ")).unwrap();
+        assert_eq!(names(&all), ["Login", "Billing"]);
+
+        let all = change_group_at(&store, "one", &GroupChange::Remove { id: "g1".into() }).unwrap();
+        assert_eq!(names(&all), ["Billing"]);
+        assert!(change_group_at(&store, "gone", &create("g3", "x")).is_err());
     }
 }

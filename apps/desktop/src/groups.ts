@@ -1,114 +1,122 @@
 // Groups of related worktrees within a project: a feature split across
 // several, or a batch of tickets worked together. Named, foldable, and only a
-// way of arranging the sidebar, so they are this window's, kept as the triage
-// is (`triage.ts`): per server in `localStorage`, a project's groups in the
-// order they were made, and each worktree's group by its name.
+// way of arranging the sidebar.
+//
+// Kept on the server, so every window and the phone arrange the list the same
+// way: a project's groups on the project, in the order they were made, and
+// each worktree's group on its session's record, by the group's id. Whether a
+// group is folded is not kept there -- that is how much of the list this
+// window has room for -- and stays in `Tree.tsx`. A change is drawn here at
+// once and sent, and the server's answer, or the next refresh after a
+// refusal, settles it.
 //
 // A worktree whose group has gone, or that has gone itself, is simply not in
 // one: nothing has to be tidied for the sidebar to be right.
 
-import { useCallback, useEffect, useState } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useMemo, useRef } from "react";
 
-const KEY = "hura.groups";
+import { api, messageOf } from "./api";
+import type { GroupChange } from "./gen/GroupChange";
+import type { Group } from "./gen/Group";
+import type { Project } from "./gen/Project";
+import type { Session } from "./gen/Session";
 
-export type WorktreeGroup = { id: string; name: string };
+export type WorktreeGroup = Group;
 
-type OnServer = {
-  /// By project name.
-  groups: Record<string, WorktreeGroup[]>;
-  /// Each worktree's group, by session name.
-  of: Record<string, string>;
-};
+/// A group id: made here rather than by the server, so worktrees can be put
+/// in a group before the answer saying it exists has come back.
+export function newGroupId(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
 
-type Store = Record<string, OnServer>;
-
-function read(): Store {
-  try {
-    const raw: unknown = JSON.parse(window.localStorage.getItem(KEY) ?? "{}");
-    return typeof raw === "object" && raw !== null ? (raw as Store) : {};
-  } catch {
-    return {};
+/// A project's groups with a change made to them, as the server makes it.
+/// Only to draw the change before the answer comes, which replaces it.
+function applied(groups: Group[], change: GroupChange): Group[] {
+  switch (change.do) {
+    case "create":
+      return groups.some((g) => g.id === change.id)
+        ? groups
+        : [...groups, { id: change.id, name: change.name.trim() || "New group" }];
+    case "rename":
+      return groups.map((g) => (g.id === change.id && change.name.trim() ? { ...g, name: change.name } : g));
+    case "remove":
+      return groups.filter((g) => g.id !== change.id);
   }
 }
 
-function write(store: Store) {
-  try {
-    window.localStorage.setItem(KEY, JSON.stringify(store));
-  } catch {
-    // The groups last as long as the window.
-  }
-  window.dispatchEvent(new Event(KEY));
-}
-
-const empty = (): OnServer => ({ groups: {}, of: {} });
-
-export function useGroups(server: string | null) {
-  const [store, setStore] = useState<Store>(read);
-  useEffect(() => {
-    const changed = () => setStore(read());
-    window.addEventListener(KEY, changed);
-    window.addEventListener("storage", changed);
-    return () => {
-      window.removeEventListener(KEY, changed);
-      window.removeEventListener("storage", changed);
-    };
-  }, []);
-  const mine = (server && store[server]) || empty();
-
-  /// Change this server's, from what is on disk now.
-  const change = useCallback(
-    (f: (s: OnServer) => void) => {
-      if (!server) return;
-      const all = read();
-      const s: OnServer = { groups: { ...(all[server]?.groups ?? {}) }, of: { ...(all[server]?.of ?? {}) } };
-      f(s);
-      write({ ...all, [server]: s });
+/// The groups of a server's worktrees, read from the projects and sessions
+/// the window already refreshes, and changing them. The setters are those
+/// lists', so a change is drawn before the round trip; a refusal is said with
+/// `onError` and left to the next refresh to undo, as `useTriage` leaves one.
+export function useGroups(
+  server: string | null,
+  projects: Project[],
+  setProjects: Dispatch<SetStateAction<Project[]>>,
+  sessions: Session[],
+  setSessions: Dispatch<SetStateAction<Session[]>>,
+  onError: (message: string) => void,
+) {
+  // One request after another, so a group is made on the server before the
+  // worktrees put in it are, and a rename typed straight after creating one
+  // does not overtake it.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const send = useCallback(
+    <T>(ask: () => Promise<T>, then: (answer: T) => void) => {
+      queue.current = queue.current
+        .then(ask)
+        .then(then)
+        .catch((e) => onError(messageOf(e)));
     },
-    [server],
+    [onError],
   );
 
-  const groupsOf = (project: string): WorktreeGroup[] => mine.groups[project] ?? [];
+  const byProject = useMemo(() => new Map(projects.map((p) => [p.name, p.groups ?? []])), [projects]);
+  const bySession = useMemo(() => new Map(sessions.map((s) => [s.name, s.group ?? null])), [sessions]);
+
+  const groupsOf = (project: string): WorktreeGroup[] => byProject.get(project) ?? [];
   /// The group a worktree is in, when it is in one of its project's.
   const groupOf = (session: string, project: string | null | undefined): string | null => {
-    const id = mine.of[session];
+    const id = bySession.get(session);
     return id && project && groupsOf(project).some((g) => g.id === id) ? id : null;
   };
 
+  const changeGroups = useCallback(
+    (project: string, change: GroupChange) => {
+      if (!server) return;
+      setProjects((all) => all.map((p) => (p.name === project ? { ...p, groups: applied(p.groups ?? [], change) } : p)));
+      send(() => api.group(server, project, change), setProjects);
+    },
+    [server, setProjects, send],
+  );
+  const setGroup = useCallback(
+    (names: string[], id: string | null) => {
+      if (!server || names.length === 0) return;
+      setSessions((all) => all.map((s) => (names.includes(s.name) ? { ...s, group: id } : s)));
+      send(() => api.setGroup(server, names, id), setSessions);
+    },
+    [server, setSessions, send],
+  );
+
   const create = useCallback(
     (project: string, name: string, sessions: string[] = []): string => {
-      const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-      change((s) => {
-        s.groups[project] = [...(s.groups[project] ?? []), { id, name }];
-        for (const n of sessions) s.of[n] = id;
-      });
+      const id = newGroupId();
+      changeGroups(project, { do: "create", id, name });
+      setGroup(sessions, id);
       return id;
     },
-    [change],
+    [changeGroups, setGroup],
   );
   const rename = useCallback(
-    (project: string, id: string, name: string) =>
-      change((s) => {
-        s.groups[project] = (s.groups[project] ?? []).map((g) => (g.id === id ? { ...g, name } : g));
-      }),
-    [change],
+    (project: string, id: string, name: string) => changeGroups(project, { do: "rename", id, name }),
+    [changeGroups],
   );
-  /// The group goes; its worktrees stay, back among the project's own.
+  /// The group goes; its worktrees stay, back among the project's own. Their
+  /// records still name it, which counts for nothing once it has gone.
   const remove = useCallback(
-    (project: string, id: string) =>
-      change((s) => {
-        s.groups[project] = (s.groups[project] ?? []).filter((g) => g.id !== id);
-        for (const [n, g] of Object.entries(s.of)) if (g === id) delete s.of[n];
-      }),
-    [change],
+    (project: string, id: string) => changeGroups(project, { do: "remove", id }),
+    [changeGroups],
   );
-  const assign = useCallback(
-    (session: string, id: string | null) =>
-      change((s) => {
-        if (id) s.of[session] = id;
-        else delete s.of[session];
-      }),
-    [change],
-  );
+  const assign = useCallback((session: string, id: string | null) => setGroup([session], id), [setGroup]);
 
   return { groupsOf, groupOf, create, rename, remove, assign };
 }

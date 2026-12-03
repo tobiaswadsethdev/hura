@@ -253,6 +253,27 @@ machine restarts: something that was being started when the server stopped is
 started again unless its session had already been made. Both apps list the
 queue in the project tree, and a chat shows what is waiting to be said to it.
 
+## Pinned, settled, snoozed and grouped
+
+How the list is arranged -- a worktree pinned to the top, settled onto the
+shelf at the bottom, snoozed until a time, or put in one of its project's
+groups -- is kept on the server, on the session's record in `sessions.json`
+and the project's in `projects.json`, the way the order of the list is. So the
+desktop and the phone draw the same list, and settling something on one
+settles it on the other. Each app moves what it used to keep for itself onto
+the server the first time it connects to one that keeps it. Whether a group is
+folded is still each window's own.
+
+**A settled session goes to sleep.** Once its agent is neither working nor
+waiting on you, and nothing has its terminal, chat or a preview open, for
+three minutes, `hurad serve` stops its sandbox (`sbx stop`), or ends a
+worktree session's agent and shells. Everything on disk stays: the work, the
+branch, the conversation. Nothing polls it while it sleeps, so it costs no
+memory, no CPU and no execs. Opening its terminal or chat wakes it -- the
+sandbox is started again kept running, and the agent continues its last
+conversation -- and it goes back to sleep three minutes after it is closed
+again, still settled. Unsettling or pinning it wakes it for good.
+
 ## What this costs
 
 **An authenticated client can create sandboxes, which are microVMs, on the

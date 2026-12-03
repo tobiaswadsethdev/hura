@@ -949,6 +949,24 @@ fi
     /// nothing on it**: `git branch -d` deletes one merged into its upstream or
     /// its base and refuses one carrying work of its own, which may be the only
     /// copy, and is left where it is.
+    /// Its agent and every shell beside it are ended, and the boot marker
+    /// with them, so the next poll after waking starts the agent again as it
+    /// would after the machine restarted. The worktree is left as it is.
+    fn hibernate(&self, session: &Session) -> Result<()> {
+        self.kill_tmux(session);
+        match std::fs::remove_file(self.paths(session).boot) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(Error::local(e)),
+        }
+    }
+
+    /// Nothing to start: there is no machine to it, and its agent comes back
+    /// by [`crate::seed::resume_check`].
+    fn wake(&self, _session: &Session) -> Result<()> {
+        Ok(())
+    }
+
     fn tear_down(&self, name: &str, session: Option<&Session>) -> Result<Torn> {
         if let Some(session) = session {
             self.kill_tmux(session);

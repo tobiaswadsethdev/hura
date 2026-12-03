@@ -2143,6 +2143,12 @@ pub struct Poll {
 /// positionally: a pane capture is arbitrary text and can contain anything,
 /// including something that looks like a stat line.
 pub fn poll(backend: &dyn Backend, session: &Session) -> Poll {
+    // Every poll is an exec, and an exec starts a stopped sandbox -- and the
+    // script's resume check would then start its agent. A sleeping session
+    // has nothing to say until it is woken.
+    if store::is_hibernated(&session.name) {
+        return Poll::default();
+    }
     let script = poll_script(backend, session);
 
     // A poll is decoration on a column: an unreachable sandbox or a
@@ -2217,6 +2223,60 @@ pub fn reorder(names: &[String]) -> Result<(), String> {
         }
     })
     .map_err(|e| format!("could not update the session cache: {e}"))
+}
+
+/// Put a session to sleep: everything it runs is stopped, and everything it
+/// has is kept. For a settled session whose agent has stopped, so a worktree
+/// that is done holds no memory and no processes while it waits to be looked
+/// at again or removed. See [`Backend::hibernate`].
+///
+/// Marked on the record first, so no poll starts again what is being stopped.
+/// A backend that refused is unmarked again, and the refusal answered.
+pub fn hibernate(backend: &dyn Backend, name: &str) -> Result<(), String> {
+    let session = mark_hibernated(name, Some(session::now_epoch()))?;
+    if let Err(e) = backend.hibernate(&session) {
+        let _ = mark_hibernated(name, None);
+        return Err(format!("`{name}` could not be put to sleep: {e}"));
+    }
+    Ok(())
+}
+
+/// Wake a sleeping session: its sandbox started again and kept running, and
+/// its agent brought back now rather than at the next poll -- a terminal agent
+/// continuing its last conversation, a chat host reloading its own. Nothing
+/// to do for a session that is awake.
+pub fn wake(backend: &dyn Backend, name: &str) -> Result<(), String> {
+    let session = store::Store::load()
+        .map_err(|e| format!("could not read the session cache: {e}"))?
+        .get(name)
+        .cloned()
+        .ok_or_else(|| format!("no session called `{name}`"))?;
+    if session.hibernated.is_none() {
+        return Ok(());
+    }
+    backend
+        .wake(&session)
+        .map_err(|e| format!("`{name}` could not be woken: {e}"))?;
+    mark_hibernated(name, None)?;
+    // Best-effort: the next poll runs the same check.
+    let _ = backend.exec(
+        &session,
+        &["sh", "-c", &seed::resume_check(backend, &session)],
+    );
+    Ok(())
+}
+
+fn mark_hibernated(name: &str, at: Option<u64>) -> Result<Session, String> {
+    store::update(|store| {
+        let mut record = store
+            .get(name)
+            .cloned()
+            .ok_or_else(|| format!("no session called `{name}`"))?;
+        record.hibernated = at;
+        store.upsert(record.clone());
+        Ok(record)
+    })
+    .map_err(|e| format!("could not update the session cache: {e}"))?
 }
 
 /// The script [`poll`] runs. Separate so its shape can be asserted on.

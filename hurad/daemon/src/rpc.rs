@@ -15,7 +15,7 @@ use hura_core::backend::{Backend, Backends};
 use hura_core::session::Session;
 use hura_core::store::Store;
 use hura_core::{
-    chat, comments, config, files, git, image, ops, projects, queue, repos, secrets, skills,
+    chat, comments, config, files, git, image, ops, projects, queue, repos, secrets, skills, triage,
 };
 use hura_proto::{Failure, GitOp, McpOp, Outcome, Reply, Request};
 
@@ -150,7 +150,19 @@ pub fn dispatch(backends: &Backends, request: Request) -> Outcome {
                 .map(Reply::Download)
                 .map_err(Failure::failed)
         }),
-        Request::Shells { name } => with_session(&name, |s| shells(backends.for_session(s), s)),
+        Request::Shells { name } => with_session(&name, |s| {
+            // A sleeping session's agent is not gone, only stopped, and
+            // opening its terminal brings it back; asking tmux would start
+            // the sandbox to say otherwise, and a client would offer a new
+            // agent in place of the one it has.
+            if hura_core::store::is_hibernated(&s.name) {
+                return Ok(Reply::Shells {
+                    shells: Vec::new(),
+                    agent: true,
+                });
+            }
+            shells(backends.for_session(s), s)
+        }),
         Request::NewShell { name, run } => with_session(&name, |s| {
             ops::new_shell(backends.for_session(s), s, run.as_deref()).map_err(Failure::failed)?;
             shells(backends.for_session(s), s)
@@ -279,6 +291,10 @@ pub fn dispatch(backends: &Backends, request: Request) -> Outcome {
                 Err(e) => Failure::failed(e).into(),
             }
         }
+        Request::Group { project, change } => match projects::change_group(&project, &change) {
+            Ok(projects) => Reply::Projects { projects }.into(),
+            Err(e) => Failure::failed(e).into(),
+        },
         Request::Repos => repo_list(),
         Request::Inspect { path, branch } => inspect(backends, &path, branch.as_deref()),
         Request::NewOptions => match config::Config::load() {
@@ -330,6 +346,22 @@ pub fn dispatch(backends: &Backends, request: Request) -> Outcome {
             Err(e) => Failure::failed(e).into(),
         },
         Request::ReorderSessions { names } => match ops::reorder(&names) {
+            Ok(()) => ls(backends),
+            Err(e) => Failure::failed(e).into(),
+        },
+        Request::Triage { name, change } => match triage::change(&name, &change) {
+            Ok(session) => {
+                // Starting a sandbox takes seconds, and the list answers
+                // now: it says the session is still asleep until it is not.
+                // The sweep wakes it if this does not.
+                if session.hibernated.is_some() && session.triage.settled.is_none() {
+                    crate::hibernate::wake_soon(name);
+                }
+                ls(backends)
+            }
+            Err(e) => Failure::failed(e).into(),
+        },
+        Request::SetGroup { names, group } => match triage::set_group(&names, group.as_deref()) {
             Ok(()) => ls(backends),
             Err(e) => Failure::failed(e).into(),
         },

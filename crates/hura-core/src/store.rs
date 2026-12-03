@@ -137,6 +137,45 @@ impl Store {
 }
 
 /// Where the lock lives. Beside the cache, so a stale one is obvious.
+/// Whether a session is hibernating, as the cache says now.
+///
+/// Asked before every status poll, which is once a second for every session a
+/// window has open, and a poller may hold a copy of the record from before it
+/// went to sleep. So it reads the file rather than trusting the copy, and
+/// parses it only when it has changed since the last time: otherwise this is a
+/// `stat`.
+pub fn is_hibernated(name: &str) -> bool {
+    use std::sync::Mutex;
+    use std::time::SystemTime;
+
+    type Seen = (SystemTime, u64, BTreeSet<String>);
+    static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
+
+    let path = Store::default_path();
+    let Ok(meta) = fs::metadata(&path) else {
+        return false;
+    };
+    let Ok(modified) = meta.modified() else {
+        return false;
+    };
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    let fresh = matches!(&*seen, Some((m, len, _)) if *m == modified && *len == meta.len());
+    if !fresh {
+        let Ok(store) = Store::load_from(&path) else {
+            return false;
+        };
+        let asleep = store
+            .list()
+            .into_iter()
+            .filter(|s| s.hibernated.is_some())
+            .map(|s| s.name.clone())
+            .collect();
+        *seen = Some((modified, meta.len(), asleep));
+    }
+    seen.as_ref()
+        .is_some_and(|(_, _, asleep)| asleep.contains(name))
+}
+
 fn lock_path() -> PathBuf {
     Store::default_path().with_extension("lock")
 }

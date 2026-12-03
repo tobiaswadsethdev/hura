@@ -53,6 +53,8 @@ import type { ProjectDefaults } from "./gen/ProjectDefaults";
 import type { NewSession } from "./gen/NewSession";
 import type { Poll } from "./gen/Poll";
 import type { Session } from "./gen/Session";
+import type { TriageChange } from "./gen/TriageChange";
+import type { GroupChange } from "./gen/GroupChange";
 import type { Route } from "./gen/Route";
 import type { Settings } from "./gen/Settings";
 import type { SettingsView } from "./gen/SettingsView";
@@ -154,6 +156,13 @@ export const api = {
   /// Put one project's sessions in this order. Answers with the list.
   reorderSessions: (server: string, names: string[]) =>
     invoke<Session[]>("reorder_sessions", { server, names }),
+  /// Pin, settle or snooze a session, or undo one. Answers with the list.
+  triage: (server: string, name: string, change: TriageChange) =>
+    invoke<Session[]>("triage", { server, name, change }),
+  /// Put sessions in one of their project's groups, or `null` for none.
+  /// Answers with the list.
+  setGroup: (server: string, names: string[], group: string | null) =>
+    invoke<Session[]>("set_group", { server, names, group }),
   poll: (server: string, name: string) => invoke<Poll>("poll", { server, name }),
   policy: (server: string, name: string) => invoke<PolicyView>("policy", { server, name }),
   events: (server: string, name: string) => invoke<FeedEvent[]>("events", { server, name }),
@@ -265,6 +274,10 @@ export const api = {
     invoke<Project[]>("forget_project", { server, name }),
   reorderProjects: (server: string, names: string[]) =>
     invoke<Project[]>("reorder_projects", { server, names }),
+  /// Make, rename or remove one of a project's groups. Answers with the
+  /// projects.
+  group: (server: string, project: string, change: GroupChange) =>
+    invoke<Project[]>("group", { server, project, change }),
   /// What a project's new worktrees start with, over the server's defaults.
   setProjectDefaults: (server: string, name: string, defaults: ProjectDefaults) =>
     invoke<Project[]>("set_project_defaults", { server, name, defaults }),

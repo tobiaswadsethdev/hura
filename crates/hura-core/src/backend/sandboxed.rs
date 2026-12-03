@@ -473,6 +473,24 @@ impl Backend for Sandboxed {
         }
     }
 
+    /// The sandbox is stopped, which ends everything in it and frees its
+    /// memory; its disk, and so the work and the agent's transcripts, stays.
+    /// The boot marker is on a tmpfs, so the next boot brings the agent back.
+    fn hibernate(&self, session: &Session) -> Result<()> {
+        match self.client.stop(&session.sandbox) {
+            // Gone already holds nothing either.
+            Ok(()) | Err(SbxError::NotFound(_)) => Ok(()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Detaching is `run -d`, which starts a stopped sandbox as well as
+    /// keeping it running: what a create does, for the same reason.
+    fn wake(&self, session: &Session) -> Result<()> {
+        self.client.detach(&session.sandbox)?;
+        Ok(())
+    }
+
     fn live(&self, cached: Vec<Session>) -> Result<store::Reconciliation> {
         let listed = match self.client.list() {
             Ok(listed) => listed,
@@ -690,6 +708,10 @@ mod tests {
         fn remove(&self, _: &str) -> SbxResult<()> {
             unreachable!()
         }
+        fn stop(&self, name: &str) -> SbxResult<()> {
+            self.0.calls.borrow_mut().push(format!("stop {name}"));
+            Ok(())
+        }
         fn rules(&self, _: &str) -> SbxResult<Vec<Rule>> {
             Ok(self.0.rules.borrow().clone())
         }
@@ -902,6 +924,17 @@ mod tests {
             .find(|r| r.names("api.anthropic.com:443"))
             .unwrap();
         assert!(api.whole());
+    }
+
+    /// Asleep is a stopped sandbox; awake again is one started detached, as
+    /// a new one is, or it would stop itself thirty seconds later.
+    #[test]
+    fn a_sleeping_sandbox_is_stopped_and_woken_detached() {
+        let (b, fake) = backend(Settings::default());
+        let s = Session::new("a".into(), "https://example.com/r.git".into(), "t".into());
+        b.hibernate(&s).unwrap();
+        b.wake(&s).unwrap();
+        assert_eq!(*fake.calls.borrow(), ["stop hura-a", "detach hura-a"]);
     }
 
     #[test]

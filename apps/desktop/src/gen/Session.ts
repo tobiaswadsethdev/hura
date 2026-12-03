@@ -6,6 +6,7 @@ import type { Server } from "./Server";
 import type { Skill } from "./Skill";
 import type { State } from "./State";
 import type { Ticket } from "./Ticket";
+import type { Triage } from "./Triage";
 
 export type Session = { 
 /**
@@ -37,6 +38,25 @@ title: string | null,
  * set on one machine is the order on every other.
  */
 rank?: number | null, 
+/**
+ * Pinned, settled or snoozed. See [`crate::triage`]; on the record for
+ * the reason the rank is.
+ */
+triage?: Triage, 
+/**
+ * The group within its project this worktree is in, by the group's id.
+ * One that is not among its project's groups counts for nothing, so a
+ * group's going leaves nothing to tidy. See [`crate::projects::Group`].
+ */
+group?: string | null, 
+/**
+ * When it was put to sleep, in epoch seconds: a settled session whose
+ * agent had stopped, whose sandbox has been stopped or whose processes
+ * have been ended so it holds nothing while it is out of the way. See
+ * [`crate::ops::hibernate`]. Nothing polls it while this is set; it is
+ * woken by being unsettled.
+ */
+hibernated?: number | null, 
 /**
  * Where this session runs. See [`Kind`]; a record without it is a
  * sandbox, which every session was until the server could say otherwise.
