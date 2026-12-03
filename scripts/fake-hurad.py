@@ -44,11 +44,13 @@ projects = [
 ]
 REPOS = {p["name"]: p["repo"] for p in projects}
 
-def session(name, project, branch, state, hours, task, iface="chat", backend="sandbox", **extra):
+def session(name, project, branch, state, hours, task, iface="chat", backend="sandbox", account="claude:work", **extra):
     """A whole `Session`: every field, since the desktop's client has no defaults for some."""
+    if backend == "worktree": account = None
     return {"name": name, "backend": backend, "sandbox": name, "tmux": "agent", "repo": REPOS[project],
             "project": project, "base_branch": "main", "work_branch": branch, "task": task, "ticket": None,
-            "pull": None, "policy": "feature-work", "providers": ["claude"], "skills": [], "mcp": [],
+            "pull": None, "policy": "feature-work", "providers": [account] if account else [],
+            "account": account, "skills": [], "mcp": [],
             "toolchains": ["node"], "agent": "claude", "interface": iface, "created_at": now - int(hours * 3600),
             "state": state, "failure": None, **extra}
 
@@ -58,9 +60,9 @@ sessions = [
     session("relay-tls", "hura", "hura/relay-tls-rotation", "ready", 5,
             "Rotate the relay's TLS certificate without dropping connections"),
     session("ios-widgets", "hura", "hura/ios-widgets", "ready", 26,
-            "A lock screen widget with the sessions waiting on you", iface="terminal"),
+            "A lock screen widget with the sessions waiting on you", iface="terminal", account="claude:personal"),
     session("price-rounding", "storefront", "tobias/SHOP-412", "ready", 1,
-            "Checkout total rounds before tax instead of after",
+            "Checkout total rounds before tax instead of after", account="claude:client",
             ticket={"tracker": "acme-jira", "kind": "jira", "id": "SHOP-412", "key": "SHOP-412",
                     "url": "https://acme.atlassian.net/browse/SHOP-412", "repo": None}),
     session("checkout-flow", "storefront", "tobias/checkout-flow", "ready", 30,
@@ -128,19 +130,19 @@ queue = {
 def report(state, detail=None, prompt=None, ask=None):
     return {"state": state, "detail": detail, "source": "hook", "ask": ask, "prompt": prompt}
 
-def usage(cost, minutes, added, removed, context, model="claude-opus-5-5"):
+def usage(cost, minutes, added, removed, context, model="claude-opus-5-5", five=34, seven=61):
     return {"model": model, "version": "2.1.293", "cost_usd": cost, "duration_ms": minutes * 60000,
             "lines_added": added, "lines_removed": removed, "context_used_percentage": context,
             "context_size": 1000000,
-            "windows": [{"label": "5h", "used_percentage": 34, "resets_at": now + 7200},
-                        {"label": "7d", "used_percentage": 61, "resets_at": now + 86400 * 3}]}
+            "windows": [{"label": "5h", "used_percentage": five, "resets_at": now + 7200},
+                        {"label": "7d", "used_percentage": seven, "resets_at": now + 86400 * 3}]}
 
 polls = {
     "docs-search": (report("running", "Bash"), usage(4.12, 48, 412, 18, 41), (412, 18, 3)),
     "relay-tls": (report("waiting", "Edit", "Edit relay/src/tls.ts", "toolu_relay_edit"), usage(1.87, 22, 94, 31, 23), (94, 31, 0)),
-    "ios-widgets": (report("idle"), usage(6.40, 95, 840, 122, 67), (840, 122, 5)),
+    "ios-widgets": (report("idle"), usage(6.40, 95, 840, 122, 67, five=82, seven=47), (840, 122, 5)),
     "price-rounding": (report("waiting", "AskUserQuestion", "Where should a price be rounded?", "toolu_price_ask"),
-                       usage(0.92, 11, 23, 9, 12, "claude-sonnet-5-5"), (23, 9, 0)),
+                       usage(0.92, 11, 23, 9, 12, "claude-sonnet-5-5", five=8, seven=19), (23, 9, 0)),
     "checkout-flow": (report("idle"), usage(2.35, 40, 310, 77, 30), (310, 77, 2)),
 }
 
@@ -611,17 +613,33 @@ def answer(req):
                 "toolchains": [{"name": "node", "summary": "Node.js 24 and npm"},
                                {"name": "rust", "summary": "Rust stable and cargo"},
                                {"name": "dotnet", "summary": ".NET 10 SDK"}],
-                "providers": [{"name": "claude", "kind": "anthropic"}, {"name": "github", "kind": "github"}],
-                "providers_error": None, "default_policy": "feature-work", "default_providers": ["claude"],
+                "providers": [{"name": "github", "kind": "github"}]
+                             + [{"name": a["name"], "kind": "claude-code-oauth", "default": a["default"]}
+                                for a in claude_auth["accounts"]],
+                "providers_error": None, "default_policy": "feature-work", "default_providers": [],
                 "default_base": "main", "skills": ["frontend-design"], "mcp": ["jira"],
                 "default_interface": "chat", "worktrees": True,
-                "models": [{"model": "opus", "label": "Opus", "summary": "the most capable"},
-                           {"model": "sonnet", "label": "Sonnet", "summary": "fast and capable"},
-                           {"model": "haiku", "label": "Haiku", "summary": "the fastest"}],
+                "models": BASE_MODELS,
+                # Claude Code's own list per account: work has Mythos and
+                # the newest Fable, personal is a plain plan, client has not
+                # been asked yet and gets the list everyone has.
+                "account_models": {
+                    "claude:work": [model("opus", "Opus 5.5", "For complex work and everyday tasks"),
+                                    model("claude-fable-5-2", "Fable 5.2", "For your toughest challenges"),
+                                    model("fable", "Fable 5.1", "Most capable for your hardest tasks"),
+                                    model("claude-mythos-5-2", "Mythos 5.2", ""),
+                                    model("sonnet", "Sonnet 5.5", "Most efficient for simpler tasks"),
+                                    model("haiku", "Haiku 5.5", "Fastest for quick answers")],
+                    "claude:personal": [model("opus", "Opus 5.5", "For complex work and everyday tasks"),
+                                        model("fable", "Fable 5.1", "Most capable for your hardest tasks"),
+                                        model("sonnet", "Sonnet 5.5", "Most efficient for simpler tasks"),
+                                        model("haiku", "Haiku 5.5", "Fastest for quick answers")]},
                 "task_files": True}
     if op == "inspect":
+        # The server's preselection: the forge's, and the default Claude account.
+        picked = ["github"] + [a["name"] for a in claude_auth["accounts"] if a["default"]]
         return {"reply": "inspect", "facts": {"uncommitted": 2, "unpushed": 1, "base_on_remote": True,
-                "toolchains": ["node", "rust"]}, "branch": "main", "providers": []}
+                "toolchains": ["node", "rust"]}, "branch": "main", "providers": picked}
     if op == "upload-skills":
         return {"reply": "integrations", "mcp": [], "secrets": [], "skills": [], "configured_skills": []}
     if op in ("create", "create-from-pull"):
@@ -680,12 +698,49 @@ def answer(req):
     # A shared preview: the stand-in below, two ports up, behind one token.
     if op == "share-preview": return {"reply": "shared", "port": PORT + 3, "token": "fake-share"}
     if op == "diff": return {"reply": "diff", "body": ""}
+    if op == "agent-auth":
+        # A sign-in that always takes: the link opens nothing real, and any
+        # code but "bad" signs the account in.
+        act, accounts = req["action"], claude_auth["accounts"]
+        if act["do"] == "begin":
+            claude_auth["pending"] = {"label": act["label"], "link": "https://claude.com/cai/oauth/authorize?code=true"}
+        elif act["do"] == "cancel":
+            claude_auth["pending"] = None
+        elif act["do"] in ("finish", "token"):
+            label = act["label"] if act["do"] == "token" else (claude_auth["pending"] or {}).get("label")
+            claude_auth["pending"] = None
+            if not label or act.get("code") == "bad":
+                return {"failed": "the code was not accepted; a code works once, so sign in again"}
+            if not any(a["label"] == label for a in accounts):
+                accounts.append({"label": label, "name": "claude:" + label, "default": not accounts})
+                accounts.sort(key=lambda a: a["label"])
+        elif act["do"] == "sign-out":
+            claude_auth["accounts"] = accounts = [a for a in accounts if a["label"] != act["label"]]
+            if accounts and not any(a["default"] for a in accounts): accounts[0]["default"] = True
+        elif act["do"] == "make-default":
+            for a in accounts: a["default"] = a["label"] == act["label"]
+        return answer({"op": "settings"})
     if op == "settings":
         return {"reply": "settings", "path": "/home/tobias/.config/hura/config.toml", "present": True,
-                "default_branch_prefix": "hura/",
-                "settings": {"branch_prefix": None, "base": None, "policy": "feature-work", "providers": ["claude"],
+                "default_branch_prefix": "hura/", "naming_key": "none", "agents": [claude_auth],
+                "settings": {"branch_prefix": None, "base": None, "policy": "feature-work", "providers": None,
                              "auto_update": True, "interface": "chat"}}
     return None
+
+def model(value, label, summary):
+    return {"model": value, "label": label, "summary": summary}
+
+BASE_MODELS = [model("fable", "Fable", "the most capable, for the hardest work"),
+               model("opus", "Opus", "for complex, everyday work"),
+               model("sonnet", "Sonnet", "fast and capable"), model("haiku", "Haiku", "the fastest")]
+
+# The server's Claude accounts, as Settings shows them and the create form
+# offers them: each a `claude:<label>` credential, one the default.
+claude_auth = {"agent": "claude", "can_sign_in": True, "pending": None, "accounts": [
+    {"label": "client", "name": "claude:client", "default": False},
+    {"label": "personal", "name": "claude:personal", "default": False},
+    {"label": "work", "name": "claude:work", "default": True},
+]}
 
 # ------------------------------------------------------------------ websocket
 
@@ -846,6 +901,7 @@ class H(BaseHTTPRequestHandler):
         if ok is None:
             print("unknown op:", req.get("op"), flush=True)
             return self.send(200, {"error": {"kind": "unsupported", "message": f"the fake server has no {req.get('op')}"}})
+        if "failed" in ok: return self.send(200, {"error": {"kind": "failed", "message": ok["failed"]}})
         self.send(200, {"ok": ok})
 
 # ------------------------------------------------------------------ hura cloud

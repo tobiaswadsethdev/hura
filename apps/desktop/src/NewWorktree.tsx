@@ -18,6 +18,7 @@ import { type Attached, read, size, UPLOAD_BYTES } from "./chat/files";
 import { type MenuItem, useButtonMenu } from "./ContextMenu";
 import { Waiting } from "./Empty";
 import {
+  Account,
   Agent,
   Attach,
   Branch,
@@ -56,6 +57,16 @@ import { pullName } from "./inboxNotify";
 import type { PullStart } from "./Pull";
 import { Pill } from "./Pill";
 import { CADENCES, type Cadence, otherClock, repeatOf } from "./repeats";
+
+/// The kind every Claude credential has, the config file's and the signed-in
+/// accounts alike.
+const CLAUDE_KIND = "claude-code-oauth";
+
+/// A Claude credential as the Account menu names it: a signed-in account by
+/// its own name (`work` for `claude:work`), a config file's by its table's.
+function accountName(credential: string): string {
+  return credential.startsWith("claude:") ? credential.slice("claude:".length) : credential;
+}
 
 /// What a draft is in when it is in no project: a chat, with no repository
 /// behind it, whose sandbox starts in an empty directory.
@@ -260,9 +271,12 @@ function Form({
       else if (picked && !picked.facts.base_on_remote) setBase("");
       else setBase(picked?.branch || options.default_base || "");
     }
-    setProviders(
-      own.providers ?? (picked && picked.providers.length > 0 ? picked.providers : options.default_providers),
-    );
+    const start = own.providers ?? (picked && picked.providers.length > 0 ? picked.providers : options.default_providers);
+    // The default Claude account, when nothing above gives one of Claude's:
+    // the server would give it anyway, and the form should say so.
+    const claude = options.providers.filter((p) => p.kind === CLAUDE_KIND);
+    const fallback = claude.some((p) => start.includes(p.name)) ? undefined : claude.find((p) => p.default);
+    setProviders(fallback ? [...start, fallback.name] : start);
   }, [options, picked, fromPull]);
 
   useEffect(() => {
@@ -296,6 +310,18 @@ function Form({
       live = false;
     };
   }, [server, project?.path, fromPull]);
+
+  // The Claude account is one of the credentials, chosen on its own: the
+  // ticked Claude credential, and the models that account offers.
+  const claudeChoices = (options?.providers ?? []).filter((p) => p.kind === CLAUDE_KIND);
+  const account = claudeChoices.find((p) => providers.includes(p.name))?.name ?? null;
+  const models = (account && options?.account_models[account]) || options?.models || [];
+  const chooseAccount = (name: string) => {
+    setProviders([...providers.filter((n) => !claudeChoices.some((c) => c.name === n)), name]);
+    // A model this account does not have would be refused when it starts.
+    const offered = options?.account_models[name] ?? options?.models ?? [];
+    if (model !== null && !offered.some((m) => m.model === model)) setModel(null);
+  };
 
   const toggle = (list: string[], set: (v: string[]) => void, value: string) =>
     set(list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
@@ -543,12 +569,30 @@ function Form({
                 }))
               }
             />
+            {/* Which Claude account the session runs on: one of the Claude
+                credentials, the config file's or a signed-in one, at a time. */}
+            {claudeChoices.length > 0 && (
+              <MenuControl
+                icon={Account}
+                label={account ? accountName(account) : "No account"}
+                title="The Claude account the agent runs on, decided when it starts"
+                items={() => [
+                  { heading: "Claude account" },
+                  ...claudeChoices.map((p) => ({
+                    label: accountName(p.name),
+                    hint: p.default ? "Default" : p.name.includes(":") ? undefined : "From the config file",
+                    checked: p.name === account,
+                    run: () => chooseAccount(p.name),
+                  })),
+                ]}
+              />
+            )}
             {/* Only from a server that can start one on a model: an older one
                 would drop the choice and start on the default. */}
-            {options && options.models.length > 0 && (
+            {options && models.length > 0 && (
               <MenuControl
                 icon={Model}
-                label={options.models.find((m) => m.model === model)?.label ?? "Default Model"}
+                label={models.find((m) => m.model === model)?.label ?? "Default Model"}
                 title="The model the agent starts on. A chat can change it later."
                 items={() => [
                   {
@@ -557,7 +601,7 @@ function Form({
                     checked: model === null,
                     run: () => setModel(null),
                   },
-                  ...options.models.map((m) => ({
+                  ...models.map((m) => ({
                     label: m.label,
                     hint: m.summary,
                     checked: m.model === model,
@@ -747,7 +791,7 @@ function Form({
           </PickRow>
 
           <PickRow icon={Secret} label="Credentials">
-            {options.providers.map((p) => (
+            {options.providers.filter((p) => p.kind !== CLAUDE_KIND).map((p) => (
               <Pill
                 key={p.name}
                 on={providers.includes(p.name)}

@@ -40,6 +40,7 @@ mod previews;
 
 use hura_client::history::{Found, History};
 use hura_client::{Incoming, Remote, Remotes, Sink};
+use hura_core::agent_auth::AgentAuthOp;
 use hura_core::chat::{ChatCommand, ChatEntry, ChatFrame};
 use hura_core::cloud::{Account as CloudAccount, Device as CloudDevice, Status as CloudStatus};
 use hura_core::comments::{Comment, NewComment};
@@ -1699,6 +1700,19 @@ fn set_settings(server: String, settings: Settings) -> Result<SettingsView, Fail
     expect_reply!(reply, Reply::Settings(view) => view, "the settings view")
 }
 
+/// Sign the server in for an agent, or out, and answer with the settings as
+/// they now are: a sign-in begun has the link to open in `agents[].pending`.
+///
+/// What crosses here is a code from the sign-in page or a pasted token, one
+/// way. The token the server ends up with never comes back.
+#[tauri::command(async)]
+fn agent_auth(server: String, agent: String, action: AgentAuthOp) -> Result<SettingsView, Failed> {
+    let reply = remote(&server)?
+        .call(Request::AgentAuth { agent, action })
+        .map_err(to_message)?;
+    expect_reply!(reply, Reply::Settings(view) => view, "the settings view")
+}
+
 /// The one streaming connection, and which server it is to.
 ///
 /// One per window rather than one per pane: the protocol multiplexes, so four
@@ -2182,6 +2196,7 @@ fn main() {
             users,
             settings,
             set_settings,
+            agent_auth,
             watch,
             unwatch,
             terminal_input,

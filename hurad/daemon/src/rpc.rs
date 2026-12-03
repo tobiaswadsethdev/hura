@@ -298,7 +298,12 @@ pub fn dispatch(backends: &Backends, request: Request) -> Outcome {
         Request::Repos => repo_list(),
         Request::Inspect { path, branch } => inspect(backends, &path, branch.as_deref()),
         Request::NewOptions => match config::Config::load() {
-            Ok(cfg) => Reply::NewOptions(ops::new_options(backends, &cfg)).into(),
+            // What is known now, and anything out of date learnt for the next
+            // form: asking `claude` is a second, and a form is not held for it.
+            Ok(cfg) => {
+                crate::signin::learn_stale_models();
+                Reply::NewOptions(ops::new_options(backends, &cfg)).into()
+            }
             Err(e) => Failure::failed(format!("could not read the config file: {e}")).into(),
         },
         Request::Create(new) | Request::CreateFromPull(new) => create(*new),
@@ -400,8 +405,31 @@ pub fn dispatch(backends: &Backends, request: Request) -> Outcome {
                 // The reply is built from the config that came back out of the
                 // file rather than from `wanted`, so a client is shown what was
                 // saved and not what it asked for.
-                Ok(cfg) => Reply::Settings(hura_core::settings::view(&cfg)).into(),
+                Ok(cfg) => Reply::Settings(view(&cfg)).into(),
                 Err(e) => Failure::failed(e.to_string()).into(),
+            }
+        }
+        Request::AgentAuth { agent, action } => {
+            use hura_core::agent_auth::{self, AgentAuthOp};
+            let done = match action {
+                AgentAuthOp::Begin { label } => crate::signin::begin(&agent, &label),
+                AgentAuthOp::Finish { code } => crate::signin::finish(&agent, &code),
+                AgentAuthOp::Cancel => {
+                    crate::signin::cancel();
+                    Ok(())
+                }
+                AgentAuthOp::Token { label, token } => {
+                    crate::signin::cancel();
+                    agent_auth::store(&agent, &label, &token).map(|()| {
+                        crate::signin::learn_models(&agent, &label, true);
+                    })
+                }
+                AgentAuthOp::SignOut { label } => agent_auth::forget(&agent, &label),
+                AgentAuthOp::MakeDefault { label } => agent_auth::make_default(&agent, &label),
+            };
+            match done {
+                Ok(()) => settings(),
+                Err(e) => Failure::failed(e).into(),
             }
         }
         // A route belongs to the token a request came with, which only the
@@ -424,9 +452,19 @@ pub fn dispatch(backends: &Backends, request: Request) -> Outcome {
 /// to save over a file whose real contents it never managed to read.
 fn settings() -> Outcome {
     match config::Config::load() {
-        Ok(cfg) => Reply::Settings(hura_core::settings::view(&cfg)).into(),
+        Ok(cfg) => Reply::Settings(view(&cfg)).into(),
         Err(e) => Failure::failed(format!("could not read the config file: {e}")).into(),
     }
+}
+
+/// The settings view, with the sign-in under way, which only this process
+/// knows about.
+fn view(cfg: &config::Config) -> hura_core::settings::SettingsView {
+    let mut view = hura_core::settings::view(cfg);
+    for agent in &mut view.agents {
+        agent.pending = crate::signin::pending(&agent.agent);
+    }
+    view
 }
 
 /// The MCP catalog, the secret names and the skill library, as the server sees

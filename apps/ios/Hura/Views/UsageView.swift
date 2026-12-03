@@ -17,16 +17,30 @@ struct UsageView: View {
     @State private var polled: [String: Usage] = [:]
     @State private var asked = false
 
+    /// The signed-in accounts, so one with nothing running is still listed.
+    @State private var signedIn: [AgentAccount] = []
+
     private var spent: UsageSummary {
-        UsageSummary(sessions: server.sessions, usage: polled)
+        UsageSummary(sessions: server.sessions, usage: polled, accounts: signedIn)
     }
 
     var body: some View {
         let spent = spent
         List {
-            Section {
-                if let windows = spent.windows {
-                    ForEach(windows, id: \.label) { w in
+            if spent.accounts.isEmpty {
+                Section("Accounts") {
+                    Empty(title: asked ? "No limits reported yet" : "Asking…",
+                          note: "An agent reports its account's once it has called the API.")
+                }
+                .listRowBackground(Color.surface)
+            }
+            ForEach(spent.accounts, id: \.id) { account in
+                Section {
+                    if account.windows.isEmpty {
+                        Empty(title: "No reading yet",
+                              note: "Its limits show once a worktree on it calls the API.")
+                    }
+                    ForEach(account.windows, id: \.label) { w in
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(UsageWords.windowName(w.label)).foregroundStyle(.ink)
@@ -39,14 +53,17 @@ struct UsageView: View {
                         }
                         .accessibilityElement(children: .combine)
                     }
-                } else {
-                    Empty(title: asked ? "No limits reported yet" : "Asking…",
-                          note: "An agent reports them once it has called the API.")
+                } header: {
+                    Text(account.name.map(UsageWords.accountName) ?? "Other worktrees")
+                } footer: {
+                    if account.name == nil {
+                        Text("Started before hura kept which account a worktree runs on, or on the server's own login.")
+                    } else if account.worktrees > 0 {
+                        Text("\(account.worktrees) worktree\(account.worktrees == 1 ? "" : "s") on it\(account.isDefault ? " · the default" : "")")
+                    }
                 }
-            } header: {
-                Text("This account")
+                .listRowBackground(Color.surface)
             }
-            .listRowBackground(Color.surface)
 
             Section("Spent") {
                 Figure(title: "Cost", value: Text(UsageWords.dollars(spent.cost)))
@@ -80,11 +97,15 @@ struct UsageView: View {
         .navigationTitle("Usage")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await poll() }
-        // Again now and then while it is on screen, as the status line moves.
+        // Again every few seconds while it is on screen, as the status lines
+        // move: the desktop's moves with its once-a-second polls.
         .task {
+            if let v = try? await server.api.settings() {
+                signedIn = v.agents.first { $0.agent == "claude" }?.accounts ?? []
+            }
             while !Task.isCancelled {
                 await poll()
-                try? await Task.sleep(for: .seconds(15))
+                try? await Task.sleep(for: .seconds(5))
             }
         }
     }
@@ -118,20 +139,54 @@ struct UsageSummary {
         var usage: Usage
     }
 
+    /// One Claude account's windows, as the worktrees on it last heard them.
+    struct Account {
+        /// The credential (`claude:work`); nil for worktrees on no known one.
+        var name: String?
+        var windows: [Usage.Window]
+        var worktrees: Int
+        var isDefault: Bool
+        var id: String { name ?? "" }
+    }
+
     var rows: [Row]
+    /// The signed-in accounts whether anything reports for them or not, then
+    /// any other the worktrees ran on, and last what ran on no known one.
+    var accounts: [Account]
     /// nil until some worktree has heard them from the API.
-    var windows: [Usage.Window]?
+    var windows: [Usage.Window]? { accounts.lazy.map(\.windows).first { !$0.isEmpty } }
     var cost: Double
     var durationMS: Int64
     var added: Int64
     var removed: Int64
 
-    init(sessions: [Session], usage: [String: Usage]) {
+    init(sessions: [Session], usage: [String: Usage], accounts signedIn: [AgentAccount] = []) {
         rows = sessions.compactMap { s in usage[s.name].map { Row(session: s, usage: $0) } }
             .sorted { ($0.usage.costUSD ?? 0) > ($1.usage.costUSD ?? 0) }
-        // Every worktree on one account reports the same windows; any that
-        // has some will do.
-        windows = rows.lazy.compactMap(\.usage.windows).first { !$0.isEmpty }
+        var names: [String?] = signedIn.map(\.name)
+        for row in rows where !names.contains(row.session.account) { names.append(row.session.account) }
+        names = names.filter { $0 != nil } + names.filter { $0 == nil }
+        let rows = rows
+        accounts = names.compactMap { name in
+            let on = rows.filter { $0.session.account == name }
+            // Of several readings of one window, the latest window's, and in
+            // it the highest: use only grows until a window resets.
+            var newest: [String: Usage.Window] = [:]
+            var order: [String] = []
+            for w in on.flatMap({ $0.usage.windows ?? [] }) {
+                guard let seen = newest[w.label] else {
+                    newest[w.label] = w
+                    order.append(w.label)
+                    continue
+                }
+                let (a, b) = (w.resetsAt ?? 0, seen.resetsAt ?? 0)
+                if a > b || (a == b && w.usedPercentage > seen.usedPercentage) { newest[w.label] = w }
+            }
+            let windows = order.compactMap { newest[$0] }
+            if name == nil && windows.isEmpty { return nil }
+            return Account(name: name, windows: windows, worktrees: on.count,
+                           isDefault: signedIn.contains { $0.name == name && $0.isDefault })
+        }
         cost = rows.reduce(0) { $0 + ($1.usage.costUSD ?? 0) }
         durationMS = rows.reduce(0) { $0 + ($1.usage.durationMS ?? 0) }
         added = rows.reduce(0) { $0 + ($1.usage.linesAdded ?? 0) }
@@ -146,6 +201,7 @@ private struct WorktreeCost: View {
     var body: some View {
         let u = row.usage
         let details = [
+            row.session.account.map(UsageWords.accountName),
             u.model.map(modelName),
             u.durationMS.flatMap { $0 > 0 ? UsageWords.duration($0) : nil },
             u.linesAdded != nil || u.linesRemoved != nil ? "+\(u.linesAdded ?? 0) −\(u.linesRemoved ?? 0)" : nil,
@@ -226,6 +282,12 @@ enum UsageWords {
         case "7d": "Seven days"
         default: label
         }
+    }
+
+    /// A Claude credential by the name a person gave it: `work` for
+    /// `claude:work`, a config file's by its table's.
+    static func accountName(_ credential: String) -> String {
+        credential.hasPrefix("claude:") ? String(credential.dropFirst("claude:".count)) : credential
     }
 
     static func dollars(_ n: Double) -> String { String(format: "$%.2f", n) }

@@ -149,6 +149,32 @@ public struct ModelChoice: Codable, Equatable, Sendable, Identifiable {
 public struct ProviderChoice: Codable, Equatable, Sendable {
     public var name: String
     public var kind: String
+    /// The signed-in account a session gets when it is given none of its
+    /// agent's credentials.
+    public var isDefault: Bool
+
+    /// Every Claude credential's kind, the config file's and the signed-in
+    /// accounts' alike.
+    public static let claudeKind = "claude-code-oauth"
+
+    public init(name: String, kind: String, isDefault: Bool = false) {
+        self.name = name
+        self.kind = kind
+        self.isDefault = isDefault
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case name, kind
+        case isDefault = "default"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        kind = try c.decode(String.self, forKey: .kind)
+        // A server from before accounts has no default to name.
+        isDefault = try c.decodeIfPresent(Bool.self, forKey: .isDefault) ?? false
+    }
 }
 
 /// Everything the create form needs that isn't about a repository.
@@ -172,12 +198,22 @@ public struct NewOptions: Codable, Equatable, Sendable {
     /// The models a session can start on. nil or empty from a server too old
     /// to start one on a model, which a form shows no choice for.
     public var models: [ModelChoice]?
+    /// The models each signed-in account offers, by its credential
+    /// (`claude:work`): Claude Code's own list for it. An account not in here,
+    /// or none, is offered `models`.
+    public var accountModels: [String: [ModelChoice]]?
     /// Whether files can be sent with the task. nil from a server too old to
     /// keep them, which means no.
     public var taskFiles: Bool?
 
+    /// The models a session on the Claude credential `account` can start on.
+    public func models(for account: String?) -> [ModelChoice] {
+        account.flatMap { accountModels?[$0] } ?? models ?? []
+    }
+
     enum CodingKeys: String, CodingKey {
         case policies, toolchains, providers, skills, mcp, worktrees, models
+        case accountModels = "account_models"
         case taskFiles = "task_files"
         case providersError = "providers_error"
         case defaultPolicy = "default_policy"

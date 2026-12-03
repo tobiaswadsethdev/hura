@@ -229,10 +229,14 @@ pub struct ModelChoice {
     pub summary: String,
 }
 
-/// The models a form offers, best first.
+/// The models a form offers when it knows nothing about the account, best
+/// first: the aliases Claude Code offers every account (measured, 2.1.308,
+/// with no account at all). A signed-in account's own list, which can have
+/// more, is [`crate::agent_auth::account_models_in`]'s.
 pub fn model_choices() -> Vec<ModelChoice> {
     [
-        ("opus", "Opus", "the most capable"),
+        ("fable", "Fable", "the most capable, for the hardest work"),
+        ("opus", "Opus", "for complex, everyday work"),
         ("sonnet", "Sonnet", "fast and capable"),
         ("haiku", "Haiku", "the fastest"),
     ]
@@ -288,6 +292,10 @@ pub struct ProviderChoice {
     /// The profile type, which is what says what a provider is *for*. Names are
     /// chosen by whoever created them and several may share a type.
     pub kind: String,
+    /// The signed-in account a session gets when it is given none of its
+    /// agent's credentials. See [`crate::agent_auth`].
+    #[serde(default)]
+    pub default: bool,
 }
 
 /// Everything a create form needs that is not about a repository.
@@ -337,6 +345,13 @@ pub struct NewOptions {
     /// dropped.
     #[serde(default)]
     pub models: Vec<ModelChoice>,
+    /// The models each signed-in account offers, by the credential it is
+    /// (`claude:work`): Claude Code's own list for it, which can have models
+    /// [`Self::models`] does not, like one only some accounts have. A session
+    /// on an account not in here, or on none, is offered [`Self::models`].
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(type = "Record<string, Array<ModelChoice>>"))]
+    pub account_models: std::collections::BTreeMap<String, Vec<ModelChoice>>,
     /// Whether files can be sent with the task. No from a server from before
     /// they could, which would start the session without them.
     #[serde(default)]
@@ -411,6 +426,7 @@ pub fn new_options(backends: &Backends, cfg: &crate::config::Config) -> NewOptio
         default_interface: cfg.interface(),
         worktrees: cfg.worktrees,
         models: model_choices(),
+        account_models: crate::agent_auth::account_models_in(&crate::agent_auth::dir()),
         task_files: true,
     }
 }
@@ -473,6 +489,10 @@ pub fn providers_used_for(origin: &str, sessions: &[Session]) -> Vec<String> {
 /// -- the answer is almost always the one used last time. So `used_before`
 /// breaks the tie.
 ///
+/// And when neither rule ticks one of the agent's, its default signed-in
+/// account is ticked, which is what the session would get anyway: said in the
+/// form rather than left for the server to add unseen.
+///
 /// Here rather than in either front end because both need it and neither may
 /// answer it differently: a session created from the window and one created
 /// from the terminal have to arrive with the same credentials.
@@ -488,7 +508,7 @@ pub fn preselect_providers(
 
     let unique = |kind: &str| providers.iter().filter(|p| p.kind == kind).count() == 1;
 
-    providers
+    let mut picked: Vec<&ProviderChoice> = providers
         .iter()
         .filter(|p| {
             [agent, forge]
@@ -497,8 +517,13 @@ pub fn preselect_providers(
                 .any(|kind| kind == p.kind)
                 && (unique(&p.kind) || used_before.contains(&p.name))
         })
-        .map(|p| p.name.clone())
-        .collect()
+        .collect();
+    if !picked.iter().any(|p| Some(p.kind.as_str()) == agent)
+        && let Some(default) = providers.iter().find(|p| p.default)
+    {
+        picked.push(default);
+    }
+    picked.into_iter().map(|p| p.name.clone()).collect()
 }
 
 /// A session a client is asking for.
@@ -741,8 +766,12 @@ impl NewSession {
                 (session::unique_name("chat", taken), asked_title)
             }
             None => {
-                let named = naming::name(&self.task, &self.repo, cfg.naming(), taken)
-                    .ok_or("could not work out a name for this session; give it one")?;
+                // As the account the session will run on, which its
+                // credentials say: see `agent_auth::login_for`.
+                let login = crate::agent_auth::login_for(&self.providers, cfg.credentials());
+                let named =
+                    naming::name(&self.task, &self.repo, cfg.naming(), taken, login.as_ref())
+                        .ok_or("could not work out a name for this session; give it one")?;
                 (named.name, asked_title.or(named.title))
             }
         };
@@ -2399,6 +2428,33 @@ fn parse_poll(stdout: &str, now: u64) -> Poll {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Of several Claude credentials, the one this repository was given last
+    /// time; failing that the default account, which the session would get
+    /// anyway; and the default never on top of a Claude credential ticked.
+    #[test]
+    fn preselects_the_default_account_when_nothing_else_says_which() {
+        let choice = |name: &str, default| ProviderChoice {
+            name: name.into(),
+            kind: "claude-code-oauth".into(),
+            default,
+        };
+        let choices = [
+            choice("claude", false),
+            choice("claude:personal", false),
+            choice("claude:work", true),
+        ];
+        assert_eq!(preselect_providers(&choices, None, &[]), ["claude:work"]);
+        assert_eq!(
+            preselect_providers(&choices, None, &["claude:personal".into()]),
+            ["claude:personal"]
+        );
+        assert_eq!(
+            preselect_providers(&choices[..1], None, &[]),
+            ["claude"],
+            "one Claude credential and no accounts is ticked as before"
+        );
+    }
 
     #[test]
     fn parses_the_stat_line() {

@@ -11,4 +11,9 @@ export type ProviderChoice = { name: string,
  * The profile type, which is what says what a provider is *for*. Names are
  * chosen by whoever created them and several may share a type.
  */
-kind: string, };
+kind: string, 
+/**
+ * The signed-in account a session gets when it is given none of its
+ * agent's credentials. See [`crate::agent_auth`].
+ */
+default: boolean, };

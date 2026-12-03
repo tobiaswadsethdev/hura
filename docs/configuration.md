@@ -122,6 +122,16 @@ not in a query string or a body, and not on any other host. A token printed
 inside the sandbox, or sent to a host the agent was talked into, is the
 placeholder.
 
+**Claude needs no table.** Accounts signed in from Settings → Claude accounts
+in the desktop app or on the phone are credentials too, named `claude:<name>`
+(a name no table can have), and go wherever a name does: `providers`, a
+project's defaults, `--provider`, the create form. A session given none of
+Claude's credentials gets the default account, and its record names the one
+it got; which account a session runs on is decided when it starts. The sign-in
+runs `claude setup-token` on the server and keeps each token in the state
+directory, beside the server's other secrets (`agent-auth/claude/<name>`);
+nothing a client can ask for returns one.
+
 The runtime runs a `command` from a temporary directory of its own, so give
 paths in full; `~` and a relative path are not guaranteed to mean what they do
 in your shell. Strip the trailing newline (the `tr -d '\r\n'` above), which
@@ -274,13 +284,13 @@ for several at once.
 the slug its sandbox, worktree directory and branch are keyed by, which never
 changes, and a title, which is what the window and the phone show and what
 renaming a session changes. `"ai"`, the default, asks Claude Haiku for both from
-the task -- through the Messages API when `hurad` has an API key, otherwise
-through the `claude` command if it is on `hurad`'s `PATH` and signed in. The key
-is set from the desktop or iOS app's Settings, under Session names, and kept in
-the server's secret store beside the MCP secrets: per server, and never sent
-back to an app. `ANTHROPIC_API_KEY` in `hurad`'s environment works too; a stored
-key wins over it. That is a second or three before a create starts, and the
-task's text goes to Anthropic. Anything that goes wrong -- no key, no `claude`, ten
+the task, through the `claude` command on `hurad`'s `PATH`, run as the Claude
+account the session is created on: the signed-in account it names, else the
+default one. A session given a config file's Claude credential, whose value hura
+never reads, or a server with no account signed in, asks as whoever runs
+`hurad`. There is no API key to set. That is a second or three before a create
+starts, one small call on the account's subscription, and the task's text goes
+to Anthropic. Anything that goes wrong -- no `claude`, no login, ten
 seconds without an answer -- names it by `"rules"` instead: the slug from the
 task's first meaningful words, the title from its first sentence. `"rules"` on
 its own never sends anything anywhere.

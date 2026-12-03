@@ -56,6 +56,7 @@ import type { Session } from "./gen/Session";
 import type { TriageChange } from "./gen/TriageChange";
 import type { GroupChange } from "./gen/GroupChange";
 import type { Route } from "./gen/Route";
+import type { AgentAuthOp } from "./gen/AgentAuthOp";
 import type { Settings } from "./gen/Settings";
 import type { SettingsView } from "./gen/SettingsView";
 import type { View as PolicyView } from "./gen/View";
@@ -434,6 +435,10 @@ export const api = {
   settings: (server: string) => invoke<SettingsView>("settings", { server }),
   setSettings: (server: string, settings: Settings) =>
     invoke<SettingsView>("set_settings", { server, settings }),
+  // Sign the server in for an agent, or out. Answers with the settings view,
+  // whose `agents` says where it got to; the token stays on the server.
+  agentAuth: (server: string, agent: string, action: AgentAuthOp) =>
+    invoke<SettingsView>("agent_auth", { server, agent, action }),
 };
 
 /// A rejected command, as the bridge sends it: see `Failed` in main.rs.

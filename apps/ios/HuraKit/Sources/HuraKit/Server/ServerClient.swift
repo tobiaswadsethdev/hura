@@ -481,6 +481,9 @@ public struct Session: Decodable, Equatable, Identifiable, Sendable {
     public var failure: String?
     public var toolchains: [String]
     public var providers: [String]
+    /// The Claude credential it runs on (`claude:work`), decided when it was
+    /// made; nil for a worktree and one from before it was kept.
+    public var account: String?
     public var policy: String?
     public var sandbox: String
     /// `claude`, say.
@@ -511,7 +514,7 @@ public struct Session: Decodable, Equatable, Identifiable, Sendable {
     public var isLive: Bool { !["creating", "seeding", "failed", "dead"].contains(state) }
 
     enum CodingKeys: String, CodingKey {
-        case name, title, rank, triage, group, hibernated, state, task, interface, project, repo, failure, toolchains, providers, policy, sandbox, agent, skills, mcp,
+        case name, title, rank, triage, group, hibernated, state, task, interface, project, repo, failure, toolchains, providers, account, policy, sandbox, agent, skills, mcp,
              ticket, pull, backend, workdir, tmux
         case workBranch = "work_branch"
         case baseBranch = "base_branch"
@@ -523,7 +526,8 @@ public struct Session: Decodable, Equatable, Identifiable, Sendable {
                 failure: String? = nil, toolchains: [String] = [], providers: [String] = [], policy: String? = nil,
                 sandbox: String = "", backend: String = "sandbox", workdir: String? = nil, title: String? = nil,
                 tmux: String = "agent", rank: Int? = nil, triage: Triage = Triage(), group: String? = nil,
-                hibernated: Date? = nil) {
+                hibernated: Date? = nil, account: String? = nil) {
+        self.account = account
         self.title = title
         self.rank = rank
         self.triage = triage
@@ -571,6 +575,7 @@ public struct Session: Decodable, Equatable, Identifiable, Sendable {
         failure = try c.decodeIfPresent(String.self, forKey: .failure)
         toolchains = try c.decodeIfPresent([String].self, forKey: .toolchains) ?? []
         providers = try c.decodeIfPresent([String].self, forKey: .providers) ?? []
+        account = try c.decodeIfPresent(String.self, forKey: .account)
         policy = try c.decodeIfPresent(String.self, forKey: .policy)
         sandbox = try c.decodeIfPresent(String.self, forKey: .sandbox) ?? ""
         backend = try c.decodeIfPresent(String.self, forKey: .backend) ?? "sandbox"

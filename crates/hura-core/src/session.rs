@@ -534,6 +534,13 @@ pub struct Session {
     pub policy: Option<String>,
     #[serde(default)]
     pub providers: Vec<String>,
+    /// The Claude credential the agent runs on, one of [`Self::providers`]:
+    /// a signed-in account (`claude:work`) or a config file's. Decided when
+    /// the sandbox is made, and what a usage screen groups an account's
+    /// readings by. `None` for a worktree, which runs on the server user's
+    /// own login, and for a session from before it was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     /// Skills copied into this session when it was created, and where each came
     /// from on the host. A copy, not a link -- see [`crate::skills`] -- so this
     /// says what the agent has, whatever the host's copy says now.
@@ -661,6 +668,7 @@ impl Session {
             pull: None,
             policy: None,
             providers: Vec::new(),
+            account: None,
             skills: Vec::new(),
             mcp: Vec::new(),
             toolchains: Vec::new(),

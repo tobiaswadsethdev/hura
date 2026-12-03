@@ -23,11 +23,13 @@ import { useEffect, useState } from "react";
 
 import { api, messageOf } from "./api";
 import { Waiting } from "./Empty";
+import type { AgentAuth } from "./gen/AgentAuth";
+import type { AgentAuthOp } from "./gen/AgentAuthOp";
 import type { ConfiguredTracker } from "./gen/ConfiguredTracker";
-import type { NamingKey } from "./gen/NamingKey";
 import type { NewOptions } from "./gen/NewOptions";
 import type { Settings } from "./gen/Settings";
 import type { SettingsView } from "./gen/SettingsView";
+import { openExternal } from "./open";
 import { Pill } from "./Pill";
 import type { Prefs } from "./prefs";
 import { Select } from "./Select";
@@ -213,6 +215,24 @@ export function SessionsPage({ server }: { server: string }) {
         {!view && !error && <Waiting />}
         {view && draft && (
           <>
+            {view.agents
+              .filter((a) => a.agent === "claude")
+              .map((auth) => (
+                <SettingsSection
+                  key={auth.agent}
+                  title="Claude accounts"
+                  description={
+                    <>
+                      Kept on this server, for every window and phone connected to it. Each is a credential,{" "}
+                      <code>claude:name</code>, picked when a worktree starts; one given none of them gets the
+                      default.
+                    </>
+                  }
+                >
+                  <AgentAccounts server={server} auth={auth} onView={setView} />
+                </SettingsSection>
+              ))}
+
             <SettingsSection title="New worktrees">
               <SettingsRow
                 title="Branch prefix"
@@ -324,13 +344,13 @@ export function SessionsPage({ server }: { server: string }) {
 
             <SettingsSection
               title="Names"
-              description="For a worktree started without a name: a title to show it by, and the slug its branch and sandbox are named from."
+              description="For a worktree started without a name: a title to show it by, and the slug its branch and sandbox are named from. Asked of Claude Haiku as the account the worktree runs on."
             >
               <SettingsRow
                 title="Named"
                 control={
                   <div data-legacy className="w-56">
-                    {/* AI is what the server does with the key missing. */}
+                    {/* AI is what the server does with the setting missing. */}
                     <Select
                       className="w-full"
                       value={draft.names ?? "ai"}
@@ -342,13 +362,6 @@ export function SessionsPage({ server }: { server: string }) {
                     />
                   </div>
                 }
-              />
-              <NamingKeyRow
-                server={server}
-                source={view.naming_key}
-                // Only the key's status: the draft is the file's, and a key
-                // is not in the file.
-                onChange={(naming_key) => setView((v) => (v ? { ...v, naming_key } : v))}
               />
             </SettingsSection>
 
@@ -397,79 +410,209 @@ export function SessionsPage({ server }: { server: string }) {
   );
 }
 
-/// The Anthropic API key naming calls Claude with, kept in the server's secret
-/// store, so per server, and write-only: this says whether there is one and
-/// where it comes from, never what it is. Stored or forgotten at once rather
-/// than with Save, because it is not part of the config file Save writes.
-function NamingKeyRow({
+/// The accounts the server is signed in to for an agent, each a credential a
+/// worktree is given when it starts, and the row that adds one. The server
+/// runs `claude setup-token` and hands back its link; this opens it, takes the
+/// code the page shows, and sends that back. No token ever comes here. Done at
+/// once rather than with Save, because an account is not in the config file
+/// Save writes.
+function AgentAccounts({
   server,
-  source,
-  onChange,
+  auth,
+  onView,
 }: {
   server: string;
-  source: NamingKey;
-  onChange: (source: NamingKey) => void;
+  auth: AgentAuth;
+  /// Only the settings view's status fields change: the draft is the file's,
+  /// and an account is not in the file.
+  onView: (update: (v: SettingsView | null) => SettingsView | null) => void;
 }) {
-  const [value, setValue] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [label, setLabel] = useState(auth.accounts.length === 0 ? "personal" : "");
+  const [code, setCode] = useState("");
+  const [token, setToken] = useState("");
+  const [pasting, setPasting] = useState(false);
+  /// Which account the button pressed was for, so only that row says it is
+  /// busy; "" is the row that adds one.
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<{ label: string; message: string } | null>(null);
 
-  const change = async (next: string | null) => {
-    setBusy(true);
+  const act = async (action: AgentAuthOp, row: string) => {
+    setBusy(row);
     setError(null);
     try {
-      await api.secret(server, "ANTHROPIC_API_KEY", next);
-      setValue("");
-      onChange((await api.settings(server)).naming_key);
+      const next = await api.agentAuth(server, auth.agent, action);
+      onView((v) => (v ? { ...v, agents: next.agents } : v));
+      setCode("");
+      setToken("");
+      setPasting(false);
+      if (action.do === "finish" || action.do === "token") setLabel("");
+      const pending = next.agents.find((a) => a.agent === auth.agent)?.pending;
+      if (action.do === "begin" && pending) openExternal(pending.link);
     } catch (e) {
-      setError(messageOf(e));
+      setError({ label: row, message: messageOf(e) });
+      // A refused code ends the sign-in on the server, so the row has to stop
+      // asking for another one; re-read rather than guessed.
+      api.settings(server).then(
+        (v) => onView((current) => (current ? { ...current, agents: v.agents } : current)),
+        () => {},
+      );
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
+  const failed = (row: string) =>
+    error?.label === row ? <span className="text-destructive-foreground">{error.message}</span> : undefined;
+  const pending = auth.pending;
+  const name = label.trim();
+
   return (
-    <SettingsRow
-      title="API key"
-      description={
-        <>
-          {source === "stored" && "Stored on this server, which names with it. It can't be shown again."}
-          {source === "environment" && (
+    <>
+      {auth.accounts.map((a) => (
+        <SettingsRow
+          key={a.label}
+          title={
+            <span className="flex items-center gap-2">
+              {a.label}
+              {a.default && (
+                <span className="rounded-full border border-border px-1.5 text-[11px] font-normal text-muted-foreground">
+                  Default
+                </span>
+              )}
+            </span>
+          }
+          description={
             <>
-              From <code>ANTHROPIC_API_KEY</code> in <code>hurad</code>'s environment. One stored here would be
-              used instead.
+              Claude subscription, offered as <code>{a.name}</code>.
             </>
-          )}
-          {source === "none" && (
+          }
+          status={failed(a.label)}
+          control={
+            busy === a.label ? (
+              <Waiting size="row" />
+            ) : (
+              <>
+                {!a.default && (
+                  <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => void act({ do: "make-default", label: a.label }, a.label)}>
+                    Make default
+                  </Button>
+                )}
+                {auth.can_sign_in && (
+                  <Button variant="outline" size="sm" disabled={busy !== null || pending !== null} onClick={() => void act({ do: "begin", label: a.label }, a.label)}>
+                    Sign in again
+                  </Button>
+                )}
+                <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => void act({ do: "sign-out", label: a.label }, a.label)}>
+                  Sign out
+                </Button>
+              </>
+            )
+          }
+        />
+      ))}
+
+      {pending ? (
+        <SettingsRow
+          title={`Signing in ${pending.label}`}
+          description={
             <>
-              None, so naming uses the <code>claude</code> command on the server if it is there and signed in.
-              Stored on the server, never sent back here.
+              Sign in on the page that opened, with the account that should be {pending.label}, then paste the code it
+              shows.{" "}
+              <a href={pending.link} className="underline underline-offset-2">
+                Open it again
+              </a>
             </>
-          )}
-        </>
-      }
-      status={error ? <span className="text-destructive-foreground">{error}</span> : undefined}
-      control={
-        <>
-          <Input
-            className="w-56"
-            type="password"
-            value={value}
-            placeholder={source === "stored" ? "Paste to replace it" : "sk-ant-…"}
-            spellCheck={false}
-            autoComplete="off"
-            onChange={(e) => setValue(e.target.value)}
-          />
-          <Button variant="outline" size="sm" disabled={busy || value.trim() === ""} onClick={() => void change(value.trim())}>
-            Store
-          </Button>
-          {source === "stored" && (
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void change(null)}>
-              Forget
-            </Button>
-          )}
-        </>
-      }
-    />
+          }
+          status={failed("")}
+          control={
+            <>
+              <Input
+                className="w-56"
+                value={code}
+                placeholder="Paste the code"
+                spellCheck={false}
+                autoComplete="off"
+                autoFocus
+                onChange={(e) => setCode(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && code.trim() !== "" && busy === null) void act({ do: "finish", code: code.trim() }, "");
+                }}
+              />
+              <Button size="sm" disabled={busy !== null || code.trim() === ""} onClick={() => void act({ do: "finish", code: code.trim() }, "")}>
+                {busy === "" ? "Signing in…" : "Finish"}
+              </Button>
+              <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => void act({ do: "cancel" }, "")}>
+                Cancel
+              </Button>
+            </>
+          }
+        />
+      ) : (
+        <SettingsRow
+          title={auth.accounts.length === 0 ? "Sign in" : "Add an account"}
+          description={
+            !auth.can_sign_in ? (
+              <>
+                <code>claude</code> isn't installed on the server to sign in with. Paste a token from{" "}
+                <code>claude setup-token</code> run anywhere else.
+              </>
+            ) : auth.accounts.length === 0 ? (
+              "Your Pro or Max plan, under a name of your choosing. Add more for other accounts."
+            ) : (
+              "Another subscription, under a name of its own."
+            )
+          }
+          status={failed("")}
+          control={
+            <>
+              <Input
+                className="w-32"
+                value={label}
+                placeholder="work"
+                spellCheck={false}
+                autoComplete="off"
+                aria-label="Account name"
+                onChange={(e) => setLabel(e.target.value)}
+              />
+              {pasting || !auth.can_sign_in ? (
+                <>
+                  <Input
+                    className="w-44"
+                    type="password"
+                    value={token}
+                    placeholder="sk-ant-oat01-…"
+                    spellCheck={false}
+                    autoComplete="off"
+                    onChange={(e) => setToken(e.target.value)}
+                  />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy !== null || name === "" || token.trim() === ""}
+                    onClick={() => void act({ do: "token", label: name, token: token.trim() }, "")}
+                  >
+                    Store
+                  </Button>
+                  {auth.can_sign_in && (
+                    <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => setPasting(false)}>
+                      Cancel
+                    </Button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <Button size="sm" disabled={busy !== null || name === ""} onClick={() => void act({ do: "begin", label: name }, "")}>
+                    {busy === "" ? "Starting…" : "Sign in with Claude"}
+                  </Button>
+                  <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => setPasting(true)}>
+                    Paste a token
+                  </Button>
+                </>
+              )}
+            </>
+          }
+        />
+      )}
+    </>
   );
 }

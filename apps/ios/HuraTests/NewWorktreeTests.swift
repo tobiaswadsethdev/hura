@@ -51,6 +51,23 @@ private func checkout(branch: String? = "feature", onRemote: Bool = true, toolch
     #expect(d.providers == ["github"])
 }
 
+/// With no Claude credential among the defaults, the default signed-in
+/// account is ticked, which the server would give the session anyway; with
+/// one, it is left alone.
+@Test func theDefaultClaudeAccountIsTickedWhenNothingElseGivesClaude() throws {
+    let o = try decode(NewOptions.self, """
+    {"policies": [], "toolchains": [],
+     "providers": [{"name": "github", "kind": "github"},
+                   {"name": "claude:personal", "kind": "claude-code-oauth", "default": false},
+                   {"name": "claude:work", "kind": "claude-code-oauth", "default": true}],
+     "providers_error": null, "default_policy": "feature-work", "default_providers": [],
+     "default_base": null, "skills": [], "mcp": [], "default_interface": "chat", "worktrees": false}
+    """)
+    #expect(DraftDefaults(project: ProjectDefaults(), options: o, checkout: nil).providers == ["claude:work"])
+    let own = ProjectDefaults(providers: ["github", "claude:personal"])
+    #expect(DraftDefaults(project: own, options: o, checkout: nil).providers == ["github", "claude:personal"])
+}
+
 @Test func aProjectsWorktreeIsASandboxWhereTheServerAllowsNone() throws {
     let d = DraftDefaults(project: ProjectDefaults(worktree: true), options: try options(worktrees: nil), checkout: nil)
     #expect(!d.worktree)
@@ -118,6 +135,32 @@ private func checkout(branch: String? = "feature", onRemote: Bool = true, toolch
     #expect(UsageWords.duration(sum.durationMS) == "1h")
     #expect(sum.windows?.first?.label == "5h")
     #expect(UsageSummary(sessions: [Session(name: "a", state: "idle")], usage: ["a": cheap]).windows == nil)
+}
+
+/// Each account's windows come from the worktrees on it, the latest reading
+/// of each; a signed-in account with nothing reporting is still listed.
+@Test func usageIsByAccount() throws {
+    let usage = { (pct: Int, resets: Int) in
+        try decode(Usage.self, """
+        {"cost_usd": 1, "windows": [{"label": "5h", "used_percentage": \(pct), "resets_at": \(resets)}]}
+        """)
+    }
+    let signedIn = try decode([AgentAccount].self, """
+    [{"label": "client", "name": "claude:client", "default": false},
+     {"label": "work", "name": "claude:work", "default": true}]
+    """)
+    let sum = UsageSummary(
+        sessions: [Session(name: "a", state: "idle", account: "claude:work"),
+                   Session(name: "b", state: "idle", account: "claude:work"),
+                   Session(name: "c", state: "idle", account: "claude:personal"),
+                   Session(name: "d", state: "idle")],
+        usage: ["a": try usage(40, 100), "b": try usage(55, 100), "c": try usage(90, 50), "d": try usage(5, 1)],
+        accounts: signedIn)
+    #expect(sum.accounts.map(\.name) == ["claude:client", "claude:work", "claude:personal", nil])
+    #expect(sum.accounts[0].windows.isEmpty)
+    #expect(sum.accounts[1].windows.map(\.usedPercentage) == [55])
+    #expect(sum.accounts[1].isDefault && sum.accounts[1].worktrees == 2)
+    #expect(sum.accounts[2].windows.map(\.usedPercentage) == [90])
 }
 
 @Test func usageSaysAWindowsResetRelativeWhileItIsSoon() {
