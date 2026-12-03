@@ -479,6 +479,17 @@ pub enum Request {
     /// of the `Comment` variant already here, and nowhere near the eight
     /// strings that made a `NewSession` worth a pointer.
     SetSettings(Settings),
+    /// Sign the server in for an agent, or out. Answers with
+    /// [`Reply::Settings`], re-read, whose `agents` says where it got to: a
+    /// sign-in begun has the link to open in `pending`.
+    ///
+    /// The token is made and kept on the server. What a client sends is the
+    /// code the sign-in page shows, or a token it was given, and nothing comes
+    /// back but whether there is one. See [`hura_core::agent_auth`].
+    AgentAuth {
+        agent: String,
+        action: hura_core::agent_auth::AgentAuthOp,
+    },
     /// Send this connection's notifications to a phone, through Radix.
     ///
     /// Belongs to the token the request came with, so it is answered by the
@@ -531,6 +542,7 @@ impl Request {
             | Request::ForgetSkill { .. }
             | Request::Settings
             | Request::SetSettings(_)
+            | Request::AgentAuth { .. }
             | Request::PushConfigure(_)
             | Request::PushStatus
             | Request::PushRemove

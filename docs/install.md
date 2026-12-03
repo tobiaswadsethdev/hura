@@ -91,6 +91,17 @@ sudo loginctl enable-linger $USER      # WSL: or the daemon stops with your shel
 Under it the daemon is its own unit's process, in its own cgroup; that was
 measured, not assumed.
 
+**Claude.** Sign the server in from Settings → Claude accounts in the desktop
+app or on the phone: name the account (`personal`, `work`), press **Sign in
+with Claude**, sign in on the page that opens with your Pro or Max plan, and
+paste back the code it shows. The server runs `claude setup-token` for you (so
+`claude` has to be installed on it) and keeps the token in
+`~/.local/state/hura/agent-auth/claude/<name>`, readable only by you. Add as
+many accounts as you have. Each is a credential called `claude:<name>`, picked
+in the create form like any other, and a session given none of Claude's gets
+the default account. Without `claude` on the server, the same screen takes a
+token from `claude setup-token` run anywhere else.
+
 **Credentials.** One `[credentials.NAME]` table in `~/.config/hura/config.toml`
 per credential the agents need, naming where its value comes from. hura never
 reads the value: a session the credential is ticked for gets a secret of its own

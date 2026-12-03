@@ -37,6 +37,11 @@
 # names exactly one, and this says so outright instead.
 # providers = ["claude", "azure-devops"]
 
+# Claude needs none of this: sign the server in to your accounts from Settings ->
+# Claude accounts in the desktop app or on the phone. Each is a credential named
+# "claude:<name>", usable in `providers` above, and a session given none of
+# Claude's gets the default account.
+#
 # The credentials a session may be given, one table each. `kind` is
 # "claude-code-oauth" (a `claude setup-token` token), "azure-devops-pat",
 # "github", "azure-cli", "nuget-feed" or "docker-registry". The value comes from `command`, run on this machine in a shell, or

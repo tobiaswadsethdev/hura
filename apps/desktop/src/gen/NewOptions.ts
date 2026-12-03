@@ -66,6 +66,13 @@ worktrees: boolean,
  */
 models: Array<ModelChoice>, 
 /**
+ * The models each signed-in account offers, by the credential it is
+ * (`claude:work`): Claude Code's own list for it, which can have models
+ * [`Self::models`] does not, like one only some accounts have. A session
+ * on an account not in here, or on none, is offered [`Self::models`].
+ */
+account_models: Record<string, Array<ModelChoice>>, 
+/**
  * Whether files can be sent with the task. No from a server from before
  * they could, which would start the session without them.
  */

@@ -122,6 +122,16 @@ not in a query string or a body, and not on any other host. A token printed
 inside the sandbox, or sent to a host the agent was talked into, is the
 placeholder.
 
+**Claude needs no table.** Accounts signed in from Settings → Claude accounts
+in the desktop app or on the phone are credentials too, named `claude:<name>`
+(a name no table can have), and go wherever a name does: `providers`, a
+project's defaults, `--provider`, the create form. A session given none of
+Claude's credentials gets the default account, and its record names the one
+it got; which account a session runs on is decided when it starts. The sign-in
+runs `claude setup-token` on the server and keeps each token in the state
+directory, beside the server's other secrets (`agent-auth/claude/<name>`);
+nothing a client can ask for returns one.
+
 The runtime runs a `command` from a temporary directory of its own, so give
 paths in full; `~` and a relative path are not guaranteed to mean what they do
 in your shell. Strip the trailing newline (the `tr -d '\r\n'` above), which

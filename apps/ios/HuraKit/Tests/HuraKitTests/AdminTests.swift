@@ -55,4 +55,30 @@ struct AdminTests {
         let old = #"{"path":"/c.toml","present":false,"settings":{"branch_prefix":null,"base":null,"policy":null,"providers":null,"auto_update":null,"interface":null},"default_branch_prefix":"hura"}"#
         #expect(try JSONDecoder().decode(SettingsView.self, from: Data(old.utf8)).namingKey == "none")
     }
+
+    /// A server lists an agent's accounts and the sign-in waiting on a code;
+    /// an older one says nothing, and has no accounts.
+    @Test func readsTheAgentAccounts() throws {
+        let raw = #"{"path":"/c.toml","present":true,"settings":{"branch_prefix":null,"base":null,"policy":null,"providers":null,"auto_update":null,"interface":null},"default_branch_prefix":"hura","agents":[{"agent":"claude","accounts":[{"label":"personal","name":"claude:personal","default":false},{"label":"work","name":"claude:work","default":true}],"pending":{"label":"client","link":"https://claude.com/cai/oauth/authorize?code=true"},"can_sign_in":true}]}"#
+        let s = try JSONDecoder().decode(SettingsView.self, from: Data(raw.utf8))
+        let claude = try #require(s.agents.first)
+        #expect(claude.accounts.map(\.name) == ["claude:personal", "claude:work"])
+        #expect(claude.accounts.filter(\.isDefault).map(\.label) == ["work"])
+        #expect(claude.pending?.label == "client" && claude.canSignIn)
+        let old = #"{"path":"/c.toml","present":false,"settings":{"branch_prefix":null,"base":null,"policy":null,"providers":null,"auto_update":null,"interface":null},"default_branch_prefix":"hura"}"#
+        #expect(try JSONDecoder().decode(SettingsView.self, from: Data(old.utf8)).agents.isEmpty)
+    }
+
+    /// The steps are tagged by `do`, as the server's enum is.
+    @Test func writesTheSignInSteps() throws {
+        func json(_ op: AgentAuthOp) throws -> [String: String] {
+            try JSONDecoder().decode([String: String].self, from: JSONEncoder().encode(op))
+        }
+        #expect(try json(.begin(label: "work")) == ["do": "begin", "label": "work"])
+        #expect(try json(.finish(code: "abc#def")) == ["do": "finish", "code": "abc#def"])
+        #expect(try json(.cancel) == ["do": "cancel"])
+        #expect(try json(.token(label: "work", token: "sk-ant-oat01-x")) == ["do": "token", "label": "work", "token": "sk-ant-oat01-x"])
+        #expect(try json(.signOut(label: "work")) == ["do": "sign-out", "label": "work"])
+        #expect(try json(.makeDefault(label: "work")) == ["do": "make-default", "label": "work"])
+    }
 }

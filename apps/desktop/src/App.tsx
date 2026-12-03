@@ -1671,6 +1671,7 @@ export default function App() {
             {settingsPage === "keybindings" && <KeybindingsPage prefs={prefs} onPrefs={setPrefs} />}
             {settingsPage === "usage" && (
               <UsagePage
+                server={server}
                 sessions={live}
                 polls={polls}
                 onOpen={(name) => {

@@ -47,6 +47,10 @@ pub struct Settings {
     /// Whether this server makes worktree sessions, and so is of use with no
     /// sandbox runtime installed at all. See [`Sandboxed::live`].
     pub worktrees: bool,
+    /// Where the server's agent sign-ins are, for a session not given the
+    /// agent's credential by name. `None` gives no session one. See
+    /// [`crate::agent_auth`].
+    pub agent_auth: Option<std::path::PathBuf>,
 }
 
 impl Settings {
@@ -56,6 +60,7 @@ impl Settings {
             memory: cfg.sandbox_memory.clone(),
             credentials: cfg.credentials().to_vec(),
             worktrees: cfg.worktrees,
+            agent_auth: Some(crate::agent_auth::dir()),
         }
     }
 }
@@ -76,20 +81,46 @@ impl Sandboxed {
     /// Refused rather than skipped when a name is not configured: a session
     /// created without the credential it was asked for comes up to a login
     /// prompt or a failed clone, several steps from the cause.
-    fn chosen(&self, draft: &Draft, sandbox: &str) -> Result<Vec<(&Credential, Grant)>> {
-        let mut out: Vec<(&Credential, Grant)> = Vec::new();
+    ///
+    /// A name is the config file's, or a signed-in account's
+    /// (`claude:work`, see [`crate::agent_auth`]). A session given none of
+    /// Claude's gets the default account, last: a credential named is the
+    /// more specific answer, and the two would set one variable.
+    fn chosen(&self, draft: &Draft, sandbox: &str) -> Result<Vec<(Credential, Grant)>> {
+        let accounts = self.accounts();
+        let mut named: Vec<Credential> = Vec::new();
         for name in &draft.providers {
             let c = self
                 .settings
                 .credentials
                 .iter()
+                .chain(&accounts)
                 .find(|c| &c.name == name)
-                .ok_or_else(|| {
-                    Error::Local(format!(
+                .ok_or_else(|| match name.split_once(':') {
+                    Some((agent, label)) => Error::Local(format!(
+                        "no {agent} account called `{label}` is signed in on this server"
+                    )),
+                    None => Error::Local(format!(
                         "no credential named `{name}`; add it under [credentials.{name}] \
                          in the config file"
-                    ))
+                    )),
                 })?;
+            named.push(c.clone());
+        }
+        if !named
+            .iter()
+            .any(|c| c.kind == crate::credentials::Kind::ClaudeOauth)
+            && let Some(default) = self
+                .settings
+                .agent_auth
+                .as_deref()
+                .and_then(|dir| crate::agent_auth::default_in(dir, "claude"))
+        {
+            named.push(default);
+        }
+        let mut out: Vec<(Credential, Grant)> = Vec::new();
+        for c in named {
+            let name = &c.name;
             let grant = c.grant(sandbox);
             // Two credentials setting one variable would leave the second
             // overwriting the first's placeholder: two of the single-value
@@ -123,6 +154,16 @@ impl Sandboxed {
             out.push((c, grant));
         }
         Ok(out)
+    }
+
+    /// The signed-in accounts, as credentials. Read when asked rather than
+    /// with the config, since signing in does not restart anything.
+    fn accounts(&self) -> Vec<Credential> {
+        self.settings
+            .agent_auth
+            .as_deref()
+            .map(crate::agent_auth::credentials_in)
+            .unwrap_or_default()
     }
 
     fn add(&self, sandbox: &str, rule: &RuleSpec) -> Result<String> {
@@ -364,6 +405,18 @@ impl Backend for Sandboxed {
         let resolved = policy::resolve(&draft.policy).map_err(Error::local)?;
         session.policy = Some(resolved.label);
         let chosen = self.chosen(draft, &session.sandbox)?;
+        // The default account, when that is what the session got, said on
+        // its record like a credential it was given by name: which account a
+        // session runs on is decided now, and worth being able to read later.
+        for (c, _) in &chosen {
+            if !session.providers.contains(&c.name) {
+                session.providers.push(c.name.clone());
+            }
+        }
+        session.account = chosen
+            .iter()
+            .find(|(c, _)| c.kind == crate::credentials::Kind::ClaudeOauth)
+            .map(|(c, _)| c.name.clone());
 
         self.client.create(&CreateOpts {
             name: session.sandbox.clone(),
@@ -544,13 +597,21 @@ impl Backend for Sandboxed {
     }
 
     fn providers(&self) -> Result<Vec<ProviderChoice>> {
+        let default = self
+            .settings
+            .agent_auth
+            .as_deref()
+            .and_then(|dir| crate::agent_auth::default_in(dir, "claude"))
+            .map(|c| c.name);
         Ok(self
             .settings
             .credentials
             .iter()
+            .chain(&self.accounts())
             .map(|c| ProviderChoice {
                 name: c.name.clone(),
                 kind: c.kind.name().to_string(),
+                default: default.as_deref() == Some(c.name.as_str()),
             })
             .collect())
     }
@@ -936,6 +997,101 @@ mod tests {
             b.place(&mut s, &draft(&["nope"])).is_err(),
             "an unknown credential is refused"
         );
+    }
+
+    /// A signed-in account is a credential like the config file's: offered
+    /// in the list, given by name, and refused by name when it is not there.
+    /// A session given none of Claude's gets the default account, which its
+    /// record then names.
+    #[test]
+    fn accounts_are_credentials_and_the_default_is_the_fallback() {
+        let dir = std::env::temp_dir().join(format!("hura-accounts-{}", std::process::id()));
+        for label in ["personal", "work"] {
+            crate::state::write_private(
+                &dir.join("claude").join(label),
+                "sk-ant-oat01-abcdefghijklmnopqrstuvwxyz0123456789",
+            )
+            .unwrap();
+        }
+        crate::state::write_private(&dir.join("claude/.default"), "work").unwrap();
+        let cmd = |name: &str, kind| {
+            Credential::value(
+                name,
+                kind,
+                crate::credentials::Source::Command("true".into()),
+            )
+        };
+        let settings = Settings {
+            credentials: vec![
+                cmd("claude", crate::credentials::Kind::ClaudeOauth),
+                cmd("ado", crate::credentials::Kind::AzureDevOpsPat),
+            ],
+            agent_auth: Some(dir.clone()),
+            ..Default::default()
+        };
+        let (b, fake) = backend(settings);
+
+        let offered: Vec<(String, bool)> = b
+            .providers()
+            .unwrap()
+            .into_iter()
+            .map(|p| (p.name, p.default))
+            .collect();
+        assert_eq!(
+            offered,
+            [
+                ("claude".into(), false),
+                ("ado".into(), false),
+                ("claude:personal".into(), false),
+                ("claude:work".into(), true),
+            ]
+        );
+
+        let mut s = Session::new("a".into(), "https://example.com/r.git".into(), "t".into());
+        s.providers = vec!["ado".into()];
+        let mut d = draft(&["ado"]);
+        b.place(&mut s, &d).unwrap();
+        assert_eq!(
+            *fake.calls.borrow(),
+            [
+                "create hura-a",
+                "detach hura-a",
+                "secret hura-a AZURE_DEVOPS_PAT",
+                "secret hura-a CLAUDE_CODE_OAUTH_TOKEN",
+            ]
+        );
+        assert_eq!(
+            s.providers,
+            ["ado", "claude:work"],
+            "the default, on the record"
+        );
+
+        for picked in ["claude:personal", "claude"] {
+            fake.calls.borrow_mut().clear();
+            let mut s = Session::new("a".into(), "https://example.com/r.git".into(), "t".into());
+            d.providers = vec![picked.into()];
+            s.providers = d.providers.clone();
+            b.place(&mut s, &d).unwrap();
+            assert_eq!(
+                fake.calls.borrow().len(),
+                3,
+                "{picked} alone: {:?}",
+                fake.calls.borrow()
+            );
+            assert_eq!(s.providers, [picked]);
+            assert_eq!(s.account.as_deref(), Some(picked));
+        }
+
+        let e = b
+            .place(&mut s, &draft(&["claude:client"]))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("no claude account called `client`"), "{e}");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        fake.calls.borrow_mut().clear();
+        b.place(&mut s, &draft(&[])).unwrap();
+        assert_eq!(*fake.calls.borrow(), ["create hura-a", "detach hura-a"]);
     }
 
     /// Every registry login goes in one `DOCKER_AUTH_CONFIG`, beside each

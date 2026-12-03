@@ -229,13 +229,13 @@ struct NewWorktreeView: View {
                 .accessibilityLabel("Agent: \(agentInterface == "terminal" ? "Terminal" : "Chat")")
                 // Only from a server that can start one on a model: an older
                 // one would drop the choice and start on the default.
-                if let models = options?.models, !models.isEmpty {
+                if let models = options?.models(for: claudeAccount), !models.isEmpty {
                     let chosen = models.first { $0.model == startModel }
                     ControlMenu(label: chosen?.label ?? "Model", systemImage: "cpu") {
                         Picker("Model", selection: $startModel) {
                             Text("Default").tag("")
                             ForEach(models) { m in
-                                Text("\(m.label), \(m.summary)").tag(m.model)
+                                Text(m.summary.isEmpty ? m.label : "\(m.label), \(m.summary)").tag(m.model)
                             }
                         }
                     }
@@ -382,6 +382,22 @@ struct NewWorktreeView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 if model.servers.count > 1 { serverChip }
+
+                // Which Claude account it runs on: one of the Claude
+                // credentials at a time, the config file's or a signed-in one.
+                // Here with where it runs rather than beside the model, where
+                // a fourth control left none of them room for its name.
+                if let options, !claudeChoices(options).isEmpty, !worktree {
+                    Menu {
+                        ForEach(claudeChoices(options), id: \.name) { p in
+                            Choice(title: Self.accountName(p.name), note: p.isDefault ? "The default" : nil,
+                                   on: p.name == claudeAccount) { chooseAccount(p.name, in: options) }
+                        }
+                    } label: {
+                        Chip(systemImage: "person.crop.circle", text: claudeAccount.map(Self.accountName) ?? "Account")
+                    }
+                    .accessibilityLabel("Claude account: \(claudeAccount.map(Self.accountName) ?? "none")")
+                }
 
                 if !chat {
                     Menu {
@@ -542,7 +558,8 @@ struct NewWorktreeView: View {
                         if options.toolchains.isEmpty { Hint("none") }
                     }
                     PickRow(title: "Credentials", systemImage: "key") {
-                        ForEach(options.providers, id: \.name) { p in
+                        // Not Claude's: the Account menu above chooses those.
+                        ForEach(options.providers.filter { $0.kind != ProviderChoice.claudeKind }, id: \.name) { p in
                             Pill(text: p.name, on: providers.contains(p.name)) { toggle(p.name, in: &providers) }
                                 .accessibilityHint(p.kind)
                         }
@@ -619,6 +636,31 @@ struct NewWorktreeView: View {
         Calendar.current.isDateInToday(date) ? "today at \(date.formatted(date: .omitted, time: .shortened))"
             : Calendar.current.isDateInTomorrow(date) ? "tomorrow at \(date.formatted(date: .omitted, time: .shortened))"
             : date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated).hour().minute())
+    }
+
+    private func claudeChoices(_ options: NewOptions) -> [ProviderChoice] {
+        options.providers.filter { $0.kind == ProviderChoice.claudeKind }
+    }
+
+    /// The ticked Claude credential: the account the session runs on.
+    private var claudeAccount: String? {
+        guard let options else { return nil }
+        return claudeChoices(options).first { providers.contains($0.name) }?.name
+    }
+
+    private func chooseAccount(_ name: String, in options: NewOptions) {
+        providers.subtract(claudeChoices(options).map(\.name))
+        if !name.isEmpty { providers.insert(name) }
+        // A model this account does not have would be refused when it starts.
+        if !startModel.isEmpty && !options.models(for: name).contains(where: { $0.model == startModel }) {
+            startModel = ""
+        }
+    }
+
+    /// A Claude credential as the Account menu names it: a signed-in account by
+    /// its own name (`work` for `claude:work`), a config file's by its table's.
+    static func accountName(_ credential: String) -> String {
+        credential.hasPrefix("claude:") ? String(credential.dropFirst("claude:".count)) : credential
     }
 
     private func toggle(_ value: String, in set: inout Set<String>) {
@@ -1027,6 +1069,12 @@ struct DraftDefaults: Equatable {
             providers = p
         } else {
             providers = options.defaultProviders
+        }
+        // The default Claude account, when nothing above gives one of
+        // Claude's: the server would give it anyway, and the form should say so.
+        let claude = options.providers.filter { $0.kind == ProviderChoice.claudeKind }
+        if !claude.contains(where: { providers.contains($0.name) }), let fallback = claude.first(where: \.isDefault) {
+            providers.append(fallback.name)
         }
     }
 }

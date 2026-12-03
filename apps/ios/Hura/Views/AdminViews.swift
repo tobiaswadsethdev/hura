@@ -307,6 +307,11 @@ struct ServerSettingsView: View {
     /// The defaults in the server's config file.
     @ViewBuilder
     private func serverSections(_ view: SettingsView) -> some View {
+                if let claude = view.agents.first(where: { $0.agent == "claude" }) {
+                    ClaudeAccountsSection(server: server, auth: claude) { agents in
+                        self.view?.agents = agents
+                    }
+                }
                 Section {
                     LabeledContent("Branch prefix") {
                         TextField(view.defaultBranchPrefix, text: text(\.branchPrefix))
@@ -473,6 +478,141 @@ private struct NamingKeyRow: View {
                 changed(try await server.api.settings().namingKey)
             } catch {
                 failed = error.userMessage
+            }
+        }
+    }
+}
+
+/// The Claude accounts the server is signed in to, each a credential a session
+/// is given when it starts, and the rows that add one. The server runs
+/// `claude setup-token` and hands back its link; this opens it, takes the code
+/// the page shows, and sends that back. No token comes to the phone. Done at
+/// once rather than with Save, since accounts aren't in the config file.
+private struct ClaudeAccountsSection: View {
+    let server: Server
+    let auth: AgentAuth
+    let changed: ([AgentAuth]) -> Void
+    @Environment(\.openURL) private var openURL
+    @State private var label = ""
+    @State private var code = ""
+    @State private var token = ""
+    @State private var pasting = false
+    @State private var busy = false
+    @State private var failed: String?
+
+    var body: some View {
+        Section {
+            ForEach(auth.accounts, id: \.label) { account in
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(account.label)
+                        Text(account.name).font(.caption.monospaced()).foregroundStyle(.dim)
+                    }
+                    Spacer()
+                    if account.isDefault {
+                        Text("Default").font(.caption).foregroundStyle(.dim)
+                    }
+                    Menu {
+                        if !account.isDefault {
+                            Button("Make Default") { act(.makeDefault(label: account.label)) }
+                        }
+                        if auth.canSignIn {
+                            Button("Sign In Again") { act(.begin(label: account.label)) }
+                        }
+                        Button("Sign Out", role: .destructive) { act(.signOut(label: account.label)) }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .disabled(busy || auth.pending != nil)
+                }
+            }
+            if let pending = auth.pending, let link = URL(string: pending.link) {
+                Button("Open the sign-in page for \(pending.label)") { openURL(link) }
+                HStack {
+                    TextField("Paste the code", text: $code)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onSubmit(finish)
+                    if busy {
+                        Spinner().foregroundStyle(Color.dim)
+                    } else if !trimmed(code).isEmpty {
+                        Button("Finish", action: finish)
+                    }
+                }
+                Button("Cancel", role: .cancel) { act(.cancel) }.disabled(busy)
+            } else {
+                TextField(auth.accounts.isEmpty ? "Account name, like personal" : "New account's name, like work",
+                          text: $label)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                if pasting || !auth.canSignIn {
+                    HStack {
+                        SecureField("sk-ant-oat01-…", text: $token)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        if busy {
+                            Spinner().foregroundStyle(Color.dim)
+                        } else if !trimmed(token).isEmpty && !trimmed(label).isEmpty {
+                            Button("Store") { act(.token(label: trimmed(label), token: trimmed(token))) }
+                        }
+                    }
+                    if auth.canSignIn {
+                        Button("Sign in instead") { pasting = false }.disabled(busy)
+                    }
+                } else {
+                    Button(auth.accounts.isEmpty ? "Sign In with Claude" : "Add an Account") {
+                        act(.begin(label: trimmed(label)))
+                    }
+                    .disabled(busy || trimmed(label).isEmpty)
+                    Button("Paste a token instead") { pasting = true }.disabled(busy)
+                }
+            }
+        } header: {
+            Text("Claude accounts")
+        } footer: {
+            Text(footer)
+        }
+        .failure($failed)
+    }
+
+    private var footer: String {
+        if let pending = auth.pending {
+            return "Sign in on the page with the account that should be \(pending.label), then paste the code it shows. A code works once."
+        }
+        let pick = "Each is a credential, claude:name, picked when a session starts; one given none of them gets the default. Kept on the server; tokens can't be shown again."
+        if !auth.canSignIn {
+            return "claude isn't installed on the server to sign in with. Paste a token from claude setup-token run anywhere else. \(pick)"
+        }
+        return auth.accounts.isEmpty ? "Sign in with your Pro or Max plan. \(pick)" : pick
+    }
+
+    private func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func finish() {
+        guard !trimmed(code).isEmpty, !busy else { return }
+        act(.finish(code: trimmed(code)))
+    }
+
+    private func act(_ action: AgentAuthOp) {
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                let next = try await server.api.agentAuth(auth.agent, action)
+                code = ""
+                token = ""
+                pasting = false
+                if action.name == "finish" || action.name == "token" { label = "" }
+                changed(next.agents)
+                if action.name == "begin",
+                   let link = next.agents.first(where: { $0.agent == auth.agent })?.pending.flatMap({ URL(string: $0.link) }) {
+                    openURL(link)
+                }
+            } catch {
+                failed = error.userMessage
+                // A refused code ends the sign-in on the server, so this has
+                // to stop asking for another one.
+                if let v = try? await server.api.settings() { changed(v.agents) }
             }
         }
     }

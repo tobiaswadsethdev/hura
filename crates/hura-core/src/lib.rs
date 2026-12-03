@@ -19,6 +19,7 @@
 //! [`docs/architecture.md`](https://github.com/tobiaswadsethdev/hura/blob/main/docs/architecture.md)
 //! is the map of what each module owns.
 
+pub mod agent_auth;
 pub mod ansi;
 pub mod backend;
 pub mod chat;

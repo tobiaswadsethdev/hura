@@ -118,6 +118,100 @@ public struct ServerSettings: Codable, Equatable, Sendable {
     }
 }
 
+/// One account the server is signed in to for an agent.
+public struct AgentAccount: Decodable, Equatable, Sendable {
+    /// What it was called: `work`.
+    public var label: String
+    /// The credential it is offered as: `claude:work`.
+    public var name: String
+    /// The one a session given none of the agent's credentials gets.
+    public var isDefault: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case label, name
+        case isDefault = "default"
+    }
+}
+
+/// A sign-in under way, waiting on the code from its link.
+public struct PendingSignIn: Decodable, Equatable, Sendable {
+    /// The account it signs in.
+    public var label: String
+    public var link: String
+}
+
+/// The accounts the server has for an agent, and how a client can add one.
+/// The tokens never leave the server.
+public struct AgentAuth: Decodable, Equatable, Sendable {
+    /// As a session names it: `claude`.
+    public var agent: String
+    /// By label; one of them is the default whenever there are any.
+    public var accounts: [AgentAccount]
+    public var pending: PendingSignIn?
+    /// Whether `claude` is on the server to sign in with. Without it a token
+    /// can still be pasted.
+    public var canSignIn: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case agent, accounts, pending
+        case canSignIn = "can_sign_in"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        agent = try c.decode(String.self, forKey: .agent)
+        accounts = try c.decodeIfPresent([AgentAccount].self, forKey: .accounts) ?? []
+        pending = try c.decodeIfPresent(PendingSignIn.self, forKey: .pending)
+        canSignIn = try c.decodeIfPresent(Bool.self, forKey: .canSignIn) ?? false
+    }
+}
+
+/// What to ask of an agent's accounts.
+public enum AgentAuthOp: Sendable, Equatable {
+    /// Start signing in the account `label`, new or not; the answer's
+    /// `pending` has the link to open.
+    case begin(label: String)
+    /// The code the sign-in page showed.
+    case finish(code: String)
+    case cancel
+    /// A token made with `claude setup-token` elsewhere.
+    case token(label: String, token: String)
+    case signOut(label: String)
+    case makeDefault(label: String)
+
+    /// What it is called on the wire.
+    public var name: String {
+        switch self {
+        case .begin: "begin"
+        case .finish: "finish"
+        case .cancel: "cancel"
+        case .token: "token"
+        case .signOut: "sign-out"
+        case .makeDefault: "make-default"
+        }
+    }
+}
+
+extension AgentAuthOp: Encodable {
+    enum CodingKeys: String, CodingKey { case `do`, code, label, token }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(name, forKey: .do)
+        switch self {
+        case .begin(let label), .signOut(let label), .makeDefault(let label):
+            try c.encode(label, forKey: .label)
+        case .finish(let code):
+            try c.encode(code, forKey: .code)
+        case .token(let label, let token):
+            try c.encode(label, forKey: .label)
+            try c.encode(token, forKey: .token)
+        case .cancel:
+            break
+        }
+    }
+}
+
 public struct SettingsView: Decodable, Equatable, Sendable {
     /// The config file, on the server.
     public var path: String
@@ -128,9 +222,11 @@ public struct SettingsView: Decodable, Equatable, Sendable {
     /// Where naming's API key comes from: `stored`, `environment` or `none`.
     /// Never the key.
     public var namingKey: String
+    /// Whether the server is signed in for each agent.
+    public var agents: [AgentAuth]
 
     enum CodingKeys: String, CodingKey {
-        case path, present, settings
+        case path, present, settings, agents
         case defaultBranchPrefix = "default_branch_prefix"
         case namingKey = "naming_key"
     }
@@ -143,6 +239,8 @@ public struct SettingsView: Decodable, Equatable, Sendable {
         defaultBranchPrefix = try c.decode(String.self, forKey: .defaultBranchPrefix)
         // A server from before naming had a key says nothing about one.
         namingKey = try c.decodeIfPresent(String.self, forKey: .namingKey) ?? "none"
+        // A server from before sign-ins has none to offer.
+        agents = try c.decodeIfPresent([AgentAuth].self, forKey: .agents) ?? []
     }
 }
 
@@ -185,5 +283,14 @@ extension ServerClient {
     /// Writes the defaults back; answers with the file re-read.
     public func setSettings(_ settings: ServerSettings) async throws -> SettingsView {
         try await call("set-settings", settings, as: SettingsView.self)
+    }
+
+    /// Signs the server in for an agent, or out; answers with the settings,
+    /// whose `agents` say where it got to. The server runs the sign-in, which
+    /// can take it twenty seconds to answer, so this waits longer than most.
+    public func agentAuth(_ agent: String, _ action: AgentAuthOp) async throws -> SettingsView {
+        struct Body: Encodable { var agent: String; var action: AgentAuthOp }
+        return try await call("agent-auth", Body(agent: agent, action: action), as: SettingsView.self,
+                              timeout: .seconds(45))
     }
 }

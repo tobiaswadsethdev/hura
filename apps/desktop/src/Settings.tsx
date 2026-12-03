@@ -23,11 +23,14 @@ import { useEffect, useState } from "react";
 
 import { api, messageOf } from "./api";
 import { Waiting } from "./Empty";
+import type { AgentAuth } from "./gen/AgentAuth";
+import type { AgentAuthOp } from "./gen/AgentAuthOp";
 import type { ConfiguredTracker } from "./gen/ConfiguredTracker";
 import type { NamingKey } from "./gen/NamingKey";
 import type { NewOptions } from "./gen/NewOptions";
 import type { Settings } from "./gen/Settings";
 import type { SettingsView } from "./gen/SettingsView";
+import { openExternal } from "./open";
 import { Pill } from "./Pill";
 import type { Prefs } from "./prefs";
 import { Select } from "./Select";
@@ -213,6 +216,24 @@ export function SessionsPage({ server }: { server: string }) {
         {!view && !error && <Waiting />}
         {view && draft && (
           <>
+            {view.agents
+              .filter((a) => a.agent === "claude")
+              .map((auth) => (
+                <SettingsSection
+                  key={auth.agent}
+                  title="Claude accounts"
+                  description={
+                    <>
+                      Kept on this server, for every window and phone connected to it. Each is a credential,{" "}
+                      <code>claude:name</code>, picked when a worktree starts; one given none of them gets the
+                      default.
+                    </>
+                  }
+                >
+                  <AgentAccounts server={server} auth={auth} onView={setView} />
+                </SettingsSection>
+              ))}
+
             <SettingsSection title="New worktrees">
               <SettingsRow
                 title="Branch prefix"
@@ -471,5 +492,211 @@ function NamingKeyRow({
         </>
       }
     />
+  );
+}
+
+/// The accounts the server is signed in to for an agent, each a credential a
+/// worktree is given when it starts, and the row that adds one. The server
+/// runs `claude setup-token` and hands back its link; this opens it, takes the
+/// code the page shows, and sends that back. No token ever comes here. Done at
+/// once rather than with Save, for the reason the API key below is.
+function AgentAccounts({
+  server,
+  auth,
+  onView,
+}: {
+  server: string;
+  auth: AgentAuth;
+  /// Only the settings view's status fields change: the draft is the file's,
+  /// and an account is not in the file.
+  onView: (update: (v: SettingsView | null) => SettingsView | null) => void;
+}) {
+  const [label, setLabel] = useState(auth.accounts.length === 0 ? "personal" : "");
+  const [code, setCode] = useState("");
+  const [token, setToken] = useState("");
+  const [pasting, setPasting] = useState(false);
+  /// Which account the button pressed was for, so only that row says it is
+  /// busy; "" is the row that adds one.
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<{ label: string; message: string } | null>(null);
+
+  const act = async (action: AgentAuthOp, row: string) => {
+    setBusy(row);
+    setError(null);
+    try {
+      const next = await api.agentAuth(server, auth.agent, action);
+      onView((v) => (v ? { ...v, agents: next.agents } : v));
+      setCode("");
+      setToken("");
+      setPasting(false);
+      if (action.do === "finish" || action.do === "token") setLabel("");
+      const pending = next.agents.find((a) => a.agent === auth.agent)?.pending;
+      if (action.do === "begin" && pending) openExternal(pending.link);
+    } catch (e) {
+      setError({ label: row, message: messageOf(e) });
+      // A refused code ends the sign-in on the server, so the row has to stop
+      // asking for another one; re-read rather than guessed.
+      api.settings(server).then(
+        (v) => onView((current) => (current ? { ...current, agents: v.agents } : current)),
+        () => {},
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const failed = (row: string) =>
+    error?.label === row ? <span className="text-destructive-foreground">{error.message}</span> : undefined;
+  const pending = auth.pending;
+  const name = label.trim();
+
+  return (
+    <>
+      {auth.accounts.map((a) => (
+        <SettingsRow
+          key={a.label}
+          title={
+            <span className="flex items-center gap-2">
+              {a.label}
+              {a.default && (
+                <span className="rounded-full border border-border px-1.5 text-[11px] font-normal text-muted-foreground">
+                  Default
+                </span>
+              )}
+            </span>
+          }
+          description={
+            <>
+              Claude subscription, offered as <code>{a.name}</code>.
+            </>
+          }
+          status={failed(a.label)}
+          control={
+            busy === a.label ? (
+              <Waiting size="row" />
+            ) : (
+              <>
+                {!a.default && (
+                  <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => void act({ do: "make-default", label: a.label }, a.label)}>
+                    Make default
+                  </Button>
+                )}
+                {auth.can_sign_in && (
+                  <Button variant="outline" size="sm" disabled={busy !== null || pending !== null} onClick={() => void act({ do: "begin", label: a.label }, a.label)}>
+                    Sign in again
+                  </Button>
+                )}
+                <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => void act({ do: "sign-out", label: a.label }, a.label)}>
+                  Sign out
+                </Button>
+              </>
+            )
+          }
+        />
+      ))}
+
+      {pending ? (
+        <SettingsRow
+          title={`Signing in ${pending.label}`}
+          description={
+            <>
+              Sign in on the page that opened, with the account that should be {pending.label}, then paste the code it
+              shows.{" "}
+              <a href={pending.link} className="underline underline-offset-2">
+                Open it again
+              </a>
+            </>
+          }
+          status={failed("")}
+          control={
+            <>
+              <Input
+                className="w-56"
+                value={code}
+                placeholder="Paste the code"
+                spellCheck={false}
+                autoComplete="off"
+                autoFocus
+                onChange={(e) => setCode(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && code.trim() !== "" && busy === null) void act({ do: "finish", code: code.trim() }, "");
+                }}
+              />
+              <Button size="sm" disabled={busy !== null || code.trim() === ""} onClick={() => void act({ do: "finish", code: code.trim() }, "")}>
+                {busy === "" ? "Signing in…" : "Finish"}
+              </Button>
+              <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => void act({ do: "cancel" }, "")}>
+                Cancel
+              </Button>
+            </>
+          }
+        />
+      ) : (
+        <SettingsRow
+          title={auth.accounts.length === 0 ? "Sign in" : "Add an account"}
+          description={
+            !auth.can_sign_in ? (
+              <>
+                <code>claude</code> isn't installed on the server to sign in with. Paste a token from{" "}
+                <code>claude setup-token</code> run anywhere else.
+              </>
+            ) : auth.accounts.length === 0 ? (
+              "Your Pro or Max plan, under a name of your choosing. Add more for other accounts."
+            ) : (
+              "Another subscription, under a name of its own."
+            )
+          }
+          status={failed("")}
+          control={
+            <>
+              <Input
+                className="w-32"
+                value={label}
+                placeholder="work"
+                spellCheck={false}
+                autoComplete="off"
+                aria-label="Account name"
+                onChange={(e) => setLabel(e.target.value)}
+              />
+              {pasting || !auth.can_sign_in ? (
+                <>
+                  <Input
+                    className="w-44"
+                    type="password"
+                    value={token}
+                    placeholder="sk-ant-oat01-…"
+                    spellCheck={false}
+                    autoComplete="off"
+                    onChange={(e) => setToken(e.target.value)}
+                  />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy !== null || name === "" || token.trim() === ""}
+                    onClick={() => void act({ do: "token", label: name, token: token.trim() }, "")}
+                  >
+                    Store
+                  </Button>
+                  {auth.can_sign_in && (
+                    <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => setPasting(false)}>
+                      Cancel
+                    </Button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <Button size="sm" disabled={busy !== null || name === ""} onClick={() => void act({ do: "begin", label: name }, "")}>
+                    {busy === "" ? "Starting…" : "Sign in with Claude"}
+                  </Button>
+                  <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => setPasting(true)}>
+                    Paste a token
+                  </Button>
+                </>
+              )}
+            </>
+          }
+        />
+      )}
+    </>
   );
 }

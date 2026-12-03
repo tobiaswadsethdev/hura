@@ -26,6 +26,7 @@ mod rpc;
 mod schedule;
 mod serve;
 mod share;
+mod signin;
 mod stream;
 mod tls;
 mod when;

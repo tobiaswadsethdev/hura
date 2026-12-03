@@ -1,19 +1,34 @@
-// What the worktrees have spent and what the account has left, T3 Code's
-// usage card: the account's rate-limit windows, the totals, and each worktree
-// by what it cost, from the same status polls the sidebar draws from. Drawn
-// in the settings card (`settings/SettingsModal.tsx`) without its nav.
+// What the worktrees have spent and what each account has left, T3 Code's
+// usage card: every Claude account's rate-limit windows, the totals, and each
+// worktree by what it cost, from the same status polls the sidebar draws
+// from, so it moves as they do. Drawn in the settings card
+// (`settings/SettingsModal.tsx`) without its nav.
+//
+// **A window is an account's, read through its worktrees.** Claude Code says
+// how much of an allowance is gone only in its answers to the agent, so an
+// account's windows are what the worktrees on it last heard; one with none
+// running says nothing new. Grouped by the account each worktree was started
+// on (`Session.account`), because two accounts' windows side by side would
+// otherwise be read as one account's.
 
+import { useEffect, useState } from "react";
+
+import { api } from "./api";
+import type { Account } from "./gen/Account";
 import type { Poll } from "./gen/Poll";
 import type { Session } from "./gen/Session";
 import type { Usage } from "./gen/Usage";
+import type { Window } from "./gen/Window";
 import { cn } from "./lib/cn";
 import { SettingsPage, SettingsRow, SettingsSection } from "./settings/layout";
 
 export function UsagePage({
+  server,
   sessions,
   polls,
   onOpen,
 }: {
+  server: string;
   sessions: Session[];
   polls: Record<string, Poll>;
   /// Go to a worktree, from its row.
@@ -24,29 +39,57 @@ export function UsagePage({
     .filter((x): x is { s: Session; usage: Usage } => x.usage !== null)
     .sort((a, b) => (b.usage.cost_usd ?? 0) - (a.usage.cost_usd ?? 0));
   const sum = (pick: (u: Usage) => number | null) => spent.reduce((n, x) => n + (pick(x.usage) ?? 0), 0);
-  // Every worktree on one account reports the same windows; the one that
-  // heard from the API last has the freshest.
-  const account = spent.find((x) => x.usage.windows.length > 0) ?? null;
+  // The signed-in accounts, so one with nothing running is still listed.
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  useEffect(() => {
+    let live = true;
+    api.settings(server).then(
+      (v) => live && setAccounts(v.agents.find((a) => a.agent === "claude")?.accounts ?? []),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [server]);
+  const byAccount = accountWindows(spent, accounts);
 
   return (
     <SettingsPage notice="From the worktrees on this server, as their agents last reported.">
-      <SettingsSection title="This account">
-        {account ? (
-          account.usage.windows.map((w) => (
-            <SettingsRow
-              key={w.label}
-              title={w.label}
-              description={w.resets_at ? `Resets ${resetsIn(w.resets_at)}` : undefined}
-              control={<Meter pct={w.used_percentage} />}
-            />
-          ))
-        ) : (
+      {byAccount.length === 0 ? (
+        <SettingsSection title="Accounts">
           <SettingsRow
             title="No limits reported yet"
-            description="An agent reports them once it has called the API."
+            description="An agent reports its account's once it has called the API."
           />
-        )}
-      </SettingsSection>
+        </SettingsSection>
+      ) : (
+        byAccount.map(({ name, windows, worktrees, isDefault }) => (
+          <SettingsSection
+            key={name ?? ""}
+            title={name ? accountName(name) : "Other worktrees"}
+            description={
+              name === null
+                ? "Started before hura kept which account a worktree runs on, or on the server's own login."
+                : worktrees === 0
+                  ? "Nothing running on it reports yet: its limits show once a worktree on it calls the API."
+                  : `${worktrees} worktree${worktrees === 1 ? "" : "s"} on it${isDefault ? " · the default" : ""}`
+            }
+          >
+            {windows.length > 0 ? (
+              windows.map((w) => (
+                <SettingsRow
+                  key={w.label}
+                  title={w.label}
+                  description={w.resets_at ? `Resets ${resetsIn(w.resets_at)}` : undefined}
+                  control={<Meter pct={w.used_percentage} />}
+                />
+              ))
+            ) : (
+              <SettingsRow title="No reading yet" />
+            )}
+          </SettingsSection>
+        ))
+      )}
 
       <SettingsSection title="Spent">
         <SettingsRow title="Cost" control={<Figure>{dollars(sum((u) => u.cost_usd))}</Figure>} />
@@ -73,6 +116,7 @@ export function UsagePage({
               onClick={() => onOpen(s.name)}
               title={s.title ?? s.name}
               description={[
+                s.account ? accountName(s.account) : null,
                 usage.model,
                 usage.duration_ms ? duration(usage.duration_ms) : null,
                 usage.lines_added !== null || usage.lines_removed !== null
@@ -90,6 +134,44 @@ export function UsagePage({
     </SettingsPage>
   );
 }
+
+/// Each account's windows: the signed-in ones whether anything reports for
+/// them or not, then any other the worktrees ran on, and last what ran on no
+/// known account. Of several readings of one window, the one for the latest
+/// window, and in it the highest: use only grows until a window resets, so
+/// that is the newest.
+function accountWindows(
+  spent: { s: Session; usage: Usage }[],
+  accounts: Account[],
+): { name: string | null; windows: Window[]; worktrees: number; isDefault: boolean }[] {
+  const names: (string | null)[] = accounts.map((a) => a.name);
+  for (const { s } of spent) {
+    const name = s.account ?? null;
+    if (!names.includes(name)) names.push(name);
+  }
+  names.sort((a, b) => (a === null ? 1 : b === null ? -1 : 0));
+  return names
+    .map((name) => {
+      const on = spent.filter(({ s }) => (s.account ?? null) === name);
+      const newest = new Map<string, Window>();
+      for (const w of on.flatMap(({ usage }) => usage.windows)) {
+        const seen = newest.get(w.label);
+        const later = (w.resets_at ?? 0) > (seen?.resets_at ?? 0);
+        const same = (w.resets_at ?? 0) === (seen?.resets_at ?? 0);
+        if (!seen || later || (same && w.used_percentage > seen.used_percentage)) newest.set(w.label, w);
+      }
+      return {
+        name,
+        windows: [...newest.values()],
+        worktrees: on.length,
+        isDefault: accounts.some((a) => a.name === name && a.default),
+      };
+    })
+    .filter((a) => a.name !== null || a.windows.length > 0);
+}
+
+const accountName = (credential: string) =>
+  credential.startsWith("claude:") ? credential.slice("claude:".length) : credential;
 
 function Figure({ children }: { children: React.ReactNode }) {
   return <span className="text-sm font-medium text-foreground tabular-nums">{children}</span>;
