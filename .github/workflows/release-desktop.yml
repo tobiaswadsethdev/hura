@@ -611,3 +611,44 @@ jobs:
           done
           echo "::error::could not push site/desktop/latest.json"
           exit 1
+
+      # gethura.app is the first place an installed app asks, and an app only
+      # falls back to the copy on GitHub when that request fails -- a stale
+      # manifest is a successful answer, so every app stays where it is. The
+      # host redeploys on a push to main, but that rides on GitHub's webhook,
+      # and one went missing in an outage (0.65.0 sat unserved). So the deploy
+      # is asked for here as well, through Coolify's API: the resource's
+      # "Deploy Webhook" URL, and a token allowed to deploy.
+      - name: Redeploy gethura.app
+        env:
+          COOLIFY_SITE_DEPLOY_URL: ${{ secrets.COOLIFY_SITE_DEPLOY_URL }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+        run: |
+          set -eu
+          [ -f dist/latest.json ] || exit 0
+          if [ -z "$COOLIFY_SITE_DEPLOY_URL" ] || [ -z "$COOLIFY_TOKEN" ]; then
+            echo "::warning::COOLIFY_SITE_DEPLOY_URL or COOLIFY_TOKEN is not set, so the site is left to redeploy on the push by itself"
+            exit 0
+          fi
+          curl -fsS --retry 3 --max-time 30 \
+            -H "Authorization: Bearer $COOLIFY_TOKEN" "$COOLIFY_SITE_DEPLOY_URL"
+
+      # And whether it worked, from where the apps ask: a release whose site
+      # never redeployed is one nobody gets, and should say so rather than
+      # pass.
+      - name: Check gethura.app serves this release
+        run: |
+          set -eu
+          [ -f dist/latest.json ] || exit 0
+          want=$(jq -r .version dist/latest.json)
+          got=""
+          for _ in $(seq 1 40); do
+            got=$(curl -fsS --max-time 10 "https://gethura.app/desktop/latest.json?v=$want" | jq -r .version || true)
+            if [ "$got" = "$want" ]; then
+              echo "gethura.app serves $want"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::gethura.app still serves ${got:-nothing} rather than $want, so installed apps will not update; redeploy the site in Coolify"
+          exit 1

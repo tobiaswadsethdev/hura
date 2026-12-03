@@ -22,7 +22,11 @@ and serve the directory as it is from anywhere that serves static files.
   it: `release-desktop.yml` commits it to `main` once a release is published,
   and every installed Windows app takes its next update from what it says.
   This only works if whatever serves gethura.app redeploys on a push to
-  `main`; the app falls back to the same file on raw.githubusercontent.com. Without the script, or without an answer from
+  `main`, so the release asks Coolify to redeploy as well
+  (`COOLIFY_SITE_DEPLOY_URL`, the site's deploy webhook, and `COOLIFY_TOKEN`)
+  and fails if gethura.app does not serve the new version within ten minutes.
+  The app falls back to the same file on raw.githubusercontent.com only when
+  gethura.app does not answer: a stale answer is still an answer. Without the script, or without an answer from
   GitHub, every link goes to the releases page.
 - **The motion** is `motion.js` and CSS. Anything marked `data-reveal` fades
   up the first time it scrolls into view. The inline script in `index.html` adds
