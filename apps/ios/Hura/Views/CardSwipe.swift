@@ -102,7 +102,13 @@ private struct CardSwipe: ViewModifier {
             // Short rows, a queued session or a shelf's, have room for the
             // symbol alone.
             let roomy = size.height >= 52
-            HStack(spacing: Self.gap) {
+            // Each button keeps a gap on the card's side of it. Past what they
+            // need the first takes the extra, so it grows with the finger
+            // rather than sit still and then leap; in a full swipe it takes
+            // the whole way and the rest, gaps and all, fold to nothing, so
+            // the row is never wider than what is shown and nothing is cut.
+            let first = max(shown - reveal(actions.count) + Self.width, Self.width)
+            HStack(spacing: 0) {
                 ForEach(Array(actions.enumerated()), id: \.element.id) { i, a in
                     Button {
                         close()
@@ -123,12 +129,11 @@ private struct CardSwipe: ViewModifier {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(a.label)
-                    // In a full swipe the first one takes the whole way.
-                    .frame(width: full ? (i == 0 ? max(shown - Self.gap, Self.width) : 0) : Self.width)
+                    .frame(width: full ? (i == 0 ? max(shown - Self.gap, 0) : 0) : (i == 0 ? first : Self.width))
+                    .padding(edge == .leading ? .trailing : .leading, full && i != 0 ? 0 : Self.gap)
                     .opacity(full && i != 0 ? 0 : 1)
                 }
             }
-            .padding(edge == .leading ? .trailing : .leading, Self.gap)
             .frame(width: max(shown, 0), alignment: edge == .leading ? .trailing : .leading)
             .clipped()
             .frame(height: size.height)
