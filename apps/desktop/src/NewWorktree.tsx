@@ -76,7 +76,8 @@ export const CHAT = "chat" as const;
 /// A new worktree, as T3 Code starts a thread: no dialog, but the workspace
 /// itself, empty, with what to build asked over a composer, and sending it
 /// the start. Where it runs and the rest sit in a strip at the composer's
-/// foot; the rarer choices are under More.
+/// foot; what the sandbox is given is under it, each kind only when there
+/// are any.
 export function NewWorktreeDraft({
   server,
   servers,
@@ -412,7 +413,6 @@ function Form({
   // Only a drag carrying files is one to take.
   const carriesFiles = (e: React.DragEvent) => e.dataTransfer.types.includes("Files");
 
-  const [more, setMore] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   // Grows with the task, as a chat's composer does with a message: a task is
   // often the longer of the two. The placeholder says the sandbox or the
@@ -460,11 +460,7 @@ function Form({
           </a>
           <span>on</span>
           <code>{fromPull.pull.branch}</code>
-          <span>
-            {fromPull.mode === "review"
-              ? "to review it: the agent is asked not to push"
-              : "to work on it: its pushes update the pull request"}
-          </span>
+          <span>{fromPull.mode === "review" ? "· review only, no pushes" : "· pushes update it"}</span>
         </p>
       )}
       {from && (
@@ -505,13 +501,8 @@ function Form({
               autoFocus
               rows={2}
               value={task}
-              // Said, because nothing else here does: this is the agent's
-              // first prompt, sent the moment the clone finishes.
-              placeholder={
-                chat
-                  ? "Ask anything. There is no code here, only a sandbox to work in; sent empty, the agent waits."
-                  : `Describe the task. It starts on it once the ${worktree ? "worktree" : "sandbox"} is ready; sent empty, the agent waits.`
-              }
+              // The agent's first prompt, sent once it is ready; empty, it waits.
+              placeholder={chat ? "Ask anything" : "Describe the task"}
               onChange={(e) => setTask(e.target.value)}
               // A screenshot on the clipboard is a file to send rather than
               // text to type, as in a chat's composer.
@@ -534,130 +525,133 @@ function Form({
             />
           </div>
           <div className="chat-controls">
-            {takesFiles && (
-              <>
-                <button
-                  className="chat-ghost-button"
-                  title="Attach Files"
-                  aria-label="Attach Files"
-                  onClick={() => picker.current?.click()}
-                >
-                  <Attach size={16} />
-                </button>
-                <input
-                  ref={picker}
-                  type="file"
-                  multiple
-                  hidden
-                  onChange={(e) => {
-                    attach([...(e.target.files ?? [])]);
-                    // So picking the same file again is still a change.
-                    e.target.value = "";
-                  }}
-                />
-              </>
-            )}
-            <MenuControl
-              icon={Agent}
-              label={agentInterface === "terminal" ? "Terminal" : "Chat"}
-              title="How you talk to the agent"
-              disabled={!options}
-              items={() =>
-                [
-                  { value: "chat", label: "Chat", hint: "Drawn by this window" },
-                  { value: "terminal", label: "Terminal", hint: "Claude Code's own, in tmux" },
-                ].map((o) => ({
-                  label: o.label,
-                  hint: o.hint,
-                  checked: o.value === agentInterface,
-                  run: () => setAgentInterface(o.value as Interface),
-                }))
-              }
-            />
-            {/* Which Claude account the session runs on: one of the Claude
-                credentials, the config file's or a signed-in one, at a time. */}
-            {claudeChoices.length > 0 && (
-              <MenuControl
-                icon={Account}
-                label={account ? accountName(account) : "No account"}
-                title="The Claude account the agent runs on, decided when it starts"
-                items={() => [
-                  { heading: "Claude account" },
-                  ...claudeChoices.map((p) => ({
-                    label: accountName(p.name),
-                    hint: p.default ? "Default" : p.name.includes(":") ? undefined : "From the config file",
-                    checked: p.name === account,
-                    run: () => chooseAccount(p.name),
-                  })),
-                ]}
-              />
-            )}
-            {/* Only from a server that can start one on a model: an older one
-                would drop the choice and start on the default. */}
-            {options && models.length > 0 && (
-              <MenuControl
-                icon={Model}
-                label={models.find((m) => m.model === model)?.label ?? "Default Model"}
-                title="The model the agent starts on. A chat can change it later."
-                items={() => [
-                  {
-                    label: "Default",
-                    hint: "Whatever the agent starts on by itself",
-                    checked: model === null,
-                    run: () => setModel(null),
-                  },
-                  ...models.map((m) => ({
-                    label: m.label,
-                    hint: m.summary,
-                    checked: m.model === model,
-                    run: () => setModel(m.model),
-                  })),
-                ]}
-              />
-            )}
-            <MenuControl
-              icon={WhenIcon}
-              label={whens.find((w) => w.value === when)?.label ?? "Now"}
-              title="When it starts"
-              items={() =>
-                whens.map((w) => ({ label: w.label, hint: w.hint, checked: w.value === when, run: () => setWhen(w.value) }))
-              }
-            />
-            {when === "at" && (
-              <input
-                className="draft-time"
-                type="datetime-local"
-                title="Starts at, on this machine's clock"
-                value={at}
-                onChange={(e) => setAt(e.target.value)}
-              />
-            )}
-            {when === "repeat" && (
-              <>
-                <MenuControl
-                  icon={Recurring}
-                  label={CADENCES.find((c) => c.value === cadence)?.label ?? ""}
-                  title="How often a new one starts"
-                  items={() =>
-                    CADENCES.map((c) => ({ label: c.label, checked: c.value === cadence, run: () => setCadence(c.value) }))
-                  }
-                />
-                {cadence !== "hourly" && (
+            {/* The choices wrap among themselves; the send button stays at the
+                end of the row, never on a line of its own. */}
+            <div className="draft-controls">
+              {takesFiles && (
+                <>
+                  <button
+                    className="chat-ghost-button"
+                    title="Attach Files"
+                    aria-label="Attach Files"
+                    onClick={() => picker.current?.click()}
+                  >
+                    <Attach size={16} />
+                  </button>
                   <input
-                    className="draft-time"
-                    type="time"
-                    title={
-                      otherClock()
-                        ? "On this machine's clock; the server keeps another, and is told the same moment on its own"
-                        : "At this time of day"
-                    }
-                    value={time}
-                    onChange={(e) => setTime(e.target.value)}
+                    ref={picker}
+                    type="file"
+                    multiple
+                    hidden
+                    onChange={(e) => {
+                      attach([...(e.target.files ?? [])]);
+                      // So picking the same file again is still a change.
+                      e.target.value = "";
+                    }}
                   />
-                )}
-              </>
-            )}
-            <span className="flex-1" />
+                </>
+              )}
+              <MenuControl
+                icon={Agent}
+                label={agentInterface === "terminal" ? "Terminal" : "Chat"}
+                title="How you talk to the agent"
+                disabled={!options}
+                items={() =>
+                  [
+                    { value: "chat", label: "Chat", hint: "Drawn by this window" },
+                    { value: "terminal", label: "Terminal", hint: "Claude Code's own, in tmux" },
+                  ].map((o) => ({
+                    label: o.label,
+                    hint: o.hint,
+                    checked: o.value === agentInterface,
+                    run: () => setAgentInterface(o.value as Interface),
+                  }))
+                }
+              />
+              {/* Which Claude account the session runs on: one of the Claude
+                  credentials, the config file's or a signed-in one, at a time. */}
+              {claudeChoices.length > 0 && (
+                <MenuControl
+                  icon={Account}
+                  label={account ? accountName(account) : "No account"}
+                  title="The Claude account the agent runs on, decided when it starts"
+                  items={() => [
+                    { heading: "Claude account" },
+                    ...claudeChoices.map((p) => ({
+                      label: accountName(p.name),
+                      hint: p.default ? "Default" : p.name.includes(":") ? undefined : "From the config file",
+                      checked: p.name === account,
+                      run: () => chooseAccount(p.name),
+                    })),
+                  ]}
+                />
+              )}
+              {/* Only from a server that can start one on a model: an older one
+                  would drop the choice and start on the default. */}
+              {options && models.length > 0 && (
+                <MenuControl
+                  icon={Model}
+                  label={models.find((m) => m.model === model)?.label ?? "Default Model"}
+                  title="The model the agent starts on. A chat can change it later."
+                  items={() => [
+                    {
+                      label: "Default",
+                      hint: "Whatever the agent starts on by itself",
+                      checked: model === null,
+                      run: () => setModel(null),
+                    },
+                    ...models.map((m) => ({
+                      label: m.label,
+                      hint: m.summary,
+                      checked: m.model === model,
+                      run: () => setModel(m.model),
+                    })),
+                  ]}
+                />
+              )}
+              <MenuControl
+                icon={WhenIcon}
+                label={whens.find((w) => w.value === when)?.label ?? "Now"}
+                title="When it starts"
+                items={() =>
+                  whens.map((w) => ({ label: w.label, hint: w.hint, checked: w.value === when, run: () => setWhen(w.value) }))
+                }
+              />
+              {when === "at" && (
+                <input
+                  className="draft-time"
+                  type="datetime-local"
+                  title="Starts at, on this machine's clock"
+                  value={at}
+                  onChange={(e) => setAt(e.target.value)}
+                />
+              )}
+              {when === "repeat" && (
+                <>
+                  <MenuControl
+                    icon={Recurring}
+                    label={CADENCES.find((c) => c.value === cadence)?.label ?? ""}
+                    title="How often a new one starts"
+                    items={() =>
+                      CADENCES.map((c) => ({ label: c.label, checked: c.value === cadence, run: () => setCadence(c.value) }))
+                    }
+                  />
+                  {cadence !== "hourly" && (
+                    <input
+                      className="draft-time"
+                      type="time"
+                      title={
+                        otherClock()
+                          ? "On this machine's clock; the server keeps another, and is told the same moment on its own"
+                          : "At this time of day"
+                      }
+                      value={time}
+                      onChange={(e) => setTime(e.target.value)}
+                    />
+                  )}
+                </>
+              )}
+            </div>
             <button
               className="chat-round chat-send"
               title={sendTitle}
@@ -668,92 +662,84 @@ function Form({
               {busy ? <Busy className="turning" size={14} /> : when === "now" ? <Send size={14} strokeWidth={1.8} /> : <WhenIcon size={14} />}
             </button>
           </div>
-          {/* T3 Code's strip at the composer's foot: where the work happens. */}
+          {/* T3 Code's strip at the composer's foot: where the work happens.
+              It wraps rather than scrolls, and a choice there is none of is
+              left out. */}
           <div className="draft-strip">
             {servers.length > 1 && (
-              <>
-                <MenuControl
-                  small
-                  icon={ServerGlyph}
-                  label={server}
-                  title="The server it starts on"
-                  items={() => servers.map((s) => ({ label: s, checked: s === server, run: () => onServer(s) }))}
-                />
-                <span className="draft-sep" aria-hidden />
-              </>
+              <MenuControl
+                small
+                icon={ServerGlyph}
+                label={server}
+                title="Server"
+                items={() => servers.map((s) => ({ label: s, checked: s === server, run: () => onServer(s) }))}
+              />
+            )}
+            {/* Only where the server's config allows a worktree: otherwise it
+                is always a sandbox, and there is nothing to choose. */}
+            {!chat && options?.worktrees && (
+              <MenuControl
+                small
+                icon={worktree ? Unsandboxed : Sandbox}
+                label={worktree ? "Worktree" : "Sandbox"}
+                title={worktree ? "Runs on the server as its user: no sandbox, no policy" : "Runs in a sandbox"}
+                warn={worktree}
+                items={() => [
+                  { label: "Sandbox", hint: "Its own VM, under a policy", checked: !worktree, run: () => setWorktree(false) },
+                  {
+                    label: "Worktree",
+                    hint: "On the server, as its user, unrestricted",
+                    checked: worktree,
+                    run: () => setWorktree(true),
+                  },
+                ]}
+              />
             )}
             {!chat && (
-              <>
-                <MenuControl
-                  small
-                  icon={worktree ? Unsandboxed : Sandbox}
-                  label={worktree ? "Worktree" : "Sandbox"}
-                  title={
-                    options && !options.worktrees
-                      ? "Where the agent runs: this server's config allows only sandboxes"
-                      : "Where the agent runs"
-                  }
-                  disabled={!options?.worktrees}
-                  items={() => [
-                    { label: "Sandbox", hint: "Its own VM, under a policy", checked: !worktree, run: () => setWorktree(false) },
-                    { label: "Worktree", hint: "On the server, as you", checked: worktree, run: () => setWorktree(true) },
-                  ]}
+              <label
+                className="draft-field"
+                title={fromPull ? "Merges into" : "Base branch (the remote's default when blank)"}
+              >
+                <Branch />
+                <input
+                  value={base}
+                  // As wide as what it says, as T3 Code's branch picker is.
+                  style={{ width: `${Math.max(base.length, base ? 1 : "Default branch".length) + 1}ch` }}
+                  placeholder="Default branch"
+                  spellCheck={false}
+                  readOnly={fromPull !== null}
+                  onChange={(e) => setBase(e.target.value)}
                 />
-                <span className="draft-sep" aria-hidden />
-                <label
-                  className="draft-field"
-                  title={fromPull ? "The branch the pull request merges into" : "Base branch (the remote's default when blank)"}
-                >
-                  <Branch />
-                  <input
-                    value={base}
-                    // As wide as what it says, as T3 Code's branch picker is.
-                    style={{ width: `${Math.max(base.length, base ? 1 : "Default branch".length) + 1}ch` }}
-                    placeholder="Default branch"
-                    spellCheck={false}
-                    readOnly={fromPull !== null}
-                    onChange={(e) => setBase(e.target.value)}
-                  />
-                </label>
-                <span className="draft-sep" aria-hidden />
-              </>
+              </label>
             )}
-            <MenuControl
-              small
-              icon={Policy}
-              label={worktree ? "No policy" : policy || "Policy"}
-              title={worktree ? "No network policy: a worktree runs on the server as you" : "Network policy"}
-              disabled={!options || worktree}
-              items={() =>
-                (options?.policies ?? []).map((p) => ({
-                  label: p.spec,
-                  hint: p.summary,
-                  checked: p.spec === policy,
-                  run: () => setPolicy(p.spec),
-                }))
-              }
-            />
-            <span className="draft-sep" aria-hidden />
+            {/* A worktree has no policy: it has the server's whole network. */}
+            {!worktree && (
+              <MenuControl
+                small
+                icon={Policy}
+                label={policy || "Policy"}
+                title="Network policy"
+                disabled={!options}
+                items={() =>
+                  (options?.policies ?? []).map((p) => ({
+                    label: p.spec,
+                    hint: p.summary,
+                    checked: p.spec === policy,
+                    run: () => setPolicy(p.spec),
+                  }))
+                }
+              />
+            )}
             <label className="draft-field" title="Name (made from the task when blank)">
               <Edit />
               <input
                 value={name}
-                style={{ width: `${Math.max(name.length, name ? 1 : "Name from the task".length) + 1}ch` }}
-                placeholder="Name from the task"
+                style={{ width: `${Math.max(name.length, name ? 1 : "Automatic name".length) + 1}ch` }}
+                placeholder="Automatic name"
                 spellCheck={false}
                 onChange={(e) => setName(e.target.value)}
               />
             </label>
-            <span className="flex-1" />
-            <button
-              className="draft-chip"
-              aria-expanded={more}
-              title="Toolchains, credentials, skills and MCP servers"
-              onClick={() => setMore(!more)}
-            >
-              More
-              <Disclosure className={more ? "rotate-180" : undefined} />
-            </button>
           </div>
         </div>
         <p className="draft-status">
@@ -767,79 +753,21 @@ function Form({
         </p>
       </div>
 
-      {/* Said where the choice is made, because nothing afterwards stops it:
-          the agent is a process of the server user's, with their files, their
-          credentials and the whole network. */}
-      {options && worktree && project && (
-        <div className="draft-note">
-          <p className="unsandboxed-note">
-            <Unsandboxed />
-            A git worktree of {project.path} on the server. The agent runs there as the server's user, with its
-            files, credentials and network, and no policy. Its skills and MCP servers are that user's own.
-          </p>
-        </div>
+      {/* What the sandbox is given beyond the checkout, each kind only when
+          the server has some. A worktree is given none: it has the server
+          user's own. */}
+      {options && !worktree && (
+        <Extras
+          options={options}
+          toolchains={toolchains}
+          onToolchain={(t) => toggle(toolchains, setToolchains, t)}
+          providers={providers}
+          onProvider={(p) => toggle(providers, setProviders, p)}
+          skills={skills}
+          mine={mine}
+        />
       )}
-
-      {more && options && !worktree && (
-        <div className="draft-more pick-rows">
-          <PickRow icon={Toolchain} label="Toolchains">
-            {options.toolchains.map((t) => (
-              <Pill
-                key={t.name}
-                on={toolchains.includes(t.name)}
-                title={t.summary}
-                onClick={() => toggle(toolchains, setToolchains, t.name)}
-              >
-                {t.name}
-              </Pill>
-            ))}
-          </PickRow>
-
-          <PickRow icon={Secret} label="Credentials">
-            {options.providers.filter((p) => p.kind !== CLAUDE_KIND).map((p) => (
-              <Pill
-                key={p.name}
-                on={providers.includes(p.name)}
-                title={p.kind}
-                onClick={() => toggle(providers, setProviders, p.name)}
-              >
-                {p.name}
-              </Pill>
-            ))}
-            {options.providers_error && (
-              <span className="error" title={options.providers_error}>
-                Could not list credentials
-              </span>
-            )}
-            {options.providers.length === 0 && !options.providers_error && <span className="hint">None configured</span>}
-          </PickRow>
-
-          {/* Named, not offered: skills and MCP servers are one decision about
-              what your agents can reach, made in the server's config file. */}
-          <PickRow icon={Skill} label="Skills, set in the server's config">
-            {skills.length === 0 && <span className="hint">none</span>}
-            {skills.map((s) => (
-              <span key={s} className="pill held" title={mine.includes(s) ? "Pushed from this machine first" : undefined}>
-                {s}
-                {mine.includes(s) && <Publish className="local" />}
-              </span>
-            ))}
-          </PickRow>
-
-          {/* The cost of an MCP server, said where a worktree is about to be
-              given one: everything that server can do is now something this
-              agent can do with the server's credentials. */}
-          <PickRow icon={Integrations} label="MCP servers, which act with the server's credentials">
-            {options.mcp.length === 0 && <span className="hint">none</span>}
-            {options.mcp.map((m) => (
-              <span key={m} className="pill held">
-                {m}
-              </span>
-            ))}
-          </PickRow>
-        </div>
-      )}
-      {more && !options && <Waiting />}
+      {!options && !loadError && <Waiting />}
     </div>
   );
 }
@@ -892,7 +820,8 @@ function ProjectPicker({
 }
 
 /// A choice as the composer's controls draw one: its icon and what is
-/// chosen, opening a menu of the rest. `small` is the strip's size.
+/// chosen, opening a menu of the rest. `small` is the strip's size; `warn`
+/// tints it, for a choice that takes the agent out of its sandbox.
 function MenuControl({
   icon: Icon,
   label,
@@ -900,6 +829,7 @@ function MenuControl({
   disabled,
   items,
   small = false,
+  warn = false,
 }: {
   icon: React.ComponentType<{ size?: number; className?: string }>;
   label: string;
@@ -907,19 +837,101 @@ function MenuControl({
   disabled?: boolean;
   items: () => MenuItem[];
   small?: boolean;
+  warn?: boolean;
 }) {
   const menu = useButtonMenu();
   return (
     <button
-      className={small ? "draft-chip" : "chat-control"}
+      className={`${small ? "draft-chip" : "chat-control"}${warn ? " warn" : ""}`}
       title={title}
       aria-haspopup="menu"
       disabled={disabled}
       onClick={menu(items)}
     >
       <Icon size={small ? 13 : 15} />
-      <span>{label}</span>
+      <span className="draft-label">{label}</span>
     </button>
+  );
+}
+
+/// The toolchains and credentials to give the sandbox, and the skills and MCP
+/// servers it has: a row each, and only the kinds there are any of.
+function Extras({
+  options,
+  toolchains,
+  onToolchain,
+  providers,
+  onProvider,
+  skills,
+  mine,
+}: {
+  options: NewOptions;
+  toolchains: string[];
+  onToolchain: (name: string) => void;
+  providers: string[];
+  onProvider: (name: string) => void;
+  skills: string[];
+  mine: string[];
+}) {
+  // Not Claude's: the Account control chooses those.
+  const credentials = options.providers.filter((p) => p.kind !== CLAUDE_KIND);
+  const any =
+    options.toolchains.length > 0 ||
+    credentials.length > 0 ||
+    options.providers_error ||
+    skills.length > 0 ||
+    options.mcp.length > 0;
+  if (!any) return null;
+  return (
+    <div className="draft-more pick-rows">
+      {options.toolchains.length > 0 && (
+        <PickRow icon={Toolchain} label="Toolchains">
+          {options.toolchains.map((t) => (
+            <Pill key={t.name} on={toolchains.includes(t.name)} title={t.summary} onClick={() => onToolchain(t.name)}>
+              {t.name}
+            </Pill>
+          ))}
+        </PickRow>
+      )}
+
+      {(credentials.length > 0 || options.providers_error) && (
+        <PickRow icon={Secret} label="Credentials">
+          {credentials.map((p) => (
+            <Pill key={p.name} on={providers.includes(p.name)} title={p.kind} onClick={() => onProvider(p.name)}>
+              {p.name}
+            </Pill>
+          ))}
+          {options.providers_error && (
+            <span className="error" title={options.providers_error}>
+              Couldn't list
+            </span>
+          )}
+        </PickRow>
+      )}
+
+      {/* Named, not offered: skills and MCP servers are set in the server's
+          config file. */}
+      {skills.length > 0 && (
+        <PickRow icon={Skill} label="Skills">
+          {skills.map((s) => (
+            <span key={s} className="pill held" title={mine.includes(s) ? "Pushed from this machine first" : undefined}>
+              {s}
+              {mine.includes(s) && <Publish className="local" />}
+            </span>
+          ))}
+        </PickRow>
+      )}
+
+      {options.mcp.length > 0 && (
+        <PickRow icon={Integrations} label="MCP" title="MCP servers, which act with the server's credentials">
+          {options.mcp.map((m) => (
+            <span key={m} className="pill held">
+              {m}
+            </span>
+          ))}
+        </PickRow>
+      )}
+    </div>
   );
 }
 
@@ -948,21 +960,23 @@ export function epochOf(input: string): number | null {
   return input && Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
 }
 
-/// One line of choices: the icon says what they are, the tooltip says it in
-/// words.
+/// One line of choices: its icon and a word for what they are.
 function PickRow({
   icon: Icon,
   label,
+  title,
   children,
 }: {
   icon: React.ComponentType;
   label: string;
+  title?: string;
   children: React.ReactNode;
 }) {
   return (
     <div className="pick-row">
-      <span className="pick-mark" title={label} aria-label={label}>
+      <span className="pick-mark" title={title ?? label}>
         <Icon />
+        <span>{label}</span>
       </span>
       <div className="pills">{children}</div>
     </div>
@@ -1030,7 +1044,7 @@ function Drift({ facts }: { facts: Facts }) {
   const bits: string[] = [];
   if (facts.uncommitted > 0) bits.push(`${facts.uncommitted} uncommitted`);
   if (facts.unpushed) bits.push(`${facts.unpushed} unpushed`);
-  if (!facts.base_on_remote) bits.push("branch not on remote");
+  if (!facts.base_on_remote) bits.push("branch not pushed");
   if (bits.length === 0) return null;
   return (
     // The line may be cut short in the footer, so the tooltip says it whole.
