@@ -78,7 +78,7 @@ fn numbers(version: &str) -> Option<(u32, u32, u32)> {
 ///
 /// It reaches a `RUN` line, from a file in a repository, so this is the check
 /// that keeps a `global.json` from being a way to run a command at build time.
-fn valid(version: &str) -> bool {
+pub(crate) fn valid(version: &str) -> bool {
     let (release, pre) = version.split_once('-').unwrap_or((version, ""));
     numbers(release).is_some()
         && pre

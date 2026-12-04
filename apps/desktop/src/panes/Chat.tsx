@@ -91,6 +91,7 @@ import { Found, Items, OpenAgent, Unpin } from "../chat/Items";
 import { arrived, build, group, type Item, locate, settle, turnStart } from "../chat/transcript";
 import { Since, Ticking } from "../chat/elapsed";
 import { readDraft, writeDraft } from "../chat/drafts";
+import { useFitHeight } from "../chat/fit";
 import { AgentPanel, AgentsBar, CommandPanel, type TaskProgress } from "../chat/Agents";
 import { HeldPictures, type PictureSource } from "../chat/pictures";
 import { PullBar } from "../chat/PullBar";
@@ -645,41 +646,7 @@ function Composer({
   };
 
   // Grows with what is typed, up to a third of the pane, and no further.
-  //
-  // Measured again when the box changes width as well as when the text or
-  // the placeholder changes, because the same words wrap to more lines in a
-  // narrower box. When only a change of text measured it, a composer drawn
-  // while the middle was squeezed to a sliver took its placeholder at a word
-  // to a line, stood 240 pixels tall, and stayed that tall and empty after the
-  // middle had its width back. Not while hidden: a tab out of sight has no
-  // width at all, and it is measured again as it comes back.
-  const fit = useCallback(() => {
-    const el = box.current;
-    if (!el || el.clientWidth === 0) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
-  }, []);
-  useLayoutEffect(fit, [fit, text, placeholder]);
-  useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    let width = el.clientWidth;
-    let frame = 0;
-    const observer = new ResizeObserver(() => {
-      // A change of height is this measuring itself.
-      if (el.clientWidth === width) return;
-      width = el.clientWidth;
-      // In the next frame rather than in here, where setting the height the
-      // observer is watching would be reported as a resize loop.
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(fit);
-    });
-    observer.observe(el);
-    return () => {
-      observer.disconnect();
-      cancelAnimationFrame(frame);
-    };
-  }, [fit]);
+  useFitHeight(box, [text, placeholder]);
 
   const what = typed(text, commands, state?.shell ?? false);
 

@@ -1134,6 +1134,16 @@ pub fn create(
         return Err(fail(s, e, &mut warnings));
     }
 
+    // This hurad's chat host, so the session runs the one that knows what
+    // this hurad asks of it. A warning rather than a failure: without it the
+    // sandbox runs the image's own, which chats, and may not know everything.
+    if s.backend == session::Kind::Sandbox
+        && s.interface == crate::chat::Interface::Chat
+        && let Err(e) = crate::chat::place_host(backend, &s)
+    {
+        warnings.push(e);
+    }
+
     s.state = State::Seeding;
     save(s.clone(), &mut warnings);
 

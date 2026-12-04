@@ -345,6 +345,10 @@ impl Backend for Sandboxed {
         Paths::in_sandbox()
     }
 
+    fn hura_agent(&self, _session: &Session) -> String {
+        crate::chat::sandbox_host_command()
+    }
+
     fn exec(&self, session: &Session, argv: &[&str]) -> Result<ExecOutput> {
         Ok(exec_output(self.client.exec(&session.sandbox, argv)?))
     }

@@ -450,6 +450,12 @@ enum ImageAction {
         #[arg(long = "toolchain", value_delimiter = ',')]
         toolchains: Vec<String>,
     },
+    /// Bring every sandbox image on this machine up to its newest published
+    /// build, and remove the builds replaced that nothing uses.
+    ///
+    /// What `hurad serve` does on its own every six hours while `auto_update`
+    /// is on. A build made here after the published one is left as it is.
+    Refresh,
     /// Write the build context for an image to a directory, to build it
     /// somewhere else.
     ///
@@ -660,6 +666,22 @@ fn main() -> ExitCode {
                 )
                 .into()),
                 (Err(e), _) => Err(e.into()),
+            },
+            ImageAction::Refresh => match cfg.image_registry() {
+                Some(registry) => {
+                    let done = image::refresh(registry);
+                    report_refresh(&done);
+                    if done.failed.is_empty() {
+                        Ok(())
+                    } else {
+                        Err("some images were not refreshed".into())
+                    }
+                }
+                None => Err(format!(
+                    "`image_registry` is empty in {}, so images are only built here: try `hurad image build`",
+                    cfg.path.display()
+                )
+                .into()),
             },
             ImageAction::Context { toolchains, dir } => match toolchain::resolve(&toolchains) {
                 Ok(chains) => image::write_build_context(&chains, &dir).map_err(Into::into),
@@ -1826,9 +1848,10 @@ fn serve(opts: Serve) -> Fallible {
             .spawn(move || pusher.run(&push::Https::new()))?;
     }
 
-    // Whether to look for new releases while running. On by default: a server
-    // that sits behind a window for months is exactly the thing that goes stale
-    // without anyone noticing.
+    // Whether to look for new releases while running, and for newer builds of
+    // the sandbox images. On by default: a server that sits behind a window for
+    // months is exactly the thing that goes stale without anyone noticing, and
+    // its images with it.
     let auto_update = hura_core::config::Config::load()
         .ok()
         .and_then(|c| c.auto_update)
@@ -1841,6 +1864,7 @@ fn serve(opts: Serve) -> Fallible {
     runtime.block_on(async move {
         if auto_update {
             tokio::spawn(watch_for_releases());
+            tokio::spawn(keep_images_current());
         }
         tokio::spawn(keep_feeds());
         tokio::spawn(push::watch::run(server.clone(), pusher));
@@ -1921,6 +1945,46 @@ async fn watch_for_releases() {
             Err(e) => eprintln!("hurad: the update check did not run: {e}"),
         }
         tokio::time::sleep(update::CHECK_EVERY).await;
+    }
+}
+
+/// How long after a start the images are first looked at: after the release
+/// check, and after whatever a restart has set off, a session's create among it.
+const IMAGES_FIRST: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+/// Pull every sandbox image this machine has again, and put in place any
+/// newer build, every six hours: see [`image::refresh`]. The images are rebuilt
+/// every night, and a pull that finds nothing new costs a request per image.
+///
+/// The registry is read each time, so the config file emptying it stops this
+/// without a restart. Every failure is a log line, as the release check's are:
+/// an image that was not refreshed is the one sessions were already using.
+async fn keep_images_current() {
+    tokio::time::sleep(IMAGES_FIRST).await;
+    loop {
+        let registry = hura_core::config::Config::load()
+            .ok()
+            .and_then(|c| c.image_registry().map(str::to_string));
+        if let Some(registry) = registry {
+            match tokio::task::spawn_blocking(move || image::refresh(&registry)).await {
+                Ok(done) => report_refresh(&done),
+                Err(e) => eprintln!("hurad: the images were not refreshed this time: {e}"),
+            }
+        }
+        tokio::time::sleep(update::CHECK_EVERY).await;
+    }
+}
+
+/// What a refresh did, said the same from the server and the command line.
+fn report_refresh(done: &image::Refreshed) {
+    for tag in &done.replaced {
+        println!("images: {tag} is now its newest published build");
+    }
+    for (tag, why) in &done.failed {
+        eprintln!("hurad: images: {tag} was not refreshed: {why}");
+    }
+    if let Some(size) = &done.freed {
+        println!("images: removed the builds replaced, freeing {size}");
     }
 }
 

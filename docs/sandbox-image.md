@@ -55,6 +55,20 @@ also the quick way to a newer agent. `hurad image build` still builds from the
 binary's own Dockerfiles, which is what to run after changing them, and
 `image_registry = ""` in the config file turns pulling off altogether.
 
+While `auto_update` is on, `hurad serve` keeps the images it has current. Every
+six hours, starting five minutes after it starts, it pulls each image already on
+the machine again (a pull that finds nothing new takes under a second) and puts
+a newer build in its place, loaded into the sandbox runtime. A build made here
+after the published one, by `hurad image build` from a checkout being worked
+on, is left alone until a newer one is published, and so is one the published
+build would be a step back from. A dotnet variant gets the SDKs that checkouts'
+`global.json` pins had added to it back straight away, rather than when the next
+session needing one waits for the download. Then every build of a hura image
+that has lost its tag, replaced now or by any pull or build before, and that no
+container uses, is removed: they are several gigabytes each. `hurad image
+refresh` does the same by hand. Sessions already running keep the sandbox they
+were made from; a new one starts on the new build.
+
 The workflow builds from what `hurad image context` writes, the Dockerfile and
 every file it copies, so a published variant is byte for byte the one this
 binary would build.
@@ -167,15 +181,26 @@ release names the one it was made with in its `claudeCodeVersion`, and the two
 speak a control protocol to each other. Its own copy of Claude Code, an optional
 dependency, is not installed. Like `claude`, it is owned by root.
 
+**The host a sandbox runs is `hurad`'s, not the image's.** When `hurad` makes a
+chat session it writes the host it was built with into
+`/sandbox/.hura/host/hura-agent.mjs`, beside a `node_modules` link to the
+image's SDK, and that is the one the seeder starts. An image is replaced on its
+own schedule, and a host that is older than the `hurad` driving it ignores what
+it does not know: a session asked for on Sonnet went to a host from before the
+choice and ran on the image's default model. The image's copy is still there,
+for a sandbox made before hosts were placed and for an older `hurad`, which
+runs it. Whether the placed one or the image's runs is decided by the shell each
+time it starts, so either kind of sandbox starts again after a restart.
+
 The image is labelled `hura.chat`, which is what lets the first chat session on
 an older image rebuild it rather than wait for a host that is not there, and what
 `hurad doctor` checks. It is also labelled `hura.chat-host` with the revision of
-the host it carries, a number raised whenever the host gains something the
-windows rely on (revision 1 is files, read receipts and subagents). A chat
+the host it carries (revision 1 is files, read receipts and subagents). A chat
 session on an image below the revision `hurad` needs pulls or rebuilds it the
-same way, because an older host chats perfectly well and the windows quietly
-offer less: on an image from before files in chats, the attach button is simply
-not there. A session already made keeps the host its sandbox was made with.
+same way. Since the host comes from `hurad`, the revision is raised when the
+host needs something new of the image (a newer Agent SDK, a tool it runs), not
+for every change to the host. A session already made keeps the host its sandbox
+was made with.
 
 Three things measured against Claude Code 2.1.289 rather than read in the SDK's
 types. Turn state (idle, running, waiting on you) is only sent when

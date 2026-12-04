@@ -389,7 +389,7 @@ struct ServerSettingsView: View {
                     Text("A queued session starts once fewer than this many are running. A scheduled one starts at its time regardless.")
                 }
                 Section {
-                    Toggle("Update itself", isOn: Binding(get: { draft.autoUpdate ?? true }, set: { draft.autoUpdate = $0 }))
+                    Toggle("Update itself and its images", isOn: Binding(get: { draft.autoUpdate ?? true }, set: { draft.autoUpdate = $0 }))
                 } header: {
                     Text("This server")
                 } footer: {

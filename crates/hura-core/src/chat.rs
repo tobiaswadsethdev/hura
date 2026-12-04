@@ -6,6 +6,14 @@
 //! SDK on the server instead would have meant a Claude Code outside the policy,
 //! which is the one arrangement this tool exists to prevent.
 //!
+//! **The host is `hurad`'s, the SDK is the image's.** A sandbox chat runs the
+//! copy of the host this `hurad` was built with, written into the sandbox when
+//! the session is made ([`place_host`]), as a worktree's runs the one written
+//! beside it. The image's own copy is only what an older sandbox falls back to.
+//! An image is replaced on its own schedule, and its host used to be whatever
+//! it was built with: a session asked for on a model went to a host that did
+//! not know the option, which ignored it, and the agent ran on the default.
+//!
 //! What this module owns is the edge of that process as the rest of hura sees
 //! it. The seeder starts it under tmux, as it starts a terminal agent, so it
 //! outlives every connection. A client reaches it on [`PORT`], a loopback port
@@ -42,6 +50,65 @@ pub const AGENT: &str = "agent";
 
 /// The prefix of every other conversation's name, which the host chooses.
 pub const PREFIX: &str = "chat-";
+
+/// The host as this `hurad` was built with it, which every chat session it
+/// makes in a sandbox runs. See [`place_host`].
+const HOST_SCRIPT: &str = include_str!("../../../hurad/images/hura-base/hura-agent.mjs");
+/// Where a sandbox keeps the host `hurad` gave it, beside a link to the
+/// image's Agent SDK, which an ES module finds in a `node_modules` next to it.
+const SANDBOX_HOST_DIR: &str = "/sandbox/.hura/host";
+/// The image's own copy of the host, for a sandbox made before `hurad` brought
+/// one, and the SDK both of them run on. Where the Dockerfile installs them.
+const IMAGE_HOST: &str = "/usr/local/bin/hura-agent";
+const IMAGE_SDK: &str = "/usr/local/lib/hura-agent/node_modules";
+
+/// How a sandbox runs `hura-agent`: the copy [`place_host`] wrote when there
+/// is one, the image's otherwise. Chosen each time it runs, by the shell, so a
+/// session made before hosts were placed still starts after its sandbox does.
+pub fn sandbox_host_command() -> String {
+    let placed = format!("{SANDBOX_HOST_DIR}/hura-agent.mjs");
+    format!(
+        "node --disable-warning=UNDICI-EHPA \"$(if [ -f {placed} ]; then echo {placed}; else echo {IMAGE_HOST}; fi)\""
+    )
+}
+
+/// Write this `hurad`'s host into the sandbox, before the seeder starts it.
+///
+/// On stdin, since an argument is capped at 128 KiB. Written beside itself and
+/// moved over, so a host starting again never reads half a file; the link to
+/// the SDK is made each time, and refused when the image has no SDK to link
+/// to, which would leave a host that fails on its first message.
+pub fn place_host(backend: &dyn Backend, session: &Session) -> Result<(), String> {
+    let out = backend
+        .exec_stdin(
+            session,
+            &["sh", "-c", &place_host_script()],
+            HOST_SCRIPT.as_bytes(),
+        )
+        .map_err(|e| e.to_string())?;
+    if out.ok() {
+        Ok(())
+    } else {
+        Err(format!(
+            "could not give the sandbox this hurad's chat host: {}",
+            out.stderr.trim()
+        ))
+    }
+}
+
+fn place_host_script() -> String {
+    format!(
+        r#"set -e
+[ -d {sdk} ] || {{ echo "the image has no Agent SDK at {sdk}" >&2; exit 1; }}
+mkdir -p {dir}
+cat > {dir}/hura-agent.mjs.new
+ln -sfn {sdk} {dir}/node_modules
+mv -f {dir}/hura-agent.mjs.new {dir}/hura-agent.mjs
+"#,
+        dir = SANDBOX_HOST_DIR,
+        sdk = IMAGE_SDK,
+    )
+}
 
 /// What a session's agent is.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -708,6 +775,39 @@ mod tests {
         assert!(HOST.contains(&format!("`{PREFIX}${{n}}`")));
     }
 
+    /// A sandbox runs the host this `hurad` placed, and one made before
+    /// hosts were placed runs the image's: both on the image's SDK.
+    #[test]
+    fn a_sandbox_runs_the_placed_host_and_falls_back_to_the_images() {
+        let run = sandbox_host_command();
+        assert!(
+            run.contains("[ -f /sandbox/.hura/host/hura-agent.mjs ]"),
+            "{run}"
+        );
+        assert!(
+            run.contains("else echo /usr/local/bin/hura-agent;"),
+            "{run}"
+        );
+        let place = place_host_script();
+        assert!(place.contains("cat > /sandbox/.hura/host/hura-agent.mjs.new"));
+        assert!(place.contains(
+            "ln -sfn /usr/local/lib/hura-agent/node_modules /sandbox/.hura/host/node_modules"
+        ));
+        assert!(place.contains("mv -f /sandbox/.hura/host/hura-agent.mjs.new"));
+        assert_eq!(HOST_SCRIPT, HOST, "the host placed is the one in the tree");
+    }
+
+    /// Where the Dockerfile puts the image's host and its SDK, which a placed
+    /// host links to. Moved there without moving here, every placed host would
+    /// fail on its first message.
+    #[test]
+    fn the_image_installs_the_host_and_its_sdk_where_a_placed_host_looks() {
+        const DOCKERFILE: &str = include_str!("../../../hurad/images/hura-base/Dockerfile");
+        let lib = IMAGE_SDK.strip_suffix("/node_modules").unwrap();
+        assert!(DOCKERFILE.contains(&format!("cd {lib};")), "{lib}");
+        assert!(DOCKERFILE.contains(&format!("ln -s {lib}/hura-agent.mjs {IMAGE_HOST}")));
+    }
+
     #[test]
     fn a_record_without_an_interface_is_a_terminal_session() {
         assert_eq!(Interface::default(), Interface::Terminal);
@@ -728,9 +828,10 @@ mod tests {
         assert!(script.contains("has-session -t 'agent'"), "{script}");
         assert!(script.contains("new-session -d -s 'agent'"), "{script}");
         assert!(
-            script.contains("while :; do hura-agent serve --port 47681"),
+            script.contains("while :; do node --disable-warning=UNDICI-EHPA"),
             "{script}"
         );
+        assert!(script.contains(" serve --port 47681"), "{script}");
         assert!(
             script.contains("--task-file '\\''/sandbox/.hura/task.txt'\\''"),
             "{script}"

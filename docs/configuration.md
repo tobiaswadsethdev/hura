@@ -310,8 +310,12 @@ written before then still loads.
 `hurad serve` checks every six hours and leaves a verified binary beside the
 running one, and the swap happens at the next start rather than under a live
 session -- [install.md](install.md#updating-without-being-asked) is the whole
-of it. `false` for a machine that would rather not reach github at all, which
-also turns the check off, not just the install.
+of it. It also keeps the sandbox images this machine has at their newest
+published builds, on the same six hours, and removes the builds they replace
+once nothing uses them; see
+[sandbox-image.md](sandbox-image.md#published-images). `false` for a machine
+that would rather not reach github at all, which also turns the checks off,
+not just the install.
 
 Where a default meets something hura already works out for itself, the more
 specific answer wins:
