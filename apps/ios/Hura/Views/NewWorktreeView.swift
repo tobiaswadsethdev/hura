@@ -6,9 +6,9 @@ import SwiftUI
 /// does (`apps/desktop/src/NewWorktree.tsx`): no form, but what to build
 /// asked over a composer, and sending it the start. The agent and when it
 /// starts are the composer's controls; where it runs, the base branch, the
-/// policy and the name are the strip under it; toolchains, credentials,
-/// skills and MCP servers are under More. It opens with the project's
-/// defaults, each the server's where the project sets none.
+/// policy and the name are rows under it, and the toolchains, credentials,
+/// skills and MCP servers under those, each only when there are any. It opens
+/// with the project's defaults, each the server's where the project sets none.
 ///
 /// Nothing here decides anything `hura new` decides differently: the name is
 /// made by the server when this leaves it blank, and the choices and their
@@ -71,7 +71,6 @@ struct NewWorktreeView: View {
     /// clock. Nine on a weekday, as the desktop starts it.
     @State private var cadence: Cadence = .weekdays
     @State private var time = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: .now) ?? .now
-    @State private var more = false
     @FocusState private var typing: Bool
 
     /// Now, once the server's queue has room, at a time, or on a schedule.
@@ -110,14 +109,13 @@ struct NewWorktreeView: View {
                     originLine
                     VStack(alignment: .leading, spacing: 8) {
                         composer
-                        strip
                         status
                     }
-                    if options != nil, worktree, !chat { worktreeNote }
-                    if more { moreRows }
+                    details
+                    extras
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 28)
+                .padding(.top, 16)
                 .padding(.bottom, 40)
             }
             .scrollDismissesKeyboard(.interactively)
@@ -152,7 +150,7 @@ struct NewWorktreeView: View {
         // break, so a long name never leaves them on a line of their own.
         let words = Text(lead).foregroundStyle(.dim)
             + Text(place).foregroundStyle(.ink)
-            + Text(choosable ? "\u{00A0}\(Image(systemName: "chevron.down"))" : "").font(.title3.weight(.semibold))
+            + Text(choosable ? "\u{00A0}\(Image(systemName: "chevron.down"))" : "").font(.headline)
                 .foregroundStyle(.dimmer)
             + Text("?").foregroundStyle(.dim)
         return Menu {
@@ -174,7 +172,7 @@ struct NewWorktreeView: View {
             }
         } label: {
             words
-                .font(.title.weight(.semibold))
+                .font(.title2.weight(.semibold))
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -191,8 +189,7 @@ struct NewWorktreeView: View {
             OriginLine(glyph: .tracker, key: t.key, branch: branch, note: nil)
         case let .pull(p, review)?:
             OriginLine(glyph: .pullRequest, key: pullName(p), branch: p.branch,
-                       note: review ? "To review it: the agent is asked not to push."
-                                    : "To work on it: its pushes update the pull request.")
+                       note: review ? "Review only, no pushes" : "Pushes update it")
         case nil:
             EmptyView()
         }
@@ -205,11 +202,8 @@ struct NewWorktreeView: View {
             if !attached.isEmpty {
                 AttachedStrip(files: attached) { f in attached.removeAll { $0.id == f.id } }
             }
-            // Said, because nothing else here does: this is the agent's first
-            // prompt, sent the moment the clone finishes.
-            TextField(chat ? "Ask anything. There is no code here, only a sandbox to work in; sent empty, the agent waits."
-                           : "Describe the task. It starts on it once the \(worktree ? "worktree" : "sandbox") is ready; sent empty, the agent waits.",
-                      text: $task, axis: .vertical)
+            // The agent's first prompt, sent once it is ready; empty, it waits.
+            TextField(chat ? "Ask anything" : "Describe the task", text: $task, axis: .vertical)
                 .lineLimit(3...12)
                 .focused($typing)
                 .foregroundStyle(.ink)
@@ -375,89 +369,142 @@ struct NewWorktreeView: View {
         }
     }
 
-    // MARK: The strip
+    // MARK: Where it runs
 
-    /// T3 Code's strip at the composer's foot: where the work happens.
-    private var strip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                if model.servers.count > 1 { serverChip }
+    /// Where the work happens, a row each, the whole width: what is chosen
+    /// grows into its row, never off the screen's edge.
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if model.servers.count > 1 { serverRow }
 
-                // Which Claude account it runs on: one of the Claude
-                // credentials at a time, the config file's or a signed-in one.
-                // Here with where it runs rather than beside the model, where
-                // a fourth control left none of them room for its name.
-                if let options, !claudeChoices(options).isEmpty, !worktree {
+            // Which Claude account it runs on: one of the Claude credentials
+            // at a time, the config file's or a signed-in one. A worktree has
+            // the server user's own.
+            if let options, !claudeChoices(options).isEmpty, !worktree {
+                DetailRow(glyph: .account, title: "Account") {
                     Menu {
                         ForEach(claudeChoices(options), id: \.name) { p in
-                            Choice(title: Self.accountName(p.name), note: p.isDefault ? "The default" : nil,
+                            Choice(title: Self.accountName(p.name), note: p.isDefault ? "Default" : nil,
                                    on: p.name == claudeAccount) { chooseAccount(p.name, in: options) }
                         }
                     } label: {
-                        Chip(systemImage: "person.crop.circle", text: claudeAccount.map(Self.accountName) ?? "Account")
+                        MenuValue(text: claudeAccount.map(Self.accountName) ?? "None")
                     }
-                    .accessibilityLabel("Claude account: \(claudeAccount.map(Self.accountName) ?? "none")")
                 }
-
-                if !chat {
-                    Menu {
-                        Choice(title: "Sandbox", note: "Its own VM, under a policy", on: !worktree) { worktree = false }
-                        Choice(title: "Worktree", note: "On the server, as its user", on: worktree) { worktree = true }
-                    } label: {
-                        Chip(glyph: worktree ? .unsandboxed : nil, systemImage: "shippingbox",
-                             text: worktree ? "Worktree" : "Sandbox", tint: worktree ? .attention : nil)
-                    }
-                    // This server's config allows only sandboxes.
-                    .disabled(options?.worktrees != true)
-                    .accessibilityLabel("Runs in: \(worktree ? "Worktree" : "Sandbox")")
-
-                    FieldChip(glyph: .branch, placeholder: "Default branch", text: $base, mono: true)
-                        .disabled(isPull || options == nil)
-                        .accessibilityLabel(isPull ? "Merges into" : "Base branch")
-                }
-
-                Menu {
-                    ForEach(options?.policies ?? [], id: \.spec) { p in
-                        Choice(title: p.spec, note: p.summary, on: p.spec == policy) { policy = p.spec }
-                    }
-                } label: {
-                    Chip(glyph: .policy, text: worktree ? "No policy" : policy.isEmpty ? "Policy" : policy)
-                }
-                .disabled(options == nil || worktree)
-                .accessibilityLabel("Network policy: \(worktree ? "none" : policy)")
-
-                FieldChip(glyph: .edit, placeholder: "Name from the task", text: $name, mono: false)
-                    .accessibilityLabel("Name")
-
-                Button {
-                    withAnimation(.snappy) { more.toggle() }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("More")
-                        Image(systemName: "chevron.down")
-                            .font(.caption2.weight(.semibold))
-                            .rotationEffect(.degrees(more ? 180 : 0))
-                    }
-                    .chip()
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(more ? "Less" : "More: toolchains, credentials, skills and MCP servers")
+                .accessibilityLabel("Claude account: \(claudeAccount.map(Self.accountName) ?? "none")")
             }
-            .padding(.horizontal, 2)
+
+            if !chat {
+                // Only where the server's config allows a worktree: otherwise
+                // it is always a sandbox, and there is nothing to choose.
+                if options?.worktrees == true {
+                    DetailRow(glyph: worktree ? .unsandboxed : nil, systemImage: "shippingbox", title: "Runs in",
+                              tint: worktree ? .attention : nil) {
+                        Menu {
+                            Choice(title: "Sandbox", note: "Its own VM, under a policy", on: !worktree) { worktree = false }
+                            Choice(title: "Worktree", note: "On the server, as its user, unrestricted", on: worktree) { worktree = true }
+                        } label: {
+                            MenuValue(text: worktree ? "Worktree" : "Sandbox", tint: worktree ? .attention : nil)
+                        }
+                    }
+                    .accessibilityLabel("Runs in: \(worktree ? "Worktree, unrestricted" : "Sandbox")")
+                }
+
+                DetailRow(glyph: .branch, title: isPull ? "Into" : "Base") {
+                    FieldValue(placeholder: "Default", text: $base, mono: true)
+                }
+                .disabled(isPull || options == nil)
+                .accessibilityLabel(isPull ? "Merges into" : "Base branch")
+            }
+
+            // A worktree has no policy: it has the server's whole network.
+            if !worktree {
+                DetailRow(glyph: .policy, title: "Policy") {
+                    Menu {
+                        ForEach(options?.policies ?? [], id: \.spec) { p in
+                            Choice(title: p.spec, note: p.summary, on: p.spec == policy) { policy = p.spec }
+                        }
+                    } label: {
+                        MenuValue(text: policy.isEmpty ? "Default" : policy)
+                    }
+                }
+                .disabled(options == nil)
+                .accessibilityLabel("Network policy: \(policy)")
+            }
+
+            DetailRow(glyph: .edit, title: "Name") {
+                FieldValue(placeholder: "Automatic", text: $name, mono: false)
+            }
+            .accessibilityLabel("Name")
         }
-        .scrollClipDisabled()
+        .padding(.horizontal, 14)
+        .padding(.vertical, 4)
+        .card()
     }
 
-    /// The server it starts on, offering the others, as the desktop's strip
-    /// does when more than one is paired.
-    private var serverChip: some View {
-        Menu {
-            ForEach(model.servers) { s in
-                Choice(title: s.record.name, note: serverNote(s), on: s.id == server.id) { move(to: s) }
-                    .disabled(s.state != .online || (!chat && project(on: s) == nil))
+    /// What the sandbox is given beyond the checkout, each kind only when the
+    /// server has some. A worktree is given none: it has the server user's.
+    @ViewBuilder
+    private var extras: some View {
+        if let options, !worktree {
+            let credentials = options.providers.filter { $0.kind != ProviderChoice.claudeKind }
+            let any = !options.toolchains.isEmpty || !credentials.isEmpty || options.providersError != nil
+                || !options.skills.isEmpty || !options.mcp.isEmpty
+            if any {
+                VStack(alignment: .leading, spacing: 14) {
+                    if !options.toolchains.isEmpty {
+                        PickRow(title: "Toolchains", glyph: .tool) {
+                            ForEach(options.toolchains, id: \.name) { t in
+                                Pill(text: t.name, on: toolchains.contains(t.name)) { toggle(t.name, in: &toolchains) }
+                                    .accessibilityHint(t.summary)
+                            }
+                        }
+                    }
+                    if !credentials.isEmpty || options.providersError != nil {
+                        PickRow(title: "Credentials", systemImage: "key") {
+                            // Not Claude's: the Account row chooses those.
+                            ForEach(credentials, id: \.name) { p in
+                                Pill(text: p.name, on: providers.contains(p.name)) { toggle(p.name, in: &providers) }
+                                    .accessibilityHint(p.kind)
+                            }
+                            if options.providersError != nil {
+                                Label("Couldn't list", glyph: .warning).font(.footnote).foregroundStyle(.bad).frame(height: 28)
+                            }
+                        }
+                    }
+                    // Named, not offered: set in the server's config file.
+                    if !options.skills.isEmpty {
+                        PickRow(title: "Skills", systemImage: "sparkles") {
+                            ForEach(options.skills, id: \.self) { Pill(text: $0, on: false, held: true) {} }
+                        }
+                    }
+                    if !options.mcp.isEmpty {
+                        PickRow(title: "MCP", glyph: .integrations) {
+                            ForEach(options.mcp, id: \.self) { Pill(text: $0, on: false, held: true) {} }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .card()
             }
-        } label: {
-            Chip(glyph: .server, text: server.record.name)
+        } else if options == nil {
+            WaitingRow()
+        }
+    }
+
+    /// The server it starts on, offering the others, when more than one is
+    /// paired.
+    private var serverRow: some View {
+        DetailRow(glyph: .server, title: "Server") {
+            Menu {
+                ForEach(model.servers) { s in
+                    Choice(title: s.record.name, note: serverNote(s), on: s.id == server.id) { move(to: s) }
+                        .disabled(s.state != .online || (!chat && project(on: s) == nil))
+                }
+            } label: {
+                MenuValue(text: server.record.name)
+            }
         }
         .disabled(busy)
         .accessibilityLabel("Starts on: \(server.record.name)")
@@ -466,7 +513,7 @@ struct NewWorktreeView: View {
     /// Why another server can't take the draft, said under its name.
     private func serverNote(_ s: Server) -> String? {
         if s.state != .online { return s.state.label }
-        if !chat, project(on: s) == nil { return isPull ? "No project clones this repository" : "No projects" }
+        if !chat, project(on: s) == nil { return isPull ? "Repository not cloned" : "No projects" }
         return nil
     }
 
@@ -488,107 +535,43 @@ struct NewWorktreeView: View {
         picked = there
     }
 
-    /// The error, or what stays behind on the server's checkout, or what a
-    /// later start means.
+    /// The error, or what stays behind on the server's checkout, or when a
+    /// later start comes.
     @ViewBuilder
     private var status: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if let error {
-                Text(error).foregroundStyle(.bad)
-            }
-            if let facts, let drift = driftWords(facts) {
-                Label(drift, glyph: .warning).foregroundStyle(.dim)
-            }
-            switch when {
-            case .now: EmptyView()
-            case .queue:
-                Text("Starts once fewer worktrees are running than the server allows: \(server.queue.limit) at once.")
-            case .at:
-                Text("The server keeps it and starts it then, whether or not this phone is around.")
-            case .repeat:
-                if let rule = scheduleRule {
-                    let offset = server.queue.utcOffset ?? TimeZone.current.secondsFromGMT()
-                    // The first time is the server's to work out, as the
-                    // desktop leaves it; this is that same sum, said ahead.
-                    Text("A new worktree each time it comes round."
-                        + (rule.next(after: .now, serverOffset: offset).map { " The first starts \(firstWords($0))." } ?? ""))
-                    if let other = clockDifference(serverOffset: offset) {
-                        Text("Times are this phone's. The server's clock is \(other), and it is told the same moment on its own.")
+        let drift = facts.flatMap(driftWords)
+        let lines = error != nil || drift != nil || when == .queue || when == .repeat
+        if lines {
+            VStack(alignment: .leading, spacing: 4) {
+                if let error {
+                    Text(error).foregroundStyle(.bad)
+                }
+                if let drift {
+                    Label(drift, glyph: .warning)
+                }
+                switch when {
+                case .now, .at: EmptyView()
+                case .queue:
+                    Label("Waits for a free slot, \(server.queue.limit) at once", systemImage: "hourglass")
+                case .repeat:
+                    if let rule = scheduleRule {
+                        let offset = server.queue.utcOffset ?? TimeZone.current.secondsFromGMT()
+                        // The first time is the server's to work out, as the
+                        // desktop leaves it; this is that same sum, said ahead.
+                        if let first = rule.next(after: .now, serverOffset: offset) {
+                            Label("First \(firstWords(first))", systemImage: "repeat")
+                        }
+                        // The times are this phone's; the server is told the
+                        // same moment on its own clock.
+                        if let other = clockDifference(serverOffset: offset) {
+                            Label("Server clock \(other)", systemImage: "clock")
+                        }
                     }
                 }
             }
-        }
-        .font(.footnote)
-        .foregroundStyle(.dimmer)
-        .padding(.horizontal, 4)
-    }
-
-    /// Said where the choice is made, because nothing afterwards stops it: the
-    /// agent is a process of the server user's, with their files, their
-    /// credentials and the whole network.
-    private var worktreeNote: some View {
-        Label("A git worktree of \(current?.path ?? "the checkout") on the server. The agent runs there as the server's user, "
-              + "with its files, credentials and network, and no policy. Its skills and MCP servers are that user's own.",
-              glyph: .unsandboxed)
             .font(.footnote)
-            .foregroundStyle(.attention)
-            .padding(12)
-            .card(fill: .surface)
-    }
-
-    // MARK: More
-
-    @ViewBuilder
-    private var moreRows: some View {
-        if let options {
-            if worktree {
-                // A worktree is given none of these: no image, no proxy to
-                // swap a credential in, and the server user's own skills and
-                // MCP servers.
-                Text("A worktree has no toolchains or credentials of its own: it has the server user's.")
-                    .font(.footnote)
-                    .foregroundStyle(.dimmer)
-            } else {
-                VStack(alignment: .leading, spacing: 16) {
-                    PickRow(title: "Toolchains", glyph: .tool) {
-                        ForEach(options.toolchains, id: \.name) { t in
-                            Pill(text: t.name, on: toolchains.contains(t.name)) { toggle(t.name, in: &toolchains) }
-                                .accessibilityHint(t.summary)
-                        }
-                        if options.toolchains.isEmpty { Hint("none") }
-                    }
-                    PickRow(title: "Credentials", systemImage: "key") {
-                        // Not Claude's: the Account menu above chooses those.
-                        ForEach(options.providers.filter { $0.kind != ProviderChoice.claudeKind }, id: \.name) { p in
-                            Pill(text: p.name, on: providers.contains(p.name)) { toggle(p.name, in: &providers) }
-                                .accessibilityHint(p.kind)
-                        }
-                        if let why = options.providersError {
-                            Text("Could not list them: \(why)").font(.footnote).foregroundStyle(.bad)
-                        } else if options.providers.isEmpty {
-                            Hint("None configured")
-                        }
-                    }
-                    // Named, not offered: skills and MCP servers are one
-                    // decision about what your agents can reach, made in the
-                    // server's config file.
-                    PickRow(title: "Skills, set in the server's config", systemImage: "sparkles") {
-                        ForEach(options.skills, id: \.self) { Pill(text: $0, on: false, held: true) {} }
-                        if options.skills.isEmpty { Hint("none") }
-                    }
-                    PickRow(title: "MCP servers, which act with the server's credentials", glyph: .integrations) {
-                        ForEach(options.mcp, id: \.self) { Pill(text: $0, on: false, held: true) {} }
-                        if options.mcp.isEmpty { Hint("none") }
-                    }
-                }
-                // The whole width, as the composer above it is: sized to its
-                // pills, it stopped short of the right edge.
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14)
-                .card()
-            }
-        } else {
-            WaitingRow()
+            .foregroundStyle(.dimmer)
+            .padding(.horizontal, 4)
         }
     }
 
@@ -854,69 +837,72 @@ private struct ControlMenu<Content: View>: View {
     }
 }
 
-/// A choice in the strip: a chip with its icon, as T3 Code's branch and
-/// environment pickers are drawn.
-private struct Chip: View {
+/// One of the rows under the composer: its icon and what it is, and what is
+/// chosen on the right, taking the rest of the width and cut short in the
+/// middle when it has to be.
+private struct DetailRow<Value: View>: View {
     var glyph: Glyph?
     var systemImage: String?
-    let text: String
+    let title: String
     var tint: Color?
-
-    var body: some View {
-        HStack(spacing: 5) {
-            if let glyph { Image(glyph: glyph) } else if let systemImage { Image(systemName: systemImage) }
-            Text(text).lineLimit(1)
-        }
-        .foregroundStyle(tint ?? .dim)
-        .chip()
-    }
-}
-
-/// A chip that is a field: the base branch and the name, as wide as what
-/// they say.
-private struct FieldChip: View {
-    let glyph: Glyph
-    let placeholder: String
-    @Binding var text: String
-    let mono: Bool
+    @ViewBuilder let value: () -> Value
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
-        HStack(spacing: 5) {
-            Image(glyph: glyph).foregroundStyle(.dim)
-            // As wide as what it says, or its placeholder when blank, as T3
-            // Code's branch picker is: the words, hidden, set the width.
-            Text(text.isEmpty ? placeholder : text)
-                .font(mono ? .footnote.monospaced() : .footnote)
-                .lineLimit(1)
-                .hidden()
-                .overlay {
-                    TextField(placeholder, text: $text)
-                        .font(mono ? .footnote.monospaced() : .footnote)
-                        .foregroundStyle(.ink)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                }
-                .padding(.trailing, 2)
+        HStack(spacing: 10) {
+            Group {
+                if let glyph { Image(glyph: glyph) } else if let systemImage { Image(systemName: systemImage) }
+            }
+            .frame(width: 20)
+            .foregroundStyle(tint ?? .dimmer)
+            Text(title)
+                .foregroundStyle(.dim)
+                .fixedSize()
+            Spacer(minLength: 12)
+            value()
         }
-        .chip()
+        .font(.subheadline)
+        .frame(minHeight: 40)
         .opacity(enabled ? 1 : 0.6)
     }
 }
 
-extension View {
-    /// A chip's shape: a hairline round its words, on the canvas.
-    fileprivate func chip() -> some View {
-        font(.footnote.weight(.medium))
-            .foregroundStyle(.dim)
-            .padding(.horizontal, 10)
-            .frame(height: 30)
-            .background(Color.surface, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).strokeBorder(Color.line))
+/// What a row's menu has chosen, with the marks of a menu beside it.
+private struct MenuValue: View {
+    let text: String
+    var tint: Color?
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(text)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.dimmer)
+        }
+        .foregroundStyle(tint ?? .ink)
+        .contentShape(Rectangle())
     }
 }
 
-/// One line of choices under More, its kind said above them.
+/// A row's field: the base branch and the name, typed on the right.
+private struct FieldValue: View {
+    let placeholder: String
+    @Binding var text: String
+    let mono: Bool
+
+    var body: some View {
+        TextField(placeholder, text: $text)
+            .font(mono ? .subheadline.monospaced() : .subheadline)
+            .multilineTextAlignment(.trailing)
+            .foregroundStyle(.ink)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+    }
+}
+
+/// One kind of choice, its name said above them.
 private struct PickRow<Content: View>: View {
     let title: String
     var glyph: Glyph?
@@ -947,7 +933,7 @@ private struct Pill: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 if on { Image(systemName: "checkmark").font(.caption2.weight(.bold)) }
-                Text(text)
+                Text(text).lineLimit(1).truncationMode(.middle)
             }
             .font(.footnote.weight(.medium))
             .foregroundStyle(on ? Color.accentColor : held ? Color.dim : Color.dim)
@@ -962,13 +948,7 @@ private struct Pill: View {
     }
 }
 
-private struct Hint: View {
-    let text: String
-    init(_ text: String) { self.text = text }
-    var body: some View { Text(text).font(.footnote).foregroundStyle(.dimmer).frame(height: 28) }
-}
-
-/// Its children in rows, as many to a row as fit: the pills under More.
+/// Its children in rows, as many to a row as fit: the pills of a kind.
 private struct WrapRows: Layout {
     var spacing: CGFloat = 6
 
@@ -983,8 +963,9 @@ private struct WrapRows: Layout {
         for row in arrange(width: bounds.width, subviews: subviews) {
             var x = bounds.minX
             for i in row.items {
-                let size = subviews[i].sizeThatFits(.unspecified)
-                subviews[i].place(at: CGPoint(x: x, y: y + (row.height - size.height) / 2), proposal: .unspecified)
+                let size = fitted(subviews[i], width: bounds.width)
+                subviews[i].place(at: CGPoint(x: x, y: y + (row.height - size.height) / 2),
+                                  proposal: ProposedViewSize(size))
                 x += size.width + spacing
             }
             y += row.height + spacing
@@ -993,11 +974,19 @@ private struct WrapRows: Layout {
 
     private struct Row { var items: [Int] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
 
+    /// A child at its own size, or the row's width when it is wider: a long
+    /// name is cut short rather than drawn past the card's edge.
+    private func fitted(_ subview: LayoutSubview, width: CGFloat) -> CGSize {
+        let size = subview.sizeThatFits(.unspecified)
+        guard size.width > width else { return size }
+        return subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+    }
+
     private func arrange(width: CGFloat, subviews: Subviews) -> [Row] {
         var rows: [Row] = []
         var row = Row()
         for i in subviews.indices {
-            let size = subviews[i].sizeThatFits(.unspecified)
+            let size = fitted(subviews[i], width: width)
             if !row.items.isEmpty, row.width + spacing + size.width > width {
                 rows.append(row)
                 row = Row()
@@ -1129,9 +1118,9 @@ func driftWords(_ facts: Facts) -> String? {
     var bits: [String] = []
     if facts.uncommitted > 0 { bits.append("\(facts.uncommitted) uncommitted") }
     if let n = facts.unpushed, n > 0 { bits.append("\(n) unpushed") }
-    if !facts.baseOnRemote { bits.append("branch not on the remote") }
+    if !facts.baseOnRemote { bits.append("branch not pushed") }
     guard !bits.isEmpty else { return nil }
-    return bits.joined(separator: " · ") + " on the server's checkout, which this won't have."
+    return bits.joined(separator: " · ") + ", left behind"
 }
 
 /// The task a pull request starts with: `pullTask` in the desktop's
