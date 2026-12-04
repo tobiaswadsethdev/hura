@@ -1000,8 +1000,10 @@ fn pinned_sdks(manifest: &[(String, String)]) -> Vec<String> {
 /// there was a refresh, by a pull or a build. They are what `hura.chat` labels
 /// and nothing names. Answers what that freed, when it freed anything.
 ///
-/// The sandbox runtime keeps a store of its own, and drops the build a tag
-/// used to be when the tag is loaded again, so this is Docker's alone.
+/// Docker's store alone. The sandbox runtime keeps its own: loading a tag
+/// again moves the tag there, and the build it was stays only while a
+/// sandbox's own `sandbox-kit-assembled` template, made when the sandbox was,
+/// still names it. Those are the runtime's, and in use.
 fn remove_unused() -> Option<String> {
     let _held = hold();
     let out = crate::host::command("docker")
