@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, messageOf } from "./api";
 import { AttachedFiles } from "./chat/Attached";
 import { type Attached, read, size, UPLOAD_BYTES } from "./chat/files";
+import { useFitHeight } from "./chat/fit";
 import { type MenuItem, useButtonMenu } from "./ContextMenu";
 import { Waiting } from "./Empty";
 import {
@@ -413,6 +414,10 @@ function Form({
 
   const [more, setMore] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
+  // Grows with the task, as a chat's composer does with a message: a task is
+  // often the longer of the two. The placeholder says the sandbox or the
+  // worktree, and wraps to its own height.
+  useFitHeight(box, [task, chat, worktree]);
   const ready = !busy && options !== null;
   const WhenIcon = WHEN_ICONS[when];
   const whens: { value: When; label: string; hint: string }[] = [

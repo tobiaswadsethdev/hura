@@ -4114,8 +4114,10 @@ p.chat-quiet { margin: 0; font-size: 12px; }
 .chat-box textarea {
   display: block;
   width: 100%;
-  /* Two lines and a little, as T3 Code's editor opens. */
+  /* Two lines and a little, as T3 Code's editor opens. It grows with what
+     is typed (`useFitHeight`) to a third of the pane, then scrolls. */
   min-height: calc(2 * 1.625em + 22px + 8px);
+  max-height: 240px;
   padding: 14px 16px 8px;
   background: none;
   color: var(--text);
@@ -4692,6 +4694,8 @@ p.chat-quiet { margin: 0; font-size: 12px; }
 .draft-origin svg { width: 13px; height: 13px; }
 .draft-origin a { color: var(--text); }
 .draft-composer { padding-bottom: 0; }
+/* Nothing above it to keep in view, so a long task gets half the window. */
+.draft-composer .chat-box textarea { max-height: max(240px, 50vh); }
 /* The time beside its control, drawn as one of them. */
 .draft-time {
   height: 28px;
