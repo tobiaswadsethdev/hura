@@ -352,13 +352,14 @@ fn plumbing(command: &str) -> bool {
 
 /// The agent and its tmux, the chat host, and the sandbox's own Docker Engine.
 /// A `node` running Claude Code or `hura-agent` is named for the script rather
-/// than the interpreter, so every word is looked at.
+/// than the interpreter, so every word is looked at: the image's host is
+/// `hura-agent`, and the one `hurad` places is run as `hura-agent.mjs`.
 fn protected(command: &str) -> bool {
     command.split_whitespace().any(|w| {
         let base = w.rsplit('/').next().unwrap_or(w);
         matches!(
             base,
-            "claude" | "tmux" | "hura-agent" | "dockerd" | "containerd"
+            "claude" | "tmux" | "hura-agent" | "hura-agent.mjs" | "dockerd" | "containerd"
         ) || base.starts_with("tmux:")
     })
 }
@@ -481,6 +482,7 @@ mod tests {
             "{LISTEN_MARKER}\n{host} 7\n0100007F:1F40 8\n{FDS_MARKER}\n{}",
             procs(
                 "50 1 998 node /usr/local/bin/hura-agent serve --port 47681 \n\
+                 51 1 998 node --disable-warning=UNDICI-EHPA /sandbox/.hura/host/hura-agent.mjs serve \n\
                  71 1 998 python3 -m http.server 8000 \n"
             )
         ));
@@ -491,7 +493,7 @@ mod tests {
             .iter()
             .map(|p| (p.pid, p.protected))
             .collect();
-        assert_eq!(protected, vec![(50, true), (71, false)]);
+        assert_eq!(protected, vec![(50, true), (51, true), (71, false)]);
         assert!(parse(&host).is_empty(), "nor on the status poll");
     }
 
