@@ -181,6 +181,7 @@ hurad doctor                                    # check the sandbox runtime, doc
 hurad grant                                     # on a Mac: ask for the permissions agents need, once
 hurad image pull                                # fetch the published sandbox image (automatic on first use)
 hurad image pull --toolchain dotnet,node        # ... plus toolchains, as their own image variant
+hurad image refresh                             # every image here to its newest build (hurad serve does it every 6 h)
 hurad image build --toolchain dotnet,rust       # build one here instead, from this binary's Dockerfiles
 hurad new --repo <url> --task "what to do"      # sandbox + clone + branch + agent
 hurad ls                                        # sessions, reconciled with their sandboxes

@@ -33,6 +33,13 @@
 //! builds everything here and pulls nothing. `hurad image build` always builds,
 //! which is what to run after changing the Dockerfile in a checkout.
 //!
+//! **Kept current while `hurad serve` runs.** With `auto_update` on, every image
+//! already on this machine is pulled again every few hours and replaced when the
+//! published build is newer, so a session starts on last night's Claude Code,
+//! Agent SDK and toolchains rather than on whatever was newest when its image
+//! first arrived. The builds replaced, then and before, are removed once nothing
+//! uses them. See [`refresh`].
+//!
 //! **A layer of its own for pinned SDKs.** A checkout whose `global.json` pins
 //! a .NET SDK the dotnet variant does not satisfy gets that SDK added to the
 //! variant, as one more layer on top of whichever way the variant arrived; see
@@ -41,6 +48,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::{Mutex, MutexGuard};
 
 use sbx_client::Sbx as _;
 
@@ -84,9 +92,15 @@ const CHAT_LABEL: &str = "hura.chat";
 /// `hura.chat` says only that the image has a host at all, and the host has
 /// gained things since that the windows draw only when it says it has them:
 /// an image from before files in chats starts, chats, and never offers to
-/// attach anything, with nothing to say why. So the revision goes up whenever
-/// the host gains something a client relies on, in the Dockerfile's label and
-/// here, and every image below it is replaced the way one without a host is.
+/// attach anything, with nothing to say why. So the revision goes up, in the
+/// Dockerfile's label and here, and every image below it is replaced the way
+/// one without a host is.
+///
+/// A chat session runs the host `hurad` places in its sandbox rather than the
+/// image's (see `chat::place_host`), so a change to the host reaches every new
+/// session without this. What raises it now is the host needing something new
+/// of the image: a newer Agent SDK, or a tool it runs. The image's own copy is
+/// what an older `hurad`, and a sandbox made before hosts were placed, runs.
 /// A label of its own rather than a new value for `hura.chat`, which an older
 /// `hurad` compares with `1` and would take a `2` as no host at all.
 const CHAT_HOST_LABEL: &str = "hura.chat-host";
@@ -611,6 +625,7 @@ pub struct Need<'a> {
 /// streams docker's output. The first session wanting a set of toolchains pays
 /// for its image once, and every one after it starts as fast as any other.
 pub fn ensure(need: &Need, registry: Option<&str>) -> Result<bool, String> {
+    let _held = hold();
     let tag = toolchain::tag(need.chains);
     let mut changed = false;
     if !exists_tag(&tag) {
@@ -775,10 +790,15 @@ fn add_pinned_sdks(tag: &str, pins: &[crate::dotnet::Pin]) -> Result<bool, Strin
         "adding .NET SDK {} to {tag}, pinned by the checkout's global.json ...",
         missing.join(", ")
     );
+    add_sdks(tag, &missing).map(|()| true)
+}
+
+/// Add these .NET SDKs to `tag`, as one more layer on it.
+fn add_sdks(tag: &str, versions: &[String]) -> Result<(), String> {
     let dir = temp_context(
         "pins",
         vec![
-            ("Dockerfile", crate::dotnet::layer(tag, &missing)),
+            ("Dockerfile", crate::dotnet::layer(tag, versions)),
             (
                 toolchain::DOTNET_SDK_SCRIPT,
                 toolchain::DOTNET_SDK.to_string(),
@@ -787,7 +807,229 @@ fn add_pinned_sdks(tag: &str, pins: &[crate::dotnet::Pin]) -> Result<bool, Strin
     )?;
     let result = run_variant_build(&dir, tag);
     let _ = fs::remove_dir_all(&dir);
-    result.map(|()| true)
+    result
+}
+
+/// One image change at a time in this process: a session's image made ready
+/// by [`ensure`], or one replaced or removed by [`refresh`]. Without it a
+/// refresh could move a tag, and load it, while a session's create is loading
+/// the same one into the sandbox runtime.
+static WORK: Mutex<()> = Mutex::new(());
+
+fn hold() -> MutexGuard<'static, ()> {
+    // A panic while holding it left nothing half-done that the next holder
+    // cannot redo, so the lock is taken back rather than poisoning every
+    // create after it.
+    WORK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// What one [`refresh`] did.
+#[derive(Debug, Default)]
+pub struct Refreshed {
+    /// The tags replaced by a newer published build.
+    pub replaced: Vec<String>,
+    /// The tags that could not be looked at, and why. Each stays as it was.
+    pub failed: Vec<(String, String)>,
+    /// What removing the builds nothing uses any more freed, as docker says
+    /// it, when it freed anything.
+    pub freed: Option<String>,
+}
+
+/// Bring every image on this machine up to its published build, and remove
+/// the builds replaced, now or before, that nothing uses.
+///
+/// What `hurad serve` runs every few hours while `auto_update` is on: the
+/// images are rebuilt every night, with the newest Claude Code, Agent SDK and
+/// toolchains, and one pulled once used to stay as it arrived for good. Only
+/// the images already here are pulled again: one never used is not fetched
+/// for nothing.
+///
+/// Each pull happens outside the lock [`ensure`] takes, since it can be a
+/// download of a gigabyte or more and a session being created should not wait
+/// behind it; only putting the new build in place holds it.
+pub fn refresh(registry: &str) -> Refreshed {
+    let mut done = Refreshed::default();
+    let mut tags = Vec::new();
+    if exists() {
+        tags.push(IMAGE.to_string());
+    }
+    tags.extend(variants());
+    for tag in tags {
+        match refresh_tag(&tag, registry) {
+            Ok(true) => done.replaced.push(tag),
+            Ok(false) => {}
+            Err(e) => done.failed.push((tag, e)),
+        }
+    }
+    done.freed = remove_unused();
+    done
+}
+
+/// Pull `tag`'s published build, and put it in place when it is newer.
+/// Answers whether it did.
+fn refresh_tag(tag: &str, registry: &str) -> Result<bool, String> {
+    let remote = published(tag, registry);
+    let pulled = crate::host::command("docker")
+        .args(["pull", "--quiet", &remote])
+        .output()
+        .map_err(|e| crate::plain::spawn("docker", &e))?;
+    if !pulled.status.success() {
+        return Err(format!(
+            "could not pull {remote}: {}",
+            String::from_utf8_lossy(&pulled.stderr).trim()
+        ));
+    }
+    let Some(fresh) = docker_id(&remote) else {
+        return Err(format!("{remote} was pulled, and then was not there"));
+    };
+    let _held = hold();
+    let result = replace(tag, &fresh);
+    // Only the local name is kept, as [`pull_image`] keeps it. A build that
+    // was not taken goes with its name, unless something else holds it.
+    let _ = crate::host::command("docker")
+        .args(["image", "rm", &remote])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    result
+}
+
+/// Put the pulled build `fresh` in `tag`'s place, when it is newer than the
+/// one here and no step back from it. By its id rather than its published
+/// name, which a session's [`ensure`] pulling the same tag takes away.
+fn replace(tag: &str, fresh: &str) -> Result<bool, String> {
+    // Gone since it was listed: nothing to bring up to date.
+    let Some(old) = docker_id(tag) else {
+        return Ok(false);
+    };
+    if old == fresh {
+        // The same build, which the runtime may still have lost.
+        return ensure_loaded(tag).map(|_| false);
+    }
+    // Built here since the published one was: by `hurad image build`, from a
+    // checkout being worked on, or with a checkout's pinned SDKs added. Left
+    // until a newer one is published.
+    if !newer(created(fresh).as_deref(), created(tag).as_deref()) {
+        return Ok(false);
+    }
+    if let Some(what) = step_back(fresh, tag) {
+        return Err(format!(
+            "the published build is older than this one about {what}; kept this one"
+        ));
+    }
+    // The SDKs checkouts pinned, which the new build does not carry: added
+    // back now, rather than by the next session that needs them, which would
+    // wait for the download every time the image was replaced.
+    let carried: Vec<String> = if carries_dotnet(tag) {
+        let had = pinned_sdks(&toolchains_in(&old));
+        let has: Vec<String> = toolchains_in(fresh)
+            .into_iter()
+            .filter(|(name, _)| name == "dotnet")
+            .map(|(_, version)| version)
+            .collect();
+        had.into_iter()
+            .filter(|v| !has.contains(v) && crate::dotnet::valid(v))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let tagged = crate::host::command("docker")
+        .args(["tag", fresh, tag])
+        .status()
+        .map_err(|e| crate::plain::spawn("docker", &e))?;
+    if !tagged.success() {
+        return Err(format!("docker tag {fresh} {tag} exited with {tagged}"));
+    }
+    if !carried.is_empty() {
+        println!(
+            "adding .NET SDK {} back to {tag}, as checkouts pinned them ...",
+            carried.join(", ")
+        );
+        if let Err(e) = add_sdks(tag, &carried) {
+            eprintln!("hura: {tag}: the pinned SDKs were not added back: {e}");
+        }
+    }
+    load(tag)?;
+    Ok(true)
+}
+
+/// Whether a build made at `fresh` is newer than one made at `here`. Docker
+/// says both in RFC 3339, in UTC, where the order of the strings is the order
+/// of the times. One that cannot be read is not newer.
+fn newer(fresh: Option<&str>, here: Option<&str>) -> bool {
+    matches!((fresh, here), (Some(fresh), Some(here)) if fresh > here)
+}
+
+/// What the image here carries that the published `fresh` does not, in
+/// words that finish "older than this one about ...". A published build from
+/// before something this one has would be a step back however new it is.
+fn step_back(fresh: &str, tag: &str) -> Option<&'static str> {
+    if has_label(tag, CHAT_LABEL) && !has_label(fresh, CHAT_LABEL) {
+        Some("chat sessions")
+    } else if revision(label(fresh, CHAT_HOST_LABEL).as_deref())
+        < revision(label(tag, CHAT_HOST_LABEL).as_deref())
+    {
+        Some(CHAT_HOST_BROUGHT)
+    } else if has_label(tag, AZURE_LABEL) && !has_label(fresh, AZURE_LABEL) {
+        Some("azure-cli credentials")
+    } else {
+        None
+    }
+}
+
+/// Whether a tag is one of the variants with the .NET SDK in it.
+fn carries_dotnet(tag: &str) -> bool {
+    tag.split_once(':')
+        .is_some_and(|(_, label)| label.split('-').any(|t| t == "dotnet"))
+}
+
+/// The SDKs a manifest says were added for checkouts' pins. The dotnet layer
+/// installs one SDK and writes its line first; every `dotnet` line after it
+/// was written by a layer [`add_sdks`] put on top.
+fn pinned_sdks(manifest: &[(String, String)]) -> Vec<String> {
+    manifest
+        .iter()
+        .filter(|(name, _)| name == "dotnet")
+        .skip(1)
+        .map(|(_, version)| version.clone())
+        .collect()
+}
+
+/// Remove every build of a hura image that has lost its name and that no
+/// container uses: each one [`refresh`] replaced, and each one replaced before
+/// there was a refresh, by a pull or a build. They are what `hura.chat` labels
+/// and nothing names. Answers what that freed, when it freed anything.
+///
+/// The sandbox runtime keeps a store of its own, and drops the build a tag
+/// used to be when the tag is loaded again, so this is Docker's alone.
+fn remove_unused() -> Option<String> {
+    let _held = hold();
+    let out = crate::host::command("docker")
+        .args([
+            "image",
+            "prune",
+            "--force",
+            "--filter",
+            &format!("label={CHAT_LABEL}=1"),
+        ])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        eprintln!(
+            "hura: the images replaced were not removed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+        return None;
+    }
+    freed(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// What `docker image prune` says it freed, unless that was nothing.
+fn freed(said: &str) -> Option<String> {
+    said.lines()
+        .find_map(|l| l.trim().strip_prefix("Total reclaimed space:"))
+        .map(|size| size.trim().to_string())
+        .filter(|size| !size.is_empty() && size != "0B")
 }
 
 #[cfg(test)]
@@ -825,6 +1067,47 @@ mod tests {
                 "Dockerfile copies `{source}`, which the build context does not provide"
             );
         }
+    }
+
+    /// A pin's SDK is every `dotnet` line after the variant's own, which is
+    /// what a refresh adds back; the variant's own is the new build's to say.
+    #[test]
+    fn the_pinned_sdks_are_the_dotnet_lines_after_the_first() {
+        let line = |n: &str, v: &str| (n.to_string(), v.to_string());
+        let manifest = [
+            line("dotnet", "11.0.100"),
+            line("node", "26.13.1"),
+            line("dotnet", "10.0.404"),
+            line("dotnet", "8.0.415"),
+        ];
+        assert_eq!(pinned_sdks(&manifest), ["10.0.404", "8.0.415"]);
+        assert!(pinned_sdks(&manifest[..2]).is_empty());
+        assert!(pinned_sdks(&[]).is_empty());
+        assert!(carries_dotnet("hura-sandbox:dotnet-node"));
+        assert!(carries_dotnet("hura-sandbox:node-dotnet"));
+        assert!(!carries_dotnet("hura-sandbox:node"));
+        assert!(!carries_dotnet(IMAGE));
+    }
+
+    /// Only a build made after the one here replaces it, so one made here
+    /// from a checkout stays until a newer one is published.
+    #[test]
+    fn only_a_newer_build_replaces_the_one_here() {
+        let night = Some("2026-12-04T04:20:11.512Z");
+        let before = Some("2026-12-03T02:21:40.002Z");
+        assert!(newer(night, before));
+        assert!(!newer(before, night));
+        assert!(!newer(night, night));
+        assert!(!newer(None, before));
+        assert!(!newer(night, None));
+    }
+
+    #[test]
+    fn what_a_prune_freed_is_read_from_its_last_line() {
+        let said = "Deleted Images:\ndeleted: sha256:3ff0\n\nTotal reclaimed space: 12.35GB\n";
+        assert_eq!(freed(said).as_deref(), Some("12.35GB"));
+        assert_eq!(freed("Total reclaimed space: 0B\n"), None);
+        assert_eq!(freed(""), None);
     }
 
     /// The heredoc form of `COPY` needs BuildKit, and the legacy builder fails

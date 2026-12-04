@@ -437,6 +437,11 @@ running program on its old inode through a rename, so the process goes on as
 the version it started as however many times the file underneath it changes;
 what the new one is, is what the next start gets.
 
+The sandbox images follow on the same six hours: each one on the machine is
+pulled again, a newer build put in its place, and the builds replaced removed
+once nothing uses them. See
+[sandbox-image.md](sandbox-image.md#published-images).
+
 ```toml
 auto_update = false      # never reach github; `hurad update` still works by hand
 ```

@@ -142,8 +142,10 @@
 # Whether `hurad serve` may fetch a newer release in the background. It never
 # replaces a running binary: it downloads and verifies ahead of time and leaves
 # the result beside the current one, and the swap happens at the next process
-# start. `false` turns the check off altogether, for a machine that would rather
-# not reach github at all.
+# start. It also pulls the sandbox images this machine has every six hours, puts
+# newer builds in their place, and removes the ones replaced once nothing uses
+# them. `false` turns both off, for a machine that would rather not reach
+# github at all.
 # auto_update = true
 
 # Where a sandbox image is pulled from when this machine does not have it yet.

@@ -393,7 +393,8 @@ export function SessionsPage({ server }: { server: string }) {
                 title="Auto-update"
                 description={
                   <>
-                    Verified, then applied the next time <code>hurad</code> starts.
+                    Verified, then applied the next time <code>hurad</code> starts. Its sandbox images are
+                    kept at their newest builds, and the ones replaced removed.
                   </>
                 }
                 control={
