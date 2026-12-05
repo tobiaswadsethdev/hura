@@ -675,7 +675,9 @@ struct NewWorktreeView: View {
             }
             facts = checkout?.facts
             let chosen = DraftDefaults(project: current?.defaults ?? .init(), options: o, checkout: checkout, pullBase: pullBase)
-            agentInterface = chosen.interface
+            // A review's drafts come from the chat host's tools, which a
+            // terminal agent does not have.
+            if case .pull(_, true)? = origin { agentInterface = "chat" } else { agentInterface = chosen.interface }
             worktree = chosen.worktree && !chat
             policy = chosen.policy
             base = chosen.base
@@ -766,8 +768,8 @@ struct NewWorktreeView: View {
     }
 
     private var pullOrigin: PullOrigin? {
-        guard case let .pull(p, _)? = origin else { return nil }
-        return PullOrigin(tracker: p.tracker, kind: p.kind, id: p.id, key: p.key, url: p.url, repo: p.repo)
+        guard case let .pull(p, review)? = origin else { return nil }
+        return PullOrigin(tracker: p.tracker, kind: p.kind, id: p.id, key: p.key, url: p.url, repo: p.repo, review: review)
     }
 }
 
@@ -1130,9 +1132,10 @@ func pullTask(_ p: PullRequestSummary, review: Bool) -> String {
     if review {
         return "Review \(pullName(p)): \(p.title)\n\(p.url)\n\n\(where_) "
             + "Read what it changes with `git diff origin/\(p.base)...HEAD` and its commits with "
-            + "`git log origin/\(p.base)..HEAD`, run the tests that cover it, and report what you "
-            + "find: what is wrong first, then what is risky, then anything smaller, each with its file "
-            + "and line. Do not commit, push, or comment on the pull request."
+            + "`git log origin/\(p.base)..HEAD`, run the tests that cover it, and file what you "
+            + "find as review drafts with the hura-review tools: what is wrong, what is risky, and "
+            + "anything smaller, each on its file and lines, then a summary with your verdict. Do not "
+            + "commit, push, or comment on the pull request."
     }
     return "\(pullName(p)): \(p.title)\n\(p.url)\n\n\(where_) Pushing updates the pull request.\n\n"
 }

@@ -136,12 +136,19 @@ struct TrackersView: View {
         var id: String { tracker.source.name }
     }
 
+    /// A GitHub Enterprise Server's host and a dot, or nothing on github.com.
+    private func server(_ s: TrackerSource) -> String {
+        guard let site = s.site else { return "" }
+        let host = site.replacingOccurrences(of: "https://", with: "").replacingOccurrences(of: "http://", with: "")
+        return "\(host) · "
+    }
+
     private func where_(_ s: TrackerSource) -> String {
         switch s.kind {
         case "jira": "Jira · \(s.site ?? "") · \(s.email ?? "")"
         case "azure-dev-ops": "Azure DevOps · \(s.org ?? "")/\(s.project ?? "")"
         case "fizzy": "Fizzy · \(s.site ?? "app.fizzy.do") · \(s.org ?? "every account")"
-        default: "GitHub · \(s.repo ?? "every repository the token sees")"
+        default: "GitHub · \(server(s))\(s.repo ?? "every repository the token sees")"
         }
     }
 }
@@ -183,13 +190,14 @@ struct AddTrackerView: View {
                         field("Account", "blank for every account", $org)
                     default:
                         field("Repository", "owner/name, or blank for all", $repo)
+                        field("Server", "blank for github.com", $site, url: true)
                     }
                     field("Name", kindLabel, $name)
                 } footer: {
                     Text(kind == "jira" ? "Jira Cloud signs in with your email and an API token."
                          : kind == "azure-dev-ops" ? "A personal access token with Work Items and Code read and write."
                          : kind == "fizzy" ? "A personal access token from your Fizzy profile: Read + Write to change cards here and, if you run the account, to add the webhooks that make notifications immediate. Leave the site blank for Fizzy by 37signals; your own has to be reachable from the internet over HTTPS."
-                         : "A token that can read your repositories' issues and pull requests.")
+                         : "A token that can read your repositories' issues and pull requests. For GitHub Enterprise Server, give its address, https://github.example.com; it has to be reachable from the internet.")
                 }
                 Section("Token") {
                     SecureField("Paste the token", text: $token)
@@ -233,7 +241,7 @@ struct AddTrackerView: View {
                                    repo: kind == "git-hub" ? blank(repo) : nil,
                                    org: kind == "azure-dev-ops" || kind == "fizzy" ? blank(org) : nil,
                                    project: kind == "azure-dev-ops" ? blank(project) : nil,
-                                   site: kind == "jira" || kind == "fizzy" ? blank(site) : nil,
+                                   site: kind == "jira" || kind == "fizzy" || kind == "git-hub" ? blank(site) : nil,
                                    email: kind == "jira" ? blank(email) : nil)
         busy = true
         error = nil
@@ -256,6 +264,7 @@ private struct TrackerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showCreated: Bool
     @State private var filters: [JqlFilter]
+    @State private var review: ReviewQueue?
     @State private var token = ""
     @State private var busy = false
     @State private var error: String?
@@ -264,11 +273,21 @@ private struct TrackerSheet: View {
         self.tracker = tracker
         _showCreated = State(initialValue: !tracker.source.hideCreated)
         _filters = State(initialValue: tracker.source.jqlFilters)
+        _review = State(initialValue: tracker.source.review)
     }
 
     private var name: String { tracker.source.name }
     private var trimmedToken: String { token.trimmingCharacters(in: .whitespaces) }
-    private var edited: Bool { showCreated == tracker.source.hideCreated || filters != tracker.source.jqlFilters }
+    private var edited: Bool {
+        showCreated == tracker.source.hideCreated || filters != tracker.source.jqlFilters || review != tracker.source.review
+    }
+    private var reviewOn: Binding<Bool> {
+        Binding(get: { review != nil }, set: { review = $0 ? ReviewQueue() : nil })
+    }
+    /// One of the queue's fields, while it is on.
+    private func queue(_ field: WritableKeyPath<ReviewQueue, String>) -> Binding<String> {
+        Binding(get: { review?[keyPath: field] ?? "" }, set: { review?[keyPath: field] = $0 })
+    }
 
     var body: some View {
         NavigationStack {
@@ -296,6 +315,23 @@ private struct TrackerSheet: View {
                         Text("Filters")
                     } footer: {
                         Text("Each is a section of its own in the inbox. The JQL is sent as written, so add statusCategory != Done if done tickets should stay out.")
+                    }
+                    Section {
+                        Toggle("Reviews Handed Out on the Board", isOn: reviewOn)
+                        if review != nil {
+                            LabeledContent("Waiting in") { TextField("Status", text: queue(\.ready)).multilineTextAlignment(.trailing) }
+                            LabeledContent("Picked into") { TextField("Status", text: queue(\.picked)).multilineTextAlignment(.trailing) }
+                            LabeledContent("Reviewer field") { TextField("Field", text: queue(\.reviewer)).multilineTextAlignment(.trailing) }
+                            TextField("Only where (JQL)", text: queue(\.scope), axis: .vertical)
+                                .font(.callout.monospaced())
+                                .lineLimit(1...3)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                        }
+                    } header: {
+                        Text("Review queue")
+                    } footer: {
+                        Text("Pull requests linked in the comments of tickets waiting for review show up under Pull Requests. Picking one moves its ticket and makes you its reviewer.")
                     }
                 }
                 if let who = tracker.connected {
@@ -338,6 +374,7 @@ private struct TrackerSheet: View {
         var source = tracker.source
         source.hideCreated = !showCreated
         source.jqlFilters = filters
+        source.review = review
         busy = true
         error = nil
         Task {

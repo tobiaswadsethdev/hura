@@ -63,6 +63,8 @@ pub fn handle(request: &Value) -> Result<Value, String> {
         }
         "transitions" => to_value(super::transitions(&stored()?, arg("key")?)?),
         "transition" => done(super::transition(&stored()?, arg("key")?, arg("id")?)),
+        // A ticket in a Jira tracker's review queue, picked by you.
+        "review_pick" => done(super::review_pick(&stored()?, arg("key")?)),
         "comment" => done(super::comment(&stored()?, arg("key")?, arg("markdown")?)),
         "edit_comment" => done(super::edit_comment(
             &stored()?,
@@ -138,6 +140,16 @@ pub fn handle(request: &Value) -> Result<Value, String> {
                 verdict,
                 arg("body")?,
             ))
+        }
+        // A review with its comments, published in one go.
+        "pull_review" => {
+            let review: super::PullSubmission = field(request, "review")?;
+            to_value(super::pull_review(
+                &stored()?,
+                arg("repo")?,
+                arg("id")?,
+                &review,
+            )?)
         }
         "pull_merge" => {
             let how: PullMerge = field(request, "how")?;

@@ -742,6 +742,302 @@ pub fn tell(backend: &dyn Backend, session: &Session, message: &str) -> Result<(
     Ok(())
 }
 
+// ------------------------------------------------------------------ review
+
+/// A pull request's review, as the session's host keeps it: the drafts its
+/// agent filed through the review tools, yours beside them, and the summary.
+///
+/// Kept in the sandbox, by the host, beside the transcript, since the agent
+/// writes them and reads back what you did to them; everything here asks the
+/// host, as [`list`] does. `pull` is `None` for a session that is not a
+/// review, which has no drafts either.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Review {
+    #[serde(default)]
+    pub pull: Option<crate::tracker::PullOrigin>,
+    #[serde(default)]
+    pub drafts: Vec<ReviewDraft>,
+    #[serde(default)]
+    pub summary: Option<ReviewSummary>,
+}
+
+/// One draft: a comment on lines of the pull request's diff, or on the whole.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewDraft {
+    /// `d1`, `d2`: what a change and a question name it by.
+    pub id: String,
+    pub origin: DraftOrigin,
+    /// The file, from the repository's root. `None` for one on the whole.
+    pub path: Option<String>,
+    pub line: Option<u32>,
+    /// The last line, for one on several; `None` for one line.
+    pub end_line: Option<u32>,
+    pub side: DraftSide,
+    pub severity: DraftSeverity,
+    /// Markdown, as it is to read on the pull request.
+    pub body: String,
+    pub state: DraftState,
+    /// Changed by you since the agent wrote it.
+    pub edited: bool,
+    /// The lines it is on, as they were at `head`: what finds them again once
+    /// the pull request has moved.
+    pub excerpt: Option<String>,
+    pub head: Option<String>,
+    /// Questions asked about it and the agent's answers, oldest first.
+    pub thread: Vec<ReviewSaid>,
+    /// Milliseconds since the epoch.
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub created: u64,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub updated: u64,
+    /// What the forge made of it once published, as the publisher said.
+    #[cfg_attr(feature = "ts", ts(type = "unknown"))]
+    pub published: Option<serde_json::Value>,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DraftOrigin {
+    Agent,
+    You,
+}
+
+/// Which side of the diff its lines are on: the pull request's version, or
+/// the lines it removed.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DraftSide {
+    New,
+    Old,
+}
+
+/// How much a finding matters, worst first.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DraftSeverity {
+    Blocking,
+    Risk,
+    Nit,
+    Question,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DraftState {
+    Draft,
+    Dismissed,
+    Published,
+}
+
+/// One line of a draft's thread.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewSaid {
+    pub by: DraftOrigin,
+    pub text: String,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub at: u64,
+}
+
+/// The review's overall comment and the verdict the agent suggests.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewSummary {
+    pub body: String,
+    pub verdict: ReviewVerdict,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub at: u64,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReviewVerdict {
+    Approve,
+    Comment,
+    RequestChanges,
+}
+
+/// Something you do to the review.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "kebab-case")]
+pub enum ReviewChange {
+    /// A draft of your own, on lines or on the whole.
+    Add {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        path: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        line: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        end_line: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        side: Option<DraftSide>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        severity: Option<DraftSeverity>,
+        body: String,
+    },
+    /// A draft rewritten, its severity changed, or dismissed or restored
+    /// (`state`). Only what is given changes.
+    Edit {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        body: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        severity: Option<DraftSeverity>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        state: Option<DraftState>,
+    },
+    /// A question about a draft, to the agent, which answers on it.
+    Ask { id: String, text: String },
+    /// The pull request has moved on to `to` since the drafts were written
+    /// at `from`: the agent is asked to bring them up to it.
+    Recheck {
+        #[serde(default)]
+        from: Option<String>,
+        to: String,
+    },
+    /// A draft is on the forge now, as `reference` says.
+    Published {
+        id: String,
+        #[cfg_attr(feature = "ts", ts(type = "unknown"))]
+        reference: serde_json::Value,
+    },
+}
+
+/// Write the pull request a review session is for where its host looks, so
+/// its agent is given the review tools. Nothing for any other session, nor
+/// for a terminal session, whose agent has no host to give it tools.
+pub fn place_review(backend: &dyn Backend, session: &Session) -> Result<(), String> {
+    let Some(pull) = session.pull.as_ref().filter(|p| p.review) else {
+        return Ok(());
+    };
+    if session.interface != Interface::Chat {
+        return Ok(());
+    }
+    let paths = backend.paths(session);
+    let file = format!("{}/review.json", paths.hura);
+    let json = serde_json::to_vec(pull).map_err(|e| e.to_string())?;
+    let out = backend
+        .exec_stdin(
+            session,
+            &[
+                "sh",
+                "-c",
+                r#"mkdir -p "$(dirname "$1")" && cat > "$1""#,
+                "sh",
+                &file,
+            ],
+            &json,
+        )
+        .map_err(|e| e.to_string())?;
+    if out.ok() {
+        Ok(())
+    } else {
+        Err(format!(
+            "could not set up the review: {}",
+            out.stderr.trim()
+        ))
+    }
+}
+
+/// The session's review as its host has it.
+pub fn review(backend: &dyn Backend, session: &Session) -> Result<Review, String> {
+    let text = run(backend, session, &command(backend, session, "review"))?;
+    serde_json::from_str(&text).map_err(|e| format!("hura-agent answered `{text}`: {e}"))
+}
+
+/// Do something to the review, and answer with the draft as it is now:
+/// `None` for a change that is to none in particular.
+pub fn change_review(
+    backend: &dyn Backend,
+    session: &Session,
+    change: &ReviewChange,
+) -> Result<Option<ReviewDraft>, String> {
+    let (op, body) = review_request(change);
+    let out = backend
+        .exec_stdin(
+            session,
+            &[
+                "sh",
+                "-c",
+                &command(backend, session, &format!("review {op}")),
+            ],
+            body.to_string().as_bytes(),
+        )
+        .map_err(|e| e.to_string())?;
+    if !out.ok() {
+        let why = out.stderr.trim();
+        return Err(if why.is_empty() {
+            format!("hura-agent exited with {}", out.exit_code)
+        } else {
+            why.strip_prefix("hura-agent: ").unwrap_or(why).to_string()
+        });
+    }
+    let text = out.trimmed();
+    serde_json::from_str(text).map_err(|e| format!("hura-agent answered `{text}`: {e}"))
+}
+
+/// A change as the host's request: which of its review ops, and the fields.
+fn review_request(change: &ReviewChange) -> (&'static str, serde_json::Value) {
+    match change {
+        ReviewChange::Add {
+            path,
+            line,
+            end_line,
+            side,
+            severity,
+            body,
+        } => (
+            "add",
+            serde_json::json!({ "draft": {
+                "path": path, "line": line, "end_line": end_line,
+                "side": side.unwrap_or(DraftSide::New), "severity": severity, "body": body,
+            }}),
+        ),
+        ReviewChange::Edit {
+            id,
+            body,
+            severity,
+            state,
+        } => {
+            let mut patch = serde_json::Map::new();
+            if let Some(b) = body {
+                patch.insert("body".into(), serde_json::json!(b));
+            }
+            if let Some(s) = severity {
+                patch.insert("severity".into(), serde_json::json!(s));
+            }
+            if let Some(s) = state {
+                patch.insert("state".into(), serde_json::json!(s));
+            }
+            ("edit", serde_json::json!({ "id": id, "patch": patch }))
+        }
+        ReviewChange::Ask { id, text } => ("ask", serde_json::json!({ "id": id, "text": text })),
+        ReviewChange::Recheck { from, to } => {
+            ("recheck", serde_json::json!({ "from": from, "to": to }))
+        }
+        ReviewChange::Published { id, reference } => (
+            "published",
+            serde_json::json!({ "id": id, "ref": reference }),
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1131,5 +1427,65 @@ mod tests {
         let v = serde_json::to_value(&state).unwrap();
         assert_eq!(v["effort"], "high");
         assert_eq!(v["models"][0]["efforts"][2], "max");
+    }
+
+    /// What the host's `review` answers with, as `Review` in the host writes
+    /// it (`hura-agent.test.mjs` covers that side).
+    #[test]
+    fn a_review_reads_as_the_host_writes_it() {
+        let text = r#"{"pull":{"tracker":"ado","kind":"azure-dev-ops","id":"7","key":"!7","url":"u","repo":"web","review":true},
+          "drafts":[{"id":"d1","origin":"agent","path":"src/a.rs","line":4,"end_line":6,"side":"new","severity":"blocking",
+            "body":"Off by one.","state":"draft","edited":false,"excerpt":"let x = 1;","head":"abc1234",
+            "thread":[{"by":"you","text":"Sure?","at":1001}],"created":1000,"updated":1001,"published":null},
+            {"id":"d2","origin":"you","path":null,"line":null,"end_line":null,"side":"new","severity":"question",
+            "body":"Tests?","state":"dismissed","edited":true,"excerpt":null,"head":null,"thread":[],
+            "created":1002,"updated":1003,"published":null}],
+          "summary":{"body":"Two problems.","verdict":"request-changes","at":1004}}"#;
+        let r: Review = serde_json::from_str(text).unwrap();
+        assert!(r.pull.as_ref().unwrap().review);
+        assert_eq!(r.drafts[0].severity, DraftSeverity::Blocking);
+        assert_eq!(r.drafts[0].thread[0].by, DraftOrigin::You);
+        assert_eq!(r.drafts[1].state, DraftState::Dismissed);
+        assert_eq!(r.summary.unwrap().verdict, ReviewVerdict::RequestChanges);
+
+        let none: Review =
+            serde_json::from_str(r#"{"pull":null,"drafts":[],"summary":null}"#).unwrap();
+        assert_eq!(none, Review::default());
+    }
+
+    /// Each change as the host's request reads it: `Client` in hura-agent.
+    #[test]
+    fn a_review_change_is_the_hosts_request() {
+        let (op, body) = review_request(&ReviewChange::Edit {
+            id: "d1".into(),
+            body: None,
+            severity: Some(DraftSeverity::Nit),
+            state: Some(DraftState::Dismissed),
+        });
+        assert_eq!(op, "edit");
+        assert_eq!(
+            body,
+            serde_json::json!({ "id": "d1", "patch": { "severity": "nit", "state": "dismissed" } })
+        );
+        let (op, body) = review_request(&ReviewChange::Add {
+            path: Some("a.rs".into()),
+            line: Some(3),
+            end_line: None,
+            side: None,
+            severity: None,
+            body: "Mine.".into(),
+        });
+        assert_eq!(op, "add");
+        assert_eq!(body["draft"]["side"], "new");
+        assert_eq!(body["draft"]["line"], 3);
+        assert!(body["draft"]["severity"].is_null(), "the host's default");
+        let (op, body) = review_request(&ReviewChange::Published {
+            id: "d1".into(),
+            reference: serde_json::json!({ "thread": 9 }),
+        });
+        assert_eq!((op, body["ref"]["thread"].as_i64()), ("published", Some(9)));
+        let change: ReviewChange =
+            serde_json::from_str(r#"{"do":"ask","id":"d1","text":"Why?"}"#).unwrap();
+        assert_eq!(review_request(&change).0, "ask");
     }
 }

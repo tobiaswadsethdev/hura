@@ -2,6 +2,7 @@
 import type { PullChecks } from "./PullChecks";
 import type { PullReview } from "./PullReview";
 import type { Relation } from "./Relation";
+import type { Ticket } from "./Ticket";
 import type { TrackerKind } from "./TrackerKind";
 
 /**
@@ -77,4 +78,9 @@ comments: number | null,
  * When it last changed; on Azure DevOps, which does not say, when it was
  * opened.
  */
-updated: string | null, };
+updated: string | null, 
+/**
+ * The Jira ticket that hands it to a reviewer, for one read through a
+ * tracker's review queue (see [`super::review`]).
+ */
+ticket?: Ticket, };

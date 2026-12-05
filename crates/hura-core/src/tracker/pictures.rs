@@ -14,6 +14,11 @@
 //! that lasts a few minutes. [`signed`] puts those in place of the URLs the
 //! author's Markdown names, matched by the upload's id, which both carry.
 //!
+//! **GitHub Enterprise Server** keeps uploads on the server itself, under
+//! `/user-attachments/` or `/storage/user/`, behind the same sign-in as the
+//! rest of it; those are asked for with the tracker's token, which goes to
+//! no host but the server it is for.
+//!
 //! **Azure DevOps** keeps an upload as an attachment of the pull request, at
 //! a `dev.azure.com` URL that takes the same token as everything else.
 //!
@@ -23,7 +28,7 @@
 //! Markdown it means.
 
 use super::issue::{Image, image_of};
-use super::{Kind, Stored, azure_auth, get_bytes};
+use super::{Kind, Source, Stored, azure_auth, get_bytes, github_web};
 
 /// One image in a pull request's text, by the URL it names there. Refused
 /// unless it is on one of the forge's own image hosts; the token goes only to
@@ -34,6 +39,7 @@ pub fn pull_image(stored: &Stored, url: &str) -> Result<Image, String> {
     let (host, path) = split(url).ok_or_else(|| format!("`{url}` is not an https address"))?;
     let auth = match source.kind {
         Kind::GitHub if github_host(&host, path) => String::new(),
+        Kind::GitHub if enterprise_upload(source, &host, path) => format!("Bearer {token}"),
         Kind::AzureDevOps if azure_attachment(&host, path, source.org.as_deref()) => {
             azure_auth(token)
         }
@@ -70,6 +76,20 @@ fn github_host(host: &str, path: &str) -> bool {
         "github.com" => path.starts_with("/user-attachments/assets/"),
         _ => false,
     }
+}
+
+/// An upload on the tracker's own GitHub Enterprise Server.
+fn enterprise_upload(source: &Source, host: &str, path: &str) -> bool {
+    if source.site.is_none() {
+        return false;
+    }
+    let web = github_web(source);
+    let Some((own, _)) = split(&format!("{web}/")) else {
+        return false;
+    };
+    host == own
+        && (path.starts_with("/user-attachments/") || path.starts_with("/storage/user/"))
+        && !path.contains("..")
 }
 
 /// An attachment of a pull request in the tracker's own organisation.
@@ -298,6 +318,24 @@ mod tests {
         assert!(!gh("https://github.com/owner/repo/settings"));
         assert!(!gh("https://evil.example/x.png"));
         assert!(!gh("http://user-images.githubusercontent.com/x.png"));
+
+        let server = Source {
+            kind: Kind::GitHub,
+            site: Some("https://GitHub.Example.com/".into()),
+            ..Default::default()
+        };
+        let ghe = |u: &str| split(u).is_some_and(|(h, p)| enterprise_upload(&server, &h, p));
+        assert!(ghe("https://github.example.com/storage/user/12/files/abc"));
+        assert!(ghe(
+            "https://github.example.com/user-attachments/assets/abc"
+        ));
+        assert!(!ghe("https://github.example.com/owner/repo/settings"));
+        assert!(!ghe("https://evil.example/storage/user/1"));
+        let cloud = Source {
+            kind: Kind::GitHub,
+            ..Default::default()
+        };
+        assert!(!enterprise_upload(&cloud, "github.com", "/storage/user/1"));
         assert!(!gh(
             "https://user@private-user-images.githubusercontent.com/x"
         ));

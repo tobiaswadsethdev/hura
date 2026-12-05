@@ -41,7 +41,7 @@ mod previews;
 use hura_client::history::{Found, History};
 use hura_client::{Incoming, Remote, Remotes, Sink};
 use hura_core::agent_auth::AgentAuthOp;
-use hura_core::chat::{ChatCommand, ChatEntry, ChatFrame};
+use hura_core::chat::{ChatCommand, ChatEntry, ChatFrame, Review, ReviewChange, ReviewDraft};
 use hura_core::cloud::{Account as CloudAccount, Device as CloudDevice, Status as CloudStatus};
 use hura_core::comments::{Comment, NewComment};
 use hura_core::endpoints::Route;
@@ -796,6 +796,31 @@ fn send_pull_comments(
     expect_reply!(reply, Reply::Told { message } => message, "a delivered review")
 }
 
+/// A review session's drafts, as its host keeps them.
+#[tauri::command(async)]
+fn review(server: String, name: String) -> Result<Review, Failed> {
+    let reply = remote(&server)?
+        .call(Request::Review { name })
+        .map_err(to_message)?;
+    expect_reply!(reply, Reply::Review { review } => review, "a review")
+}
+
+/// Do something to a review session's drafts. Answers with the draft.
+#[tauri::command(async)]
+fn change_review(
+    server: String,
+    name: String,
+    change: ReviewChange,
+) -> Result<Option<ReviewDraft>, Failed> {
+    let reply = remote(&server)?
+        .call(Request::ChangeReview {
+            name,
+            change: Box::new(change),
+        })
+        .map_err(to_message)?;
+    expect_reply!(reply, Reply::ReviewDraft { draft } => draft, "a draft")
+}
+
 /// The projects on the server: what the tree is grouped under.
 #[tauri::command(async)]
 fn projects(server: String) -> Result<Vec<Project>, Failed> {
@@ -1441,6 +1466,12 @@ fn transition(tracker: String, key: String, id: String) -> Result<(), Failed> {
     on_tracker("transition", &tracker, json!({ "key": key, "id": id }))
 }
 
+/// Pick a ticket's review from a Jira tracker's review queue.
+#[tauri::command(async)]
+fn review_pick(tracker: String, key: String) -> Result<(), Failed> {
+    on_tracker("review_pick", &tracker, json!({ "key": key }))
+}
+
 #[tauri::command(async)]
 fn add_comment(tracker: String, key: String, markdown: String) -> Result<(), Failed> {
     on_tracker(
@@ -1611,6 +1642,21 @@ fn pull_vote(
         "pull_vote",
         &tracker,
         json!({ "repo": repo, "id": id, "verdict": verdict, "body": body }),
+    )
+}
+
+/// Publish a review with its comments, in one go.
+#[tauri::command(async)]
+fn pull_review(
+    tracker: String,
+    repo: String,
+    id: String,
+    review: hura_core::tracker::PullSubmission,
+) -> Result<hura_core::tracker::PullPublished, Failed> {
+    on_tracker(
+        "pull_review",
+        &tracker,
+        json!({ "repo": repo, "id": id, "review": review }),
     )
 }
 
@@ -2135,6 +2181,8 @@ fn main() {
             uncomment,
             send_comments,
             send_pull_comments,
+            review,
+            change_review,
             projects,
             new_project,
             forget_project,
@@ -2184,12 +2232,14 @@ fn main() {
             pull_delete_comment,
             pull_resolve,
             pull_vote,
+            pull_review,
             pull_merge,
             pull_auto_merge,
             edit_form,
             save_ticket,
             transitions,
             transition,
+            review_pick,
             add_comment,
             edit_comment,
             delete_comment,

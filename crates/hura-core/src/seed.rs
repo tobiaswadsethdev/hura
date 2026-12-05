@@ -1169,6 +1169,7 @@ mkdir -p "$dest/.git"
             key: "#61".into(),
             url: "https://github.com/o/r/pull/61".into(),
             repo: "o/r".into(),
+            review: false,
         });
         let seed = |s: &Session, repo: &str| {
             let paths = Paths {

@@ -334,14 +334,18 @@ public struct PullOrigin: Codable, Equatable, Sendable {
     public var key: String
     public var url: String
     public var repo: String
+    /// Started to review it: its agent files drafts through the host's
+    /// review tools. Left off the wire when false, as hura-core leaves it.
+    public var review: Bool?
 
-    public init(tracker: String, kind: String, id: String, key: String, url: String, repo: String) {
+    public init(tracker: String, kind: String, id: String, key: String, url: String, repo: String, review: Bool = false) {
         self.tracker = tracker
         self.kind = kind
         self.id = id
         self.key = key
         self.url = url
         self.repo = repo
+        self.review = review ? true : nil
     }
 }
 

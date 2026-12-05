@@ -13,6 +13,7 @@ import type { ProjectDefaults } from "./ProjectDefaults";
 import type { PullRemark } from "./PullRemark";
 import type { PushRoute } from "./PushRoute";
 import type { Repeat } from "./Repeat";
+import type { ReviewChange } from "./ReviewChange";
 import type { Route } from "./Route";
 import type { Settings } from "./Settings";
 import type { SkillUpload } from "./SkillUpload";
@@ -45,7 +46,7 @@ at: string | null, } | { "op": "close-chat", name: string, conv: string, } | { "
 /**
  * The pull request's own name, `#58` or `!26056`, for the message.
  */
-key: string, remarks: Array<PullRemark>, } | { "op": "answer", name: string, id: string, decision: ChatDecision, } | { "op": "create" } & NewSession | { "op": "create-from-pull" } & NewSession | { "op": "queue" } | { "op": "enqueue", new: NewSession, at: number | null, repeat?: Repeat | null, } | { "op": "unqueue", id: number, } | { "op": "start-queued", id: number, } | { "op": "queue-message", name: string, text: string, at: number | null, 
+key: string, remarks: Array<PullRemark>, } | { "op": "review", name: string, } | { "op": "change-review", name: string, change: ReviewChange, } | { "op": "answer", name: string, id: string, decision: ChatDecision, } | { "op": "create" } & NewSession | { "op": "create-from-pull" } & NewSession | { "op": "queue" } | { "op": "enqueue", new: NewSession, at: number | null, repeat?: Repeat | null, } | { "op": "unqueue", id: number, } | { "op": "start-queued", id: number, } | { "op": "queue-message", name: string, text: string, at: number | null, 
 /**
  * Said again and again: see `hura_core::queue`. Offered, as a
  * repeating worktree is, only by a server whose queue says its clock.

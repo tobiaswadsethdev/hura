@@ -12,6 +12,8 @@ struct InboxView: View {
     @State private var path = NavigationPath()
     @State private var settings = false
     @State private var starting: WorkOrigin?
+    /// Why the last pick was refused: somebody else got there first, say.
+    @State private var picking: String?
     @AppStorage("inboxShowing") private var showing: Showing = .tickets
     @AppStorage("inboxTicketSort") private var ticketSort: TicketSort = .updated
     @AppStorage("inboxPullSort") private var pullSort: PullSort = .updated
@@ -58,8 +60,12 @@ struct InboxView: View {
                     }
                 case .pulls:
                     pulls(inbox.pulls.filter(\.reviewRequested), title: "Waiting on my review")
-                    pulls(inbox.pulls.filter { !$0.reviewRequested }, title: "My pull requests")
+                    pulls(inbox.pulls.filter { $0.relation == "matched" }, title: "Ready for review")
+                    pulls(inbox.pulls.filter { !$0.reviewRequested && $0.relation != "matched" }, title: "My pull requests")
                 }
+            }
+            if let e = picking {
+                Text(e).font(.footnote).foregroundStyle(Color.bad).canvasRow(.head)
             }
             if let e = trackers.lastError {
                 Text(e).font(.footnote).foregroundStyle(Color.bad).canvasRow(.head)
@@ -184,12 +190,22 @@ struct InboxView: View {
                     let on = pullSession(p)
                     PullRow(pull: p, session: on?.name)
                         .background { NavigationLink(value: p) { EmptyView() }.opacity(0) }
-                        .cardSwipe(trailing: [
+                        .cardSwipe(trailing: pickable(p) ? [
+                            CardAction(label: "Pick", systemImage: "hand.raised") { pick(p) },
+                        ] : [
                             CardAction(label: "Review", systemImage: "eye") { starting = .pull(p, review: true) },
                             CardAction(label: "Work", systemImage: "hammer", tint: .ok) { starting = .pull(p, review: false) },
                         ])
                         .canvasRow(.card)
-                        .contextMenu { rowMenu(on, url: p.url, copy: p.branch) }
+                        .contextMenu {
+                            if pickable(p), let t = p.ticket {
+                                Button("Pick It (\(t.key))", systemImage: "hand.raised") { pick(p) }
+                                Button("Open \(t.key) in the Browser", systemImage: "safari") {
+                                    if let u = URL(string: t.url) { UIApplication.shared.open(u) }
+                                }
+                            }
+                            rowMenu(on, url: p.url, copy: p.branch)
+                        }
                 }
             }
         }
@@ -221,6 +237,25 @@ struct InboxView: View {
                }) { return (server.id, s.name) }
         }
         return nil
+    }
+
+    /// Waiting in a review queue for anybody, with the ticket to pick it by.
+    private func pickable(_ p: PullRequestSummary) -> Bool {
+        p.relation == "matched" && p.ticket != nil
+    }
+
+    /// Pick it by its ticket, then read again: it moves to waiting on you.
+    private func pick(_ p: PullRequestSummary) {
+        guard let t = p.ticket, let stored = trackers.tracker(named: t.tracker) else { return }
+        picking = nil
+        Task {
+            do {
+                try await TrackerCore.reviewPick(stored, key: t.key)
+                await trackers.refresh()
+            } catch {
+                picking = error.userMessage
+            }
+        }
     }
 
     private func pullSession(_ p: PullRequestSummary) -> (server: String, name: String)? {
@@ -301,12 +336,17 @@ struct PullRow: View {
                 Text(pull.key).fontWeight(.medium).fixedSize()
                 if pull.draft { WordChip("draft") }
                 Text(pull.author).lineLimit(1)
+                if let t = pull.ticket { Text(t.key).fontWeight(.medium).fixedSize() }
                 Text(pull.branch).lineLimit(1).truncationMode(.middle)
                 if pull.conflicts {
                     Image(glyph: .warning).foregroundStyle(Color.warn).accessibilityLabel("Conflicts")
                 }
                 Spacer(minLength: 6)
-                if let r = pull.review { ReviewWord(review: r).fixedSize() }
+                if pull.relation == "matched" {
+                    Text("ready").fixedSize()
+                } else if let r = pull.review {
+                    ReviewWord(review: r).fixedSize()
+                }
                 if let session { OnWorktree(name: session) }
             }
             .font(.footnote)

@@ -15,8 +15,8 @@ use std::sync::mpsc::{Sender, channel};
 
 use hura_core::tracker::markdown::Markdown;
 use hura_core::tracker::{
-    Editable, FieldChange, FilterRead, JqlFilter, Kind, Relation, Source, Stored, comment,
-    delete_comment, inbox, save, transition,
+    Editable, FieldChange, FilterRead, JqlFilter, Kind, Relation, ReviewQueue, Source, Stored,
+    comment, delete_comment, inbox, review_pick, save, transition,
 };
 
 /// One request the stand-in received.
@@ -546,5 +546,163 @@ fn a_refused_save_says_which_field_and_why() {
     assert!(
         e.contains("customfield_10016: Number value expected"),
         "{e}"
+    );
+}
+
+/// What Jira answers while a review is picked: the reviewer field among
+/// its fields, the ticket waiting with nobody on it, the move to Review.
+/// `POST` is the move, and refused when `refuse` says so.
+fn picking(method: &str, path: &str, refuse: bool) -> (u16, String) {
+    let ok = |body: &str| (200, body.to_string());
+    match (method, path.split('?').next().unwrap_or_default()) {
+        ("GET", "/rest/api/3/field") => ok(
+            r#"[{"id":"customfield_10500","name":"Responsible Reviewer","schema":{"type":"user"}}]"#,
+        ),
+        ("GET", "/rest/api/3/myself") => ok(r#"{"accountId":"acc-me"}"#),
+        ("GET", "/rest/api/3/issue/WEB-7") => {
+            ok(r#"{"fields":{"status":{"name":"Ready for Review"},"customfield_10500":null}}"#)
+        }
+        ("GET", "/rest/api/3/issue/WEB-7/transitions") => {
+            ok(r#"{"transitions":[{"id":"41","name":"Pick","to":{"name":"Review"}}]}"#)
+        }
+        ("PUT", _) => (204, String::new()),
+        ("POST", _) if refuse => (
+            400,
+            r#"{"errorMessages":["Transition not allowed"],"errors":{}}"#.to_string(),
+        ),
+        ("POST", _) => (204, String::new()),
+        _ => (404, String::new()),
+    }
+}
+
+fn reviewing_at(port: u16) -> Stored {
+    let mut jira = jira_at(port);
+    jira.source.review = Some(ReviewQueue::default());
+    jira
+}
+
+/// Picking puts you in the reviewer field and then moves the ticket, the
+/// two things a person does on the board, after checking nobody has.
+#[test]
+fn picking_a_review_sets_the_reviewer_then_moves_the_ticket() {
+    let (tx, rx) = channel();
+    let port = answering(6, tx, |m, p| picking(m, p, false));
+    review_pick(&reviewing_at(port), "WEB-7").unwrap();
+
+    let seen: Vec<Seen> = rx.try_iter().collect();
+    let line: Vec<String> = seen
+        .iter()
+        .map(|s| format!("{} {}", s.method, s.path.split('?').next().unwrap()))
+        .collect();
+    assert_eq!(
+        line,
+        [
+            "GET /rest/api/3/field",
+            "GET /rest/api/3/myself",
+            "GET /rest/api/3/issue/WEB-7",
+            "GET /rest/api/3/issue/WEB-7/transitions",
+            "PUT /rest/api/3/issue/WEB-7",
+            "POST /rest/api/3/issue/WEB-7/transitions",
+        ]
+    );
+    let put: serde_json::Value = serde_json::from_str(&seen[4].body).unwrap();
+    assert_eq!(
+        put,
+        serde_json::json!({ "fields": { "customfield_10500": { "accountId": "acc-me" } } })
+    );
+    let moved: serde_json::Value = serde_json::from_str(&seen[5].body).unwrap();
+    assert_eq!(moved, serde_json::json!({ "transition": { "id": "41" } }));
+}
+
+/// A move Jira refuses leaves the ticket as it was: the field is put back.
+#[test]
+fn a_refused_pick_puts_the_reviewer_back() {
+    let (tx, rx) = channel();
+    let port = answering(7, tx, |m, p| picking(m, p, true));
+    let err = review_pick(&reviewing_at(port), "WEB-7").unwrap_err();
+    assert!(err.contains("Transition not allowed"), "{err}");
+
+    let seen: Vec<Seen> = rx.try_iter().collect();
+    assert_eq!(seen.len(), 7, "{seen:?}");
+    let back: serde_json::Value = serde_json::from_str(&seen[6].body).unwrap();
+    assert_eq!(seen[6].method, "PUT");
+    assert_eq!(
+        back,
+        serde_json::json!({ "fields": { "customfield_10500": null } })
+    );
+}
+
+/// The stand-in's port, for answers that link back to it.
+static PORT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+
+/// A Jira site and a GitHub Enterprise Server on one loopback port: Jira's
+/// ready queue holds one ticket whose comment links a pull request on the
+/// server, and the server answers both of its GraphQL requests with one body.
+fn queue_and_server(method: &str, path: &str) -> (u16, String) {
+    let port = PORT.load(std::sync::atomic::Ordering::SeqCst);
+    let ok = |body: String| (200, body);
+    match (method, path.split('?').next().unwrap_or_default()) {
+        ("POST", "/api/graphql") => ok(format!(
+            r#"{{"data":{{"viewer":{{"login":"me"}},
+               "assigned":{{"nodes":[]}},"created":{{"nodes":[]}},"mine":{{"nodes":[]}},
+               "review":{{"nodes":[]}},"assignee":{{"nodes":[]}},
+               "p0":{{"pullRequest":{{"number":7,"state":"OPEN","title":"Retry uploads",
+                 "url":"http://127.0.0.1:{port}/team/web/pull/7","isDraft":false,
+                 "headRefName":"ada/retry","baseRefName":"main","author":{{"login":"ada"}},
+                 "repository":{{"nameWithOwner":"team/web"}}}}}}}}}}"#
+        )),
+        ("GET", "/rest/api/3/myself") => ok(r#"{"accountId":"acc-me"}"#.into()),
+        // Yours and what you picked are empty; what waits is one ticket.
+        ("GET", "/rest/api/3/search/jql") if path.contains("currentUser") => {
+            ok(r#"{"issues":[]}"#.into())
+        }
+        ("GET", "/rest/api/3/search/jql") => ok(format!(
+            r#"{{"issues":[{{"key":"WEB-7","fields":{{"summary":"Retry","comment":{{"total":1,"comments":[
+                {{"created":"2026-12-01T10:00:00.000+0100","body":"Ready: http://127.0.0.1:{port}/team/web/pull/7"}}
+            ]}}}}}}]}}"#
+        )),
+        _ => (404, String::new()),
+    }
+}
+
+/// A pull request on a GitHub Enterprise Server, linked from a ticket waiting
+/// for review, is read with the server's own API and lands as ready, with
+/// its ticket.
+#[test]
+fn a_queued_ticket_brings_its_enterprise_pull_request() {
+    let (tx, rx) = channel();
+    let port = answering(6, tx, queue_and_server);
+    PORT.store(port, std::sync::atomic::Ordering::SeqCst);
+    let server = Stored {
+        source: Source {
+            kind: Kind::GitHub,
+            name: "ghe".into(),
+            site: Some(format!("http://127.0.0.1:{port}")),
+            ..Default::default()
+        },
+        token: Some("ghe-token".into()),
+    };
+    let got = inbox(&[server, reviewing_at(port)], "hura");
+    assert!(got.warnings.is_empty(), "{:?}", got.warnings);
+    assert_eq!(got.pulls.len(), 1, "{:?}", got.pulls);
+    let p = &got.pulls[0];
+    assert_eq!((p.tracker.as_str(), p.key.as_str()), ("ghe", "#7"));
+    assert_eq!(p.relation, Relation::Matched);
+    assert_eq!(p.repo_url, format!("http://127.0.0.1:{port}/team/web"));
+    assert_eq!(p.ticket.as_ref().map(|t| t.key.as_str()), Some("WEB-7"));
+    assert_eq!(got.pulls_read, ["ghe"]);
+
+    let seen: Vec<Seen> = rx.try_iter().collect();
+    let graphql: Vec<&Seen> = seen.iter().filter(|s| s.path == "/api/graphql").collect();
+    assert_eq!(
+        graphql.len(),
+        2,
+        "the inbox's searches and the queue's lookup"
+    );
+    assert!(graphql.iter().all(|s| s.auth == "Bearer ghe-token"));
+    assert!(
+        graphql[1].body.contains("pullRequest(number: $n0)"),
+        "{}",
+        graphql[1].body
     );
 }

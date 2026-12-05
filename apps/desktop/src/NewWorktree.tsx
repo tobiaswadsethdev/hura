@@ -254,7 +254,9 @@ function Form({
   useEffect(() => {
     if (!options) return;
     setPolicy(own.policy ?? options.default_policy);
-    setAgentInterface(own.interface ?? options.default_interface);
+    // A review's drafts come from the chat host's tools, which a terminal
+    // agent does not have.
+    setAgentInterface(fromPull?.mode === "review" ? "chat" : (own.interface ?? options.default_interface));
     if (own.worktree != null && options.worktrees && !chat) setWorktree(own.worktree);
     // The project's are read once, with the server's: it is keyed by the
     // project, so another one is another form.
@@ -354,7 +356,7 @@ function Form({
         ticket: from ? ticketOf(from) : null,
         // The same for a pull request, and what has the server check out its
         // branch rather than make one.
-        pull: fromPull ? pullOrigin(fromPull.pull) : null,
+        pull: fromPull ? pullOrigin(fromPull.pull, fromPull.mode) : null,
         // Blank means "derive it", which is what `hura new` without `--name`
         // does -- by a model, when the server is set up for one. The rule
         // lives on the server so there is one of it. Words rather than a slug
@@ -995,20 +997,58 @@ function pullTask(pull: PullRequest, mode: PullStart): string {
   const where =
     `This worktree is on the pull request's own branch, \`${pull.branch}\`, ` +
     `which merges into \`${pull.base}\`.`;
-  if (mode === "review") {
+  if (mode !== "work") {
     return (
       `Review ${pullName(pull)}: ${pull.title}\n${pull.url}\n\n${where} ` +
       `Read what it changes with \`git diff origin/${pull.base}...HEAD\` and its commits with ` +
-      `\`git log origin/${pull.base}..HEAD\`, run the tests that cover it, and report what you ` +
-      `find: what is wrong first, then what is risky, then anything smaller, each with its file ` +
-      `and line. Do not commit, push, or comment on the pull request.`
+      `\`git log origin/${pull.base}..HEAD\`, run the tests that cover it, and file what you ` +
+      `find as review drafts with the hura-review tools: what is wrong, what is risky, and ` +
+      `anything smaller, each on its file and lines, then a summary with your verdict. Do not ` +
+      `commit, push, or comment on the pull request.`
     );
   }
   return `${pullName(pull)}: ${pull.title}\n${pull.url}\n\n${where} Pushing updates the pull request.\n\n`;
 }
 
+/// Start a review of a pull request without the form, or leaving what you
+/// are doing: a chat session on its branch with the project's defaults, the
+/// server's where the project has none, as the form would arrive filled in.
+/// Answers with the session's name.
+export async function reviewInBackground(server: string, project: Project, pull: PullRequest): Promise<string> {
+  const [options, picked, mine] = await Promise.all([
+    api.newOptions(server),
+    api.inspect(server, project.path, pull.base),
+    api.mySkills(),
+  ]);
+  const own = project.defaults ?? {};
+  const start = own.providers ?? (picked.providers.length > 0 ? picked.providers : options.default_providers);
+  const claude = options.providers.filter((p) => p.kind === CLAUDE_KIND);
+  const fallback = claude.some((c) => start.includes(c.name)) ? undefined : claude.find((c) => c.default);
+  // The skills go up first, for the reason the form's submit gives.
+  if (mine.length > 0) await api.uploadSkills(server);
+  return api.create(server, {
+    project: project.name,
+    branch: pull.branch,
+    ticket: null,
+    pull: pullOrigin(pull, "background"),
+    name: `Review ${pullName(pull)} ${pull.title}`,
+    title: null,
+    repo: project.repo,
+    task: pullTask(pull, "background"),
+    base: pull.base,
+    policy: own.policy ?? options.default_policy,
+    providers: fallback ? [...start, fallback.name] : start,
+    toolchains: own.toolchains ?? picked.facts.toolchains,
+    start: true,
+    interface: "chat",
+    worktree: Boolean(own.worktree && options.worktrees),
+    model: null,
+    files: [],
+  });
+}
+
 /// The pull request, as the session records it.
-function pullOrigin(pull: PullRequest): PullOrigin {
+function pullOrigin(pull: PullRequest, mode: PullStart): PullOrigin {
   return {
     tracker: pull.tracker,
     kind: pull.kind,
@@ -1016,6 +1056,8 @@ function pullOrigin(pull: PullRequest): PullOrigin {
     key: pull.key,
     url: pull.url,
     repo: pull.repo,
+    // A review's agent is given the tools that file drafts.
+    ...(mode !== "work" ? { review: true } : {}),
   };
 }
 

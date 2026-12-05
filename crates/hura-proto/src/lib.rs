@@ -342,6 +342,17 @@ pub enum Request {
         key: String,
         remarks: Vec<PullRemark>,
     },
+    /// A review session's drafts, as its host keeps them. Answers
+    /// [`Reply::Review`]; empty for a session that is not a review.
+    Review { name: String },
+    /// Do something to them: a draft of your own, an edit, a question to the
+    /// agent, the agent asked to bring the drafts up to a newer commit, or a
+    /// draft marked published. Answers [`Reply::ReviewDraft`], with the draft
+    /// when the change was to one.
+    ChangeReview {
+        name: String,
+        change: Box<hura_core::chat::ReviewChange>,
+    },
     /// Answer one of a chat session's permission requests by its id, from
     /// outside the conversation: what a notification on a phone sends. The
     /// id is the one the notification carried, so the answer goes to that
@@ -611,6 +622,8 @@ impl Request {
             | Request::Uncomment { name, .. }
             | Request::SendComments { name }
             | Request::SendPullComments { name, .. }
+            | Request::Review { name }
+            | Request::ChangeReview { name, .. }
             | Request::Answer { name, .. } => Some(name),
             Request::Create(new) | Request::CreateFromPull(new) => new.name.as_deref(),
             Request::Enqueue { new, .. } => new.name.as_deref(),
@@ -685,6 +698,12 @@ pub enum Reply {
     },
     Comments {
         comments: Vec<Comment>,
+    },
+    Review {
+        review: hura_core::chat::Review,
+    },
+    ReviewDraft {
+        draft: Option<hura_core::chat::ReviewDraft>,
     },
     Shells {
         shells: Vec<String>,

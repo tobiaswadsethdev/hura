@@ -127,6 +127,8 @@ struct PullView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     @State private var store = PullStore()
+    /// What the review session on it has filed, when the worktree on it is one.
+    @State private var drafts = DraftsStore()
     @State private var writing = PullWriting()
     @State private var failed: String?
     @State private var tab = 0
@@ -176,12 +178,15 @@ struct PullView: View {
                 Picker("Show", selection: $tab) {
                     Text("Conversation").tag(0)
                     Text("Files\(d.changedFiles.map { " · \($0)" } ?? "")").tag(1)
+                    if drafts.review != nil { Text("Drafts · \(drafts.kept.count)").tag(2) }
                 }
                 .pickerStyle(.segmented)
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
                 if tab == 0 {
                     conversation(d)
+                } else if tab == 2 {
+                    DraftsSection(detail: d, pull: pull, tracker: stored, store: drafts, pullStore: store)
                 } else if let stored {
                     PullFilesSection(tracker: stored, pull: pull, store: store)
                 }
@@ -229,6 +234,11 @@ struct PullView: View {
             }
         }
         .task { await load() }
+        .task(id: model.pullSession(pull).map { "\($0.server.id)/\($0.name)" }) {
+            drafts.attach(model.pullSession(pull))
+            await drafts.poll()
+        }
+        .environment(drafts)
         .refreshable { await load() }
         .navigationDestination(item: $spot) { spot in
             if let stored {
@@ -844,6 +854,7 @@ private struct PullFileDiffView: View {
     @AppStorage("diff.wrap") private var wrap = false
 
     private var threads: [PullThread] { store.threads(on: file.path) }
+    @Environment(DraftsStore.self) private var drafts: DraftsStore?
 
     var body: some View {
         Loaded(value: diff, error: error) { diff in
@@ -906,6 +917,14 @@ private struct PullFileDiffView: View {
                     } footer: {
                         Text("Starts a thread on this line of the pull request, for everybody on it.")
                     }
+                    if let drafts, drafts.review != nil {
+                        Section {
+                            Button("Add to the Review", systemImage: "text.badge.plus") { keep(line, in: drafts) }
+                                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        } footer: {
+                            Text("Kept with the review's drafts instead, and published with them.")
+                        }
+                    }
                 }
                 .navigationTitle("Comment")
                 .navigationBarTitleDisplayMode(.inline)
@@ -953,6 +972,16 @@ private struct PullFileDiffView: View {
         }
     }
 
+    /// The line written about, as a draft of your own in the review.
+    private func keep(_ line: UnifiedDiff.Line, in drafts: DraftsStore) {
+        let body = draft
+        commenting = nil
+        Task {
+            await drafts.change(.add(path: barePath(file.path), line: line.new ?? line.old ?? 0,
+                                     side: line.new == nil ? "old" : "new", body: body))
+        }
+    }
+
     private func send(_ line: UnifiedDiff.Line) {
         let body = draft
         // A line the pull request removes is only on the side it was.
@@ -969,6 +998,17 @@ private struct PullFileDiffView: View {
     @ViewBuilder
     private func remarks(_ line: UnifiedDiff.Line, _ layout: DiffLayout) -> some View {
         let here = line.new.map { n in threads.filter { $0.line == n } } ?? []
+        // A draft under the last of its lines, on the side it is on.
+        let filed = (drafts?.drafts(on: file.path) ?? []).filter { d in
+            let at = d.endLine ?? d.line
+            return d.side == "old" ? (line.new == nil && line.old == at) : (line.new != nil && line.new == at)
+        }
+        ForEach(filed) { d in
+            DraftRemark(draft: d, store: drafts!, wide: wrap)
+                .padding(.leading, layout.indent)
+                .padding(.trailing, 8)
+                .padding(.vertical, 2)
+        }
         ForEach(here, id: \.rowKey) { t in
             Button { listing = true } label: {
                 HStack(alignment: .top, spacing: 6) {

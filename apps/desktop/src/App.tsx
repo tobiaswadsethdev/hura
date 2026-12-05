@@ -75,7 +75,7 @@ import { onCloudChanges } from "./inboxNotify";
 import { close, nextChannelId, open } from "./stream";
 import { NewProjectDialog } from "./NewProject";
 import { forgetChat, sayFirst } from "./panes/Chat";
-import { CHAT, NewWorktreeDraft } from "./NewWorktree";
+import { CHAT, NewWorktreeDraft, reviewInBackground } from "./NewWorktree";
 import { fit, type Folding, useRoom } from "./layout";
 import { Sidebar } from "./shell/Sidebar";
 import { WorkspaceHeader } from "./shell/WorkspaceHeader";
@@ -263,6 +263,9 @@ export default function App() {
   /// together, and nothing enforced it -- opening the tickets from the settings
   /// screen put both on screen at once, each with its own scrim.
   const [screen, setScreen] = useState<Screen | null>(null);
+  /// The pull request open in the middle of the window, where a worktree
+  /// would be: its diffs need the width a flyout does not have.
+  const [showingPull, setShowingPull] = useState<PullRequest | null>(null);
   /// The settings screen opened at its trackers, because the sidebar's "add a
   /// tracker" is what opened it.
   /// The settings card's page, kept while it is shut so it opens where it
@@ -274,7 +277,7 @@ export default function App() {
   };
   /// Whether a screen is in the workspace's place. Settings are not: they
   /// float over it, and it stays drawn behind them.
-  const covered = screen !== null && screen !== "settings";
+  const covered = (screen !== null && screen !== "settings") || showingPull !== null;
   /// This window's own version, for the wordmark. Asked once: it cannot change
   /// without a restart.
   const [version, setVersion] = useState<string | null>(null);
@@ -322,6 +325,7 @@ export default function App() {
   };
   const goToWorktree = (name: string) => {
     leaveDraft();
+    setShowingPull(null);
     setSelected(name);
   };
   // A draft taken to another server goes with it: to the same repository's
@@ -751,8 +755,6 @@ export default function App() {
   const [trackers, setTrackers] = useState<ConfiguredTracker[] | null>(null);
   /// The ticket open beside the sidebar.
   const [showing, setShowing] = useState<Task | null>(null);
-  /// Or the pull request: one at a time, since they open in the same place.
-  const [showingPull, setShowingPull] = useState<PullRequest | null>(null);
   // A ticket or pull request read in the flyout is put away when another
   // screen opens or one closes: it was read over what was showing.
   const shownOn = useRef(screen);
@@ -1057,6 +1059,16 @@ export default function App() {
   /// The same, for a pull request: a worktree on its branch, to carry on with
   /// it or to review it.
   const startFromPull = (project: Project, pull: PullRequest, mode: PullStart) => {
+    if (mode === "background") {
+      if (!server) return;
+      // Nothing moves: the session turns up on the pull request's row and
+      // in its view, and says when it is done like any other.
+      reviewInBackground(server, project, pull).then(
+        (name) => void refreshUntil(name),
+        (e) => setError(`Could not start the review of ${pullName(pull)}: ${messageOf(e)}`),
+      );
+      return;
+    }
     setScreen(null);
     setShowing(null);
     setShowingPull(null);
@@ -1686,6 +1698,27 @@ export default function App() {
           <SearchScreen server={server} sessions={sessions} onOpen={openHit} onClose={() => setScreen(null)} />
         )}
 
+        {/* A pull request has the middle, as a worktree does: the workspace
+            is hidden under it, not unmounted, for the reason given there. */}
+        {showingPull && screen !== "search" && (
+          <PullPanel
+            key={`${showingPull.tracker}:${showingPull.repo}:${showingPull.id}`}
+            server={server}
+            pull={showingPull}
+            projects={pullProjects(showingPull, projects)}
+            session={pullSession(showingPull, live)}
+            sidebarOpen={fitted.tree !== null}
+            onSidebar={() => setPrefs({ treeOpen: true })}
+            onStart={startFromPull}
+            onSelect={(name) => {
+              setScreen(null);
+              goToWorktree(name);
+            }}
+            onClose={() => setShowingPull(null)}
+            onChanged={readInbox}
+          />
+        )}
+
         {screen === "settings" && server && (
           <SettingsModal page={settingsPage} onPage={setSettingsPage} onClose={() => setScreen(null)}>
             {settingsPage === "general" && <GeneralPage prefs={prefs} onPrefs={setPrefs} signedIn={signedIn} />}
@@ -1797,6 +1830,11 @@ export default function App() {
           onShowPull={showPull}
           onStart={startFrom}
           onStartPull={startFromPull}
+          onPick={async (pull) => {
+            if (!pull.ticket) return;
+            await api.reviewPick(pull.ticket.tracker, pull.ticket.key);
+            readInbox();
+          }}
         />
         </>
         )}
@@ -1830,40 +1868,6 @@ export default function App() {
               currentProject={session?.project ?? null}
               onStart={startFrom}
               onClose={() => setShowing(null)}
-              onChanged={readInbox}
-            />
-          </div>
-        )}
-        {showingPull && (
-          <div
-            className="inbox-flyout"
-            style={{
-              right: flyoutRight,
-              width: prefs.pullWidth,
-              maxWidth: `calc(100% - ${flyoutRight + FLYOUT_GAP}px)`,
-            }}
-          >
-            <Split
-              label="Pull request width"
-              value={prefs.pullWidth}
-              min={LIMITS.pullWidth.min}
-              max={flyoutMax(LIMITS.pullWidth, flyoutRight)}
-              reset={DEFAULTS.pullWidth}
-              grows="left"
-              onChange={(pullWidth) => setPrefs({ pullWidth })}
-            />
-            <PullPanel
-              key={`${showingPull.tracker}:${showingPull.repo}:${showingPull.id}`}
-              server={server}
-              pull={showingPull}
-              projects={pullProjects(showingPull, projects)}
-              session={pullSession(showingPull, live)}
-              onStart={startFromPull}
-              onSelect={(name) => {
-                setScreen(null);
-                goToWorktree(name);
-              }}
-              onClose={() => setShowingPull(null)}
               onChanged={readInbox}
             />
           </div>

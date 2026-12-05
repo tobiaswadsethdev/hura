@@ -286,10 +286,19 @@ impl Seen {
 }
 
 fn pull_changes(was: Option<&SeenPull>, p: &PullRequest) -> Vec<String> {
+    if p.relation == Relation::Matched {
+        // Waiting in a review queue for anybody: news when it arrives, and
+        // its checks and reviews are its author's business.
+        return match was {
+            None => vec!["ready for review".to_string()],
+            Some(_) => Vec::new(),
+        };
+    }
     if p.relation == Relation::Assigned {
         // Waiting on you now, and not before. Once you have reviewed it, it
         // leaves the list, so the next request for a review is news again.
-        if was.is_some_and(|w| w.relation == Relation::Assigned) {
+        // One you picked from a queue yourself is not news to you.
+        if was.is_some_and(|w| matches!(w.relation, Relation::Assigned | Relation::Matched)) {
             return Vec::new();
         }
         let what = if p.review_requested {
@@ -366,6 +375,7 @@ mod tests {
             review: None,
             comments: None,
             updated: None,
+            ticket: None,
         }
     }
 
@@ -505,6 +515,26 @@ mod tests {
 
         let (a, _) = record(None, &pulls(vec![waiting.clone()]));
         assert!(record(Some(&a), &pulls(vec![waiting])).1.is_empty());
+    }
+
+    /// One waiting in a review queue is news when it arrives, and picking it
+    /// yourself is not.
+    #[test]
+    fn a_queued_pull_is_said_when_it_arrives_and_not_when_you_pick_it() {
+        let queued = PullRequest {
+            relation: Relation::Matched,
+            checks: Some(Checks::Failing),
+            ..pull("62")
+        };
+        let got = changes(&pulls(vec![]), &pulls(vec![queued.clone()]));
+        assert_eq!(got, ["Spoon-Knife #62 · ready for review"]);
+
+        let picked = PullRequest {
+            relation: Relation::Assigned,
+            review_requested: true,
+            ..queued.clone()
+        };
+        assert!(changes(&pulls(vec![queued]), &pulls(vec![picked])).is_empty());
     }
 
     #[test]

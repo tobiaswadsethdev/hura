@@ -56,7 +56,7 @@
 // the same user and can reach this port, just as a terminal agent can type into
 // its own tmux pane. The sandbox policy is the boundary.
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
@@ -671,6 +671,414 @@ function writeAtomically(file, text) {
 }
 
 /// Exported for the tests, which run `!` commands through one without an SDK.
+// ------------------------------------------------------------------ review
+//
+// A session started to review a pull request has a `review.json` beside its
+// transcript, written when the session was made. Its agent is then given the
+// review tools: an MCP server this same file runs (`hura-agent review-mcp`),
+// over stdio, whose every call is a request to this host. What the agent
+// calls them with is a draft: a comment on lines of the diff, or on the pull
+// request as a whole, kept in `review/drafts.json` until somebody publishes
+// it. A client reads them, changes them and asks about them through the
+// host too, so the host is the one writer of that file.
+//
+// Not the SDK's in-process MCP server: that needs zod for its schemas, which
+// the image leaves out with the rest of the SDK's peer dependencies.
+
+/// How bad a finding is, worst first. What a draft says when nothing does is
+/// the mildest that still asks something of the author.
+export const SEVERITIES = ["blocking", "risk", "nit", "question"];
+/// A draft's life: kept, thrown away (and restorable), or on the forge.
+export const DRAFT_STATES = ["draft", "dismissed", "published"];
+/// The verdict a summary suggests, in GitHub's words; Azure DevOps' vote is
+/// chosen from it when the review is published.
+export const VERDICTS = ["approve", "comment", "request-changes"];
+
+/// What the agent is told, beside Claude Code's own prompt, when its session
+/// is a review. Kept short: the task says what to review, this says how the
+/// findings are handed over.
+export const REVIEW_PROMPT = `You are reviewing a pull request in this working copy. Hand every finding over with the hura-review tools rather than only writing it in your reply: propose_comment for each one, on the lines it is about (the path relative to the repository's root, and the line numbers as they are in the pull request's version of the file; leave path out for a finding about the whole change), and summarize once at the end with the overall verdict. Give each the severity it deserves: blocking for what is wrong, risk for what may go wrong, nit for what is smaller, question for what you could not tell. Write each comment as it should read on the pull request, to its author. When you are asked about a draft, answer with reply_on_draft, and change it with update_draft when the answer changes it. Do not commit, push, or comment on the pull request yourself: the drafts are published by the person you are working with.`;
+
+/// The tools, as MCP lists them.
+export const REVIEW_TOOLS = [
+  {
+    name: "propose_comment",
+    description:
+      "File one review finding as a draft comment. With path and line it is on those lines of the diff; without, it is about the whole pull request. Answers with the draft's id.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "The file, relative to the repository's root." },
+        line: { type: "integer", minimum: 1, description: "The (first) line, in the pull request's version of the file." },
+        end_line: { type: "integer", minimum: 1, description: "The last line, for a comment on several." },
+        side: {
+          type: "string",
+          enum: ["new", "old"],
+          description: "new (the default) for lines the pull request has, old for lines it removed.",
+        },
+        severity: { type: "string", enum: SEVERITIES },
+        body: { type: "string", description: "The comment, in Markdown, as it should read on the pull request." },
+      },
+      required: ["severity", "body"],
+    },
+  },
+  {
+    name: "update_draft",
+    description: "Change a draft: its text, its severity, or the lines it is on. Only what is given changes.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        body: { type: "string" },
+        severity: { type: "string", enum: SEVERITIES },
+        path: { type: "string" },
+        line: { type: "integer", minimum: 1 },
+        end_line: { type: "integer", minimum: 1 },
+        side: { type: "string", enum: ["new", "old"] },
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "reply_on_draft",
+    description: "Answer a question asked about a draft, on the draft itself.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string" }, text: { type: "string" } },
+      required: ["id", "text"],
+    },
+  },
+  {
+    name: "list_drafts",
+    description: "The drafts as they stand now, with any edits and questions from the person you are working with.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "summarize",
+    description: "The review's overall comment and the verdict you suggest. Called again, it replaces the last.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        body: { type: "string", description: "The review's overall comment, in Markdown." },
+        verdict: { type: "string", enum: VERDICTS },
+      },
+      required: ["body", "verdict"],
+    },
+  },
+];
+
+/// A path the agent named, as one inside the repository, or why not.
+export function reviewPath(p) {
+  if (typeof p !== "string") return { error: "path must be a string" };
+  const clean = p.trim().replace(/^\.\//, "").replace(/\\/g, "/");
+  if (!clean || clean.startsWith("/") || clean.split("/").some((part) => part === ".." || part === "")) {
+    return { error: `\`${p}\` is not a path inside the repository` };
+  }
+  return { path: clean };
+}
+
+/// The drafts of one review, and what can be done to them. Pure apart from
+/// the clock and the file it is kept in, so the rules are testable; where a
+/// draft's lines come from is handed in (`lines`), being git's business.
+export class Review {
+  constructor(dir, { now = () => Date.now(), lines = () => null } = {}) {
+    this.dir = dir;
+    this.file = path.join(dir, "review", "drafts.json");
+    this.now = now;
+    this.lines = lines;
+    this.pull = readJson(path.join(dir, "review.json"));
+    const kept = readJson(this.file) ?? {};
+    this.drafts = Array.isArray(kept.drafts) ? kept.drafts : [];
+    this.summary = kept.summary ?? null;
+    this.next = this.drafts.reduce((n, d) => Math.max(n, Number(String(d.id).slice(1)) || 0), 0) + 1;
+  }
+
+  /// Whether this session is a review at all.
+  get on() {
+    return this.pull !== null;
+  }
+
+  view() {
+    return { pull: this.pull, drafts: this.drafts, summary: this.summary };
+  }
+
+  #save() {
+    fs.mkdirSync(path.dirname(this.file), { recursive: true });
+    writeAtomically(this.file, JSON.stringify({ drafts: this.drafts, summary: this.summary }, null, 1) + "\n");
+  }
+
+  #find(id) {
+    const d = this.drafts.find((d) => d.id === String(id));
+    if (!d) throw new Error(`there is no draft ${id}`);
+    return d;
+  }
+
+  /// Where a draft is, checked: a path and lines together, or neither.
+  #place(input, base = {}) {
+    const out = {
+      path: base.path ?? null,
+      line: base.line ?? null,
+      end_line: base.end_line ?? null,
+      side: base.side ?? "new",
+    };
+    if (input.path !== undefined && input.path !== null) {
+      const p = reviewPath(input.path);
+      if (p.error) throw new Error(p.error);
+      out.path = p.path;
+    }
+    for (const key of ["line", "end_line"]) {
+      if (input[key] === undefined || input[key] === null) continue;
+      const n = Number(input[key]);
+      if (!Number.isInteger(n) || n < 1) throw new Error(`${key} must be a line number`);
+      out[key] = n;
+    }
+    if (input.side !== undefined) {
+      if (!["new", "old"].includes(input.side)) throw new Error("side is new or old");
+      out.side = input.side;
+    }
+    if (out.path && out.line === null) throw new Error("a comment on a file needs the line it is on");
+    if (!out.path && out.line !== null) throw new Error("a line needs the path of its file");
+    if (out.end_line !== null && (out.line === null || out.end_line < out.line)) {
+      throw new Error("end_line comes after line");
+    }
+    if (out.end_line === out.line) out.end_line = null;
+    return out;
+  }
+
+  #severity(s, fallback) {
+    if (s === undefined || s === null) return fallback;
+    if (!SEVERITIES.includes(s)) throw new Error(`severity is one of ${SEVERITIES.join(", ")}`);
+    return s;
+  }
+
+  /// A new draft, the agent's or yours.
+  add(input, origin) {
+    const body = String(input.body ?? "").trim();
+    if (!body) throw new Error("a draft needs something to say");
+    const place = this.#place(input);
+    const at = this.now();
+    const anchor = place.path ? this.lines(place) : null;
+    const d = {
+      id: `d${this.next++}`,
+      origin,
+      ...place,
+      severity: this.#severity(input.severity, "question"),
+      body,
+      state: "draft",
+      edited: false,
+      excerpt: anchor?.excerpt ?? null,
+      head: anchor?.head ?? null,
+      thread: [],
+      created: at,
+      updated: at,
+      published: null,
+    };
+    this.drafts.push(d);
+    this.#save();
+    return d;
+  }
+
+  /// A change to a draft. The agent's changes keep it the agent's; yours
+  /// mark it edited, which the agent is told when it lists them.
+  update(id, patch, by) {
+    const d = this.#find(id);
+    if (d.state === "published") throw new Error(`${d.id} is on the pull request already`);
+    const moved = ["path", "line", "end_line", "side"].some((k) => patch[k] !== undefined);
+    if (moved) {
+      Object.assign(d, this.#place(patch, d));
+      const anchor = d.path ? this.lines(d) : null;
+      d.excerpt = anchor?.excerpt ?? null;
+      d.head = anchor?.head ?? null;
+    }
+    if (patch.body !== undefined) {
+      const body = String(patch.body).trim();
+      if (!body) throw new Error("a draft needs something to say");
+      d.body = body;
+    }
+    d.severity = this.#severity(patch.severity, d.severity);
+    if (patch.state !== undefined) {
+      if (by !== "you") throw new Error("only you dismiss or restore a draft");
+      if (!["draft", "dismissed"].includes(patch.state)) throw new Error("a draft is kept or dismissed");
+      d.state = patch.state;
+    }
+    if (by === "you" && (patch.body !== undefined || patch.severity !== undefined || moved)) d.edited = true;
+    d.updated = this.now();
+    this.#save();
+    return d;
+  }
+
+  /// A line on a draft's thread: your question, or the agent's answer.
+  reply(id, text, by) {
+    const d = this.#find(id);
+    const said = String(text ?? "").trim();
+    if (!said) throw new Error("say something");
+    d.thread.push({ by, text: said, at: this.now() });
+    d.updated = this.now();
+    this.#save();
+    return d;
+  }
+
+  summarize(input) {
+    const body = String(input.body ?? "").trim();
+    if (!body) throw new Error("a summary needs something to say");
+    if (!VERDICTS.includes(input.verdict)) throw new Error(`verdict is one of ${VERDICTS.join(", ")}`);
+    this.summary = { body, verdict: input.verdict, at: this.now() };
+    this.#save();
+    return this.summary;
+  }
+
+  /// What the forge made of a published draft, so it is not posted twice.
+  published(id, ref) {
+    const d = this.#find(id);
+    d.state = "published";
+    d.published = ref ?? {};
+    d.updated = this.now();
+    this.#save();
+    return d;
+  }
+
+  /// One of the agent's tool calls, answered in words for it to read.
+  tool(name, args = {}) {
+    switch (name) {
+      case "propose_comment": {
+        const d = this.add(args, "agent");
+        return `Filed ${d.id}${d.path ? ` on ${d.path}:${d.line}${d.end_line ? `-${d.end_line}` : ""}` : " on the whole pull request"}.`;
+      }
+      case "update_draft": {
+        const { id, ...patch } = args;
+        delete patch.state;
+        const d = this.update(id, patch, "agent");
+        return `Updated ${d.id}.`;
+      }
+      case "reply_on_draft":
+        this.reply(args.id, args.text, "agent");
+        return `Answered on ${args.id}.`;
+      case "list_drafts":
+        return JSON.stringify(this.drafts.map(agentView), null, 1);
+      case "summarize":
+        this.summarize(args);
+        return "Summary kept.";
+      default:
+        throw new Error(`no tool called ${name}`);
+    }
+  }
+}
+
+/// A draft as the agent reads it back: what it says and what happened to it.
+function agentView(d) {
+  return {
+    id: d.id,
+    by: d.origin,
+    where: d.path ? `${d.path}:${d.line}${d.end_line ? `-${d.end_line}` : ""}` : "the whole pull request",
+    severity: d.severity,
+    body: d.body,
+    state: d.state,
+    edited_by_you: d.edited,
+    thread: d.thread.map((t) => `${t.by}: ${t.text}`),
+  };
+}
+
+/// The message that asks the agent about one draft.
+export function askMessage(d, question) {
+  const where = d.path ? `${d.path}:${d.line}${d.end_line ? `-${d.end_line}` : ""}` : "the whole pull request";
+  return `About review draft ${d.id} (${where}, ${d.severity}):\n\n> ${d.body.split("\n").join("\n> ")}\n\n${question.trim()}\n\nAnswer with reply_on_draft on ${d.id}, and update_draft if the answer changes it.`;
+}
+
+/// The message that asks the agent to look again once the pull request has
+/// moved on from the commit its drafts were written at.
+export function recheckMessage(from, to) {
+  const since = from ? `\`${from}\`` : "the commit your drafts were written at";
+  return `The pull request has moved on: it is at \`${to}\` now, and your review was written at ${since}. Bring this working copy up to it (\`git fetch origin\` and \`git merge --ff-only @{upstream}\`; it has no commits of its own), then read what changed${from ? ` (\`git diff ${from}..HEAD\`)` : ""}. For each of your drafts, with list_drafts: if its lines moved, update_draft it with the lines they are on now; if what it says no longer holds, say so in it with update_draft; if it is still right where it is, update_draft it with the same line, so it is marked as read at the new commit. File anything new the changes bring with propose_comment, and summarize again.`;
+}
+
+/// The lines a draft is on, and the commit they were read at: so it can be
+/// found again when the pull request moves.
+export function gitLines(cwd) {
+  return ({ path: file, line, end_line, side }) => {
+    if (side === "old") return null;
+    try {
+      const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).trim();
+      const text = execFileSync("git", ["show", `HEAD:${file}`], { cwd, encoding: "utf8", maxBuffer: 32 << 20 });
+      const all = text.split("\n");
+      const excerpt = all.slice(line - 1, end_line ?? line).join("\n");
+      return { head, excerpt: excerpt || null };
+    } catch {
+      return null;
+    }
+  };
+}
+
+function readJson(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/// The review tools as an MCP server on stdio, for Claude Code to start: each
+/// call is handed to the host, which keeps the drafts.
+async function reviewMcp(port = LISTEN) {
+  const send = (msg) => process.stdout.write(JSON.stringify(msg) + "\n");
+  const lines = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+  for await (const line of lines) {
+    if (!line.trim()) continue;
+    let msg;
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const reply = (result) => send({ jsonrpc: "2.0", id: msg.id, result });
+    const fail = (code, message) => send({ jsonrpc: "2.0", id: msg.id, error: { code, message } });
+    switch (msg.method) {
+      case "initialize":
+        reply({
+          protocolVersion: msg.params?.protocolVersion ?? "2025-06-18",
+          capabilities: { tools: {} },
+          serverInfo: { name: "hura-review", version: "1" },
+        });
+        break;
+      case "tools/list":
+        reply({ tools: REVIEW_TOOLS });
+        break;
+      case "tools/call":
+        try {
+          const answer = await request({ op: "review-tool", tool: msg.params?.name, args: msg.params?.arguments ?? {} }, port);
+          reply({ content: [{ type: "text", text: answer.text }] });
+        } catch (e) {
+          reply({ content: [{ type: "text", text: String(e.message ?? e) }], isError: true });
+        }
+        break;
+      case "ping":
+        reply({});
+        break;
+      default:
+        // A notification has no id and wants no answer.
+        if (msg.id !== undefined) fail(-32601, `no method ${msg.method}`);
+    }
+  }
+}
+
+/// The MCP server's name, which is the prefix of its tools' names.
+export const REVIEW_SERVER = "hura-review";
+
+/// What a review session's `query()` is given beside the rest: the tools,
+/// and the prompt that says how to use them.
+export function reviewOptions(host, file = fileURLToPath(import.meta.url)) {
+  return {
+    mcpServers: {
+      [REVIEW_SERVER]: {
+        type: "stdio",
+        command: process.execPath,
+        args: [file, "review-mcp"],
+        env: { HURA_AGENT_PORT: String(host.port), HURA_DIR: host.hura },
+      },
+    },
+    systemPrompt: { type: "preset", preset: "claude_code", append: REVIEW_PROMPT },
+  };
+}
+
 export class Host {
   constructor({ dir, cwd }) {
     this.dir = path.join(dir, "chat");
@@ -695,6 +1103,11 @@ export class Host {
     /// agent's conversation is to be started, rather than its absence, which
     /// is also what closing it leaves.
     this.fresh = !fs.existsSync(this.#registry());
+    /// The pull request this session reviews, and the drafts so far: off
+    /// unless the session was made to review one.
+    this.review = new Review(dir, { lines: gitLines(cwd) });
+    /// The port the review tools reach this host on; set by `serve`.
+    this.port = LISTEN;
     for (const record of this.#readRegistry()) {
       this.conversations.set(record.name, new Conversation(this, record));
     }
@@ -1012,6 +1425,7 @@ class Conversation {
       // read receipt.
       extraArgs: { "replay-user-messages": null },
     };
+    if (this.host.review.on) Object.assign(options, reviewOptions(this.host));
     if (this.mode) options.permissionMode = this.mode;
     if (this.model) options.model = this.model;
     if (this.effort) options.effort = this.effort;
@@ -1225,6 +1639,8 @@ class Conversation {
   }
 
   #ask(tool, input, opts) {
+    // The review tools write nothing but drafts, which is what they are for.
+    if (tool.startsWith(`mcp__${REVIEW_SERVER}__`)) return Promise.resolve({ behavior: "allow", updatedInput: input });
     return new Promise((resolve) => {
       const id = opts.toolUseID ?? randomUUID();
       const request = {
@@ -1534,6 +1950,39 @@ class Client {
         await target.send(String(req.text ?? ""));
         return this.#reply({});
       }
+      // The review: the agent's tool calls, and a client's reading and
+      // changing of the drafts. Without attaching, like `tell`.
+      case "review-tool": {
+        if (!this.host.review.on) throw new Error("this session is not reviewing a pull request");
+        return this.#reply({ text: this.host.review.tool(String(req.tool), req.args ?? {}) });
+      }
+      case "review":
+        return this.#reply({ review: this.host.review.view() });
+      case "review-add": {
+        if (!this.host.review.on) throw new Error("this session is not reviewing a pull request");
+        return this.#reply({ draft: this.host.review.add(req.draft ?? {}, "you") });
+      }
+      case "review-edit":
+        return this.#reply({ draft: this.host.review.update(String(req.id), req.patch ?? {}, "you") });
+      case "review-published":
+        return this.#reply({ draft: this.host.review.published(String(req.id), req.ref ?? null) });
+      // A question about one draft: on its thread, and to the agent as a
+      // message that says which draft and how to answer.
+      // The pull request moved on: the agent is asked to look again.
+      case "review-recheck": {
+        if (!this.host.review.on) throw new Error("this session is not reviewing a pull request");
+        const to = String(req.to ?? "");
+        if (!/^[0-9a-f]{7,64}$/.test(to)) throw new Error(`\`${to}\` is not a commit`);
+        const from = /^[0-9a-f]{7,64}$/.test(String(req.from ?? "")) ? String(req.from) : null;
+        await this.host.addressee().send(recheckMessage(from, to));
+        return this.#reply({ draft: null });
+      }
+      case "review-ask": {
+        const text = String(req.text ?? "");
+        const d = this.host.review.reply(String(req.id), text, "you");
+        await this.host.addressee().send(askMessage(d, text));
+        return this.#reply({ draft: d });
+      }
       // Answer a request by its id alone, without attaching: what an answer
       // from a notification is, since it knows which request and nothing
       // else. Refused once the request has been answered from anywhere.
@@ -1578,6 +2027,7 @@ class Client {
 function serve(args) {
   const host = new Host({ dir: HURA, cwd: args.cwd ?? "/sandbox/repo" });
   const port = Number(args.port ?? LISTEN);
+  host.port = port;
 
   // The agent's own conversation, started with the task the first time
   // through. A restart finds it in the registry and leaves it be; it resumes
@@ -1701,6 +2151,22 @@ async function main(argv) {
       await request({ op: "tell", conv: name, text });
       return;
     }
+    // The review tools, for Claude Code to start; see `reviewMcp`.
+    case "review-mcp":
+      return reviewMcp();
+    // `hura-agent review [OP]`, with the request's other fields as JSON on
+    // stdin: `review` reads the drafts, `review edit` with `{"id", "patch"}`
+    // changes one, and so on for add, ask and published.
+    case "review": {
+      const op = name ? `review-${name}` : "review";
+      if (!["review", "review-add", "review-edit", "review-ask", "review-recheck", "review-published"].includes(op)) {
+        throw new Error("usage: hura-agent review [add|edit|ask|recheck|published]");
+      }
+      const body = op === "review" ? {} : JSON.parse((await readStdin()).trim() || "{}");
+      const reply = await request({ ...body, op });
+      console.log(JSON.stringify(reply.review ?? reply.draft));
+      return;
+    }
     // `hura-agent answer ID`, with the decision as JSON on stdin:
     // `{"allow": true}`. On stdin for the reason `send` takes its text there.
     case "answer": {
@@ -1710,7 +2176,7 @@ async function main(argv) {
       return;
     }
     default:
-      throw new Error("usage: hura-agent serve|list|new|close NAME|send [NAME]|answer ID");
+      throw new Error("usage: hura-agent serve|list|new|close NAME|send [NAME]|answer ID|review [OP]|review-mcp");
   }
 }
 
