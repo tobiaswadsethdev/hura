@@ -14,12 +14,17 @@
 //! files and the writes, which GraphQL makes no shorter. Azure DevOps has no
 //! request that answers more than one of these questions, so it is one each.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::issue::Person;
 use super::pictures;
-use super::{AzureMe, JSON, Kind, Source, Stored, azure_auth, azure_me, get, post, send, string};
+use super::{
+    AzureMe, JSON, Kind, Source, Stored, azure_auth, azure_me, get, github_api, github_graphql,
+    post, send, string,
+};
 use crate::git::{Change, FileDiff};
 
 /// A pull request, read in full.
@@ -223,6 +228,50 @@ pub struct PullLine {
     pub old: bool,
 }
 
+/// A review to publish in one go: what it says as a whole, its verdict, and
+/// its comments, each on lines or on the whole.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullSubmission {
+    pub body: String,
+    /// `None` for a review that only comments.
+    pub verdict: Option<PullVerdict>,
+    pub comments: Vec<PullReviewComment>,
+}
+
+/// One comment of a [`PullSubmission`].
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullReviewComment {
+    /// The caller's name for it, said back in [`PullPublished::done`].
+    pub key: String,
+    /// `None` for one on the whole pull request.
+    pub path: Option<String>,
+    pub line: Option<u32>,
+    /// The last line, for one on several.
+    pub end_line: Option<u32>,
+    /// On the file as it was: lines the pull request removes.
+    #[serde(default)]
+    pub old: bool,
+    pub body: String,
+}
+
+/// What publishing a review did: the comments that are on the forge now, by
+/// their keys, and why it stopped, if it did. GitHub takes a review whole or
+/// not at all; Azure DevOps takes it a thread at a time, so it can stop
+/// half way, and what is done is still done.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullPublished {
+    pub done: Vec<String>,
+    pub error: Option<String>,
+    /// Comments on lines GitHub would not take (outside the diff's hunks,
+    /// which it refuses, and with them the whole review), published in the
+    /// review's text instead, naming their lines.
+    #[serde(default)]
+    pub folded: Vec<String>,
+}
+
 /// The files a pull request changes, and the two commits it is measured
 /// between.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -312,6 +361,7 @@ pub fn pull(stored: &Stored, repo: &str, id: &str) -> Result<PullDetail, String>
         Kind::GitHub => {
             let (owner, name) = github_repo(repo)?;
             let data = graphql(
+                source,
                 token,
                 GITHUB_PULL,
                 json!({ "owner": owner, "name": name, "number": number(id)? }),
@@ -357,12 +407,10 @@ pub fn pull_files(stored: &Stored, repo: &str, id: &str) -> Result<PullFiles, St
     match source.kind {
         Kind::GitHub => {
             let (owner, name) = github_repo(repo)?;
+            let api = github_api(source);
             let auth = format!("Bearer {token}");
             let pr = get(
-                &format!(
-                    "https://api.github.com/repos/{owner}/{name}/pulls/{}",
-                    number(id)?
-                ),
+                &format!("{api}/repos/{owner}/{name}/pulls/{}", number(id)?),
                 &auth,
                 &[],
             )?;
@@ -376,7 +424,7 @@ pub fn pull_files(stored: &Stored, repo: &str, id: &str) -> Result<PullFiles, St
             // Three dots: from where the branch left its base, the way the
             // pull request's own page measures it.
             let compare = get(
-                &format!("https://api.github.com/repos/{owner}/{name}/compare/{base}...{head}"),
+                &format!("{api}/repos/{owner}/{name}/compare/{base}...{head}"),
                 &auth,
                 &[],
             )?;
@@ -436,6 +484,7 @@ pub fn pull_file(
         Kind::GitHub => {
             let (owner, name) = github_repo(repo)?;
             let data = graphql(
+                source,
                 token,
                 GITHUB_BLOBS,
                 json!({
@@ -546,16 +595,15 @@ pub fn pull_comment(
     match source.kind {
         Kind::GitHub => {
             let (owner, name) = github_repo(repo)?;
+            let api = github_api(source);
             let n = number(id)?;
             let url = match thread {
                 Some(t) => {
-                    format!(
-                        "https://api.github.com/repos/{owner}/{name}/pulls/{n}/comments/{t}/replies"
-                    )
+                    format!("{api}/repos/{owner}/{name}/pulls/{n}/comments/{t}/replies")
                 }
                 // A pull request is an issue to GitHub, and its conversation is
                 // the issue's comments.
-                None => format!("https://api.github.com/repos/{owner}/{name}/issues/{n}/comments"),
+                None => format!("{api}/repos/{owner}/{name}/issues/{n}/comments"),
             };
             send(
                 "POST",
@@ -597,13 +645,10 @@ pub fn pull_line_comment(
     match source.kind {
         Kind::GitHub => {
             let (owner, name) = github_repo(repo)?;
+            let api = github_api(source);
             let n = number(id)?;
             let auth = format!("Bearer {token}");
-            let pr = get(
-                &format!("https://api.github.com/repos/{owner}/{name}/pulls/{n}"),
-                &auth,
-                &[],
-            )?;
+            let pr = get(&format!("{api}/repos/{owner}/{name}/pulls/{n}"), &auth, &[])?;
             let head = pr
                 .get("head")
                 .map(|h| string(h, "sha"))
@@ -611,7 +656,7 @@ pub fn pull_line_comment(
                 .ok_or("github did not say which commit the pull request is at")?;
             send(
                 "POST",
-                &format!("https://api.github.com/repos/{owner}/{name}/pulls/{n}/comments"),
+                &format!("{api}/repos/{owner}/{name}/pulls/{n}/comments"),
                 &auth,
                 Some(&json!({
                     "body": body,
@@ -698,8 +743,9 @@ pub fn pull_edit_comment(
     match (source.kind, comment_id(source.kind, comment)?) {
         (Kind::GitHub, which) => {
             let (owner, name) = github_repo(repo)?;
+            let api = github_api(source);
             let n = number(id)?;
-            let base = format!("https://api.github.com/repos/{owner}/{name}");
+            let base = format!("{api}/repos/{owner}/{name}");
             let (method, url) = match which {
                 CommentId::Issue(c) => ("PATCH", format!("{base}/issues/comments/{c}")),
                 CommentId::Line(c) => ("PATCH", format!("{base}/pulls/comments/{c}")),
@@ -741,7 +787,8 @@ pub fn pull_delete_comment(
     match (source.kind, comment_id(source.kind, comment)?) {
         (Kind::GitHub, which) => {
             let (owner, name) = github_repo(repo)?;
-            let base = format!("https://api.github.com/repos/{owner}/{name}");
+            let api = github_api(source);
+            let base = format!("{api}/repos/{owner}/{name}");
             let url = match which {
                 CommentId::Issue(c) => format!("{base}/issues/comments/{c}"),
                 CommentId::Line(c) => format!("{base}/pulls/comments/{c}"),
@@ -797,6 +844,7 @@ pub fn pull_resolve(stored: &Stored, id: &str, thread: &str, resolved: bool) -> 
                 return Err(format!("`{thread}` is not a thread"));
             }
             graphql(
+                source,
                 token,
                 if resolved {
                     GITHUB_RESOLVE
@@ -841,6 +889,7 @@ pub fn pull_vote(
     match source.kind {
         Kind::GitHub => {
             let (owner, name) = github_repo(repo)?;
+            let api = github_api(source);
             let event = match verdict {
                 PullVerdict::Approved => "APPROVE",
                 PullVerdict::ChangesRequested => {
@@ -857,10 +906,7 @@ pub fn pull_vote(
             }
             send(
                 "POST",
-                &format!(
-                    "https://api.github.com/repos/{owner}/{name}/pulls/{}/reviews",
-                    number(id)?
-                ),
+                &format!("{api}/repos/{owner}/{name}/pulls/{}/reviews", number(id)?),
                 &format!("Bearer {token}"),
                 Some(&review),
             )?;
@@ -900,6 +946,333 @@ pub fn pull_vote(
     Ok(())
 }
 
+/// Publish a review: its comments, what it says as a whole, and its verdict.
+///
+/// On GitHub, one review, as its own page submits one: the line comments
+/// together, at the commit the pull request is at now, and the comments on
+/// the whole folded into what it says, since a GitHub review has one text.
+/// On Azure DevOps, which has no reviews, a thread for each comment, then
+/// what it says as one more, then the vote.
+pub fn pull_review(
+    stored: &Stored,
+    repo: &str,
+    id: &str,
+    review: &PullSubmission,
+) -> Result<PullPublished, String> {
+    for c in &review.comments {
+        if c.body.trim().is_empty() {
+            return Err(format!("the comment `{}` is empty", c.key));
+        }
+        check_review_place(c)?;
+    }
+    let (source, token) = connect(stored, id)?;
+    match source.kind {
+        Kind::GitHub => {
+            let (owner, name) = github_repo(repo)?;
+            let api = github_api(source);
+            let n = number(id)?;
+            let auth = format!("Bearer {token}");
+            let pr = get(&format!("{api}/repos/{owner}/{name}/pulls/{n}"), &auth, &[])?;
+            let head = pr
+                .get("head")
+                .map(|h| string(h, "sha"))
+                .filter(|h| is_sha(h))
+                .ok_or("github did not say which commit the pull request is at")?;
+            let hunks = github_hunks(&api, owner, name, n, &auth)?;
+            let (review, folded) = fold_outside(review, &hunks);
+            let body = github_review_body(&review)?;
+            send(
+                "POST",
+                &format!("{api}/repos/{owner}/{name}/pulls/{n}/reviews"),
+                &auth,
+                Some(&github_review(&review, &head, body)?),
+            )?;
+            Ok(PullPublished {
+                done: review.comments.iter().map(|c| c.key.clone()).collect(),
+                error: None,
+                folded,
+            })
+        }
+        Kind::AzureDevOps => {
+            let auth = azure_auth(token);
+            let pr = azure_pull(source, &auth, id)?;
+            let at = AzureAt::of(source, &pr)?;
+            let mut done = Vec::new();
+            for c in &review.comments {
+                let sent = match &c.path {
+                    Some(path) => send(
+                        "POST",
+                        &at.pull_url(id, "threads", ""),
+                        &auth,
+                        Some(&azure_review_thread(c, path)),
+                    )
+                    .map(drop),
+                    None => azure_comment(&at, &auth, id, c.body.trim(), None),
+                };
+                if let Err(e) = sent {
+                    return Ok(PullPublished {
+                        done,
+                        error: Some(format!("{}: {e}", c.key)),
+                        folded: Vec::new(),
+                    });
+                }
+                done.push(c.key.clone());
+            }
+            let body = review.body.trim();
+            let finished = match review.verdict {
+                Some(verdict) => pull_vote(stored, repo, id, verdict, body),
+                None if !body.is_empty() => azure_comment(&at, &auth, id, body, None),
+                None => Ok(()),
+            };
+            Ok(PullPublished {
+                done,
+                error: finished.err(),
+                folded: Vec::new(),
+            })
+        }
+        Kind::Jira | Kind::Fizzy => unreachable!("connect refuses trackers without pull requests"),
+    }
+}
+
+/// One hunk of a file's diff: the lines a review comment can be on, on each
+/// side. GitHub refuses a comment on any other line, measured: even the line
+/// just after a hunk is "Line could not be resolved", and one refused
+/// comment refuses the whole review.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Hunk {
+    /// The pull request's side: context and added lines.
+    new: BTreeSet<u32>,
+    /// The side it was: context and removed lines.
+    old: BTreeSet<u32>,
+}
+
+/// The hunks in a unified diff's patch, as GitHub's file list gives it.
+fn parse_hunks(patch: &str) -> Vec<Hunk> {
+    let mut out = Vec::new();
+    let (mut old, mut new) = (0u32, 0u32);
+    for line in patch.lines() {
+        if let Some(head) = line.strip_prefix("@@ ") {
+            // `-a,b +c,d @@ ...`: where each side starts.
+            let mut parts = head.split_whitespace();
+            let start = |p: Option<&str>, sign: char| {
+                p.and_then(|p| p.strip_prefix(sign))
+                    .and_then(|p| p.split(',').next())
+                    .and_then(|n| n.parse::<u32>().ok())
+            };
+            old = start(parts.next(), '-').unwrap_or(0);
+            new = start(parts.next(), '+').unwrap_or(0);
+            out.push(Hunk::default());
+            continue;
+        }
+        let Some(hunk) = out.last_mut() else { continue };
+        match line.chars().next() {
+            Some('+') => {
+                hunk.new.insert(new);
+                new += 1;
+            }
+            Some('-') => {
+                hunk.old.insert(old);
+                old += 1;
+            }
+            // "\ No newline at end of file" is about the line before it.
+            Some('\\') => {}
+            _ => {
+                hunk.new.insert(new);
+                hunk.old.insert(old);
+                new += 1;
+                old += 1;
+            }
+        }
+    }
+    out
+}
+
+/// Every file's hunks, by path. A file GitHub gives no patch for (binary, or
+/// too large) has none, so nothing can be said on its lines.
+fn github_hunks(
+    api: &str,
+    owner: &str,
+    name: &str,
+    n: u64,
+    auth: &str,
+) -> Result<BTreeMap<String, Vec<Hunk>>, String> {
+    let mut out = BTreeMap::new();
+    // A hundred a page, and GitHub lists three thousand at most.
+    for page in 1..=30 {
+        let files = get(
+            &format!("{api}/repos/{owner}/{name}/pulls/{n}/files?per_page=100&page={page}"),
+            auth,
+            &[],
+        )?;
+        let list = files.as_array().cloned().unwrap_or_default();
+        for f in &list {
+            let path = string(f, "filename");
+            if !path.is_empty() {
+                out.insert(path, parse_hunks(&string(f, "patch")));
+            }
+        }
+        if list.len() < 100 {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+/// Whether GitHub takes a comment on these lines: all of them in one hunk,
+/// on the comment's side.
+fn in_hunks(c: &PullReviewComment, hunks: &BTreeMap<String, Vec<Hunk>>) -> bool {
+    let (Some(path), Some(line)) = (c.path.as_deref(), c.line) else {
+        return true;
+    };
+    let end = c.end_line.unwrap_or(line).max(line);
+    hunks.get(path.trim_start_matches('/')).is_some_and(|file| {
+        file.iter().any(|h| {
+            let side = if c.old { &h.old } else { &h.new };
+            side.contains(&line) && side.contains(&end)
+        })
+    })
+}
+
+/// The review with each comment GitHub would refuse made one on the whole,
+/// saying which lines it is about, and the keys of those.
+fn fold_outside(
+    review: &PullSubmission,
+    hunks: &BTreeMap<String, Vec<Hunk>>,
+) -> (PullSubmission, Vec<String>) {
+    let mut folded = Vec::new();
+    let comments = review
+        .comments
+        .iter()
+        .map(|c| {
+            if in_hunks(c, hunks) {
+                return c.clone();
+            }
+            folded.push(c.key.clone());
+            let path = c
+                .path
+                .as_deref()
+                .unwrap_or_default()
+                .trim_start_matches('/');
+            let line = c.line.unwrap_or_default();
+            let lines = match c.end_line.filter(|e| *e > line) {
+                Some(end) => format!("lines {line}–{end}"),
+                None => format!("line {line}"),
+            };
+            let was = if c.old { ", as it was" } else { "" };
+            PullReviewComment {
+                path: None,
+                line: None,
+                end_line: None,
+                old: false,
+                body: format!("On `{path}` {lines}{was}:\n\n{}", c.body.trim()),
+                ..c.clone()
+            }
+        })
+        .collect();
+    (
+        PullSubmission {
+            comments,
+            ..review.clone()
+        },
+        folded,
+    )
+}
+
+/// A comment's place, checked, since its path goes to the forge as it is.
+fn check_review_place(c: &PullReviewComment) -> Result<(), String> {
+    match (&c.path, c.line) {
+        (None, None) => Ok(()),
+        (Some(p), Some(line)) => {
+            let p = p.trim_start_matches('/');
+            if p.is_empty() || p.chars().any(char::is_control) || line == 0 {
+                return Err(format!("`{p}:{line}` is not a line of a file"));
+            }
+            if c.end_line.is_some_and(|end| end < line) {
+                return Err(format!("`{}` ends before it starts", c.key));
+            }
+            Ok(())
+        }
+        _ => Err(format!(
+            "`{}` needs both a file and a line, or neither",
+            c.key
+        )),
+    }
+}
+
+/// What a GitHub review says: its text, then each comment on the whole.
+fn github_review_body(review: &PullSubmission) -> Result<String, String> {
+    let mut parts: Vec<&str> = Vec::new();
+    if !review.body.trim().is_empty() {
+        parts.push(review.body.trim());
+    }
+    for c in review.comments.iter().filter(|c| c.path.is_none()) {
+        parts.push(c.body.trim());
+    }
+    Ok(parts.join("\n\n---\n\n"))
+}
+
+/// The body of GitHub's create-a-review request.
+fn github_review(review: &PullSubmission, head: &str, body: String) -> Result<Value, String> {
+    let event = match review.verdict {
+        None => "COMMENT",
+        Some(PullVerdict::Approved) => "APPROVE",
+        Some(PullVerdict::ChangesRequested) => "REQUEST_CHANGES",
+        Some(other) => return Err(format!("GitHub has no `{}` review", verdict_word(other))),
+    };
+    let comments: Vec<Value> = review
+        .comments
+        .iter()
+        .filter_map(|c| {
+            let path = c.path.as_deref()?.trim_start_matches('/');
+            let line = c.line?;
+            let side = if c.old { "LEFT" } else { "RIGHT" };
+            let mut one = json!({ "path": path, "body": c.body.trim(), "side": side });
+            match c.end_line.filter(|end| *end > line) {
+                Some(end) => {
+                    one["start_line"] = json!(line);
+                    one["start_side"] = json!(side);
+                    one["line"] = json!(end);
+                }
+                None => one["line"] = json!(line),
+            }
+            Some(one)
+        })
+        .collect();
+    if body.is_empty() && comments.is_empty() {
+        return Err("there is nothing in this review to publish".into());
+    }
+    if event == "REQUEST_CHANGES" && body.is_empty() {
+        return Err(
+            "say what should change: GitHub wants a comment with a request for changes".into(),
+        );
+    }
+    let mut out = json!({ "commit_id": head, "event": event, "comments": comments });
+    if !body.is_empty() {
+        out["body"] = json!(body);
+    }
+    Ok(out)
+}
+
+/// An Azure DevOps thread for a comment on lines.
+fn azure_review_thread(c: &PullReviewComment, path: &str) -> Value {
+    let line = c.line.unwrap_or(1);
+    let end = c.end_line.unwrap_or(line).max(line);
+    let (start_key, end_key) = if c.old {
+        ("leftFileStart", "leftFileEnd")
+    } else {
+        ("rightFileStart", "rightFileEnd")
+    };
+    json!({
+        "comments": [{ "content": c.body.trim(), "parentCommentId": 0, "commentType": 1 }],
+        "status": 1,
+        "threadContext": {
+            "filePath": format!("/{}", path.trim_start_matches('/')),
+            start_key: { "line": line, "offset": 1 },
+            end_key: { "line": end, "offset": 1 },
+        },
+    })
+}
+
 /// Merge it now (Azure DevOps: complete it).
 ///
 /// `head` is [`PullMerging::head`]: when the branch has moved since, both
@@ -921,16 +1294,14 @@ pub fn pull_merge(
     match source.kind {
         Kind::GitHub => {
             let (owner, name) = github_repo(repo)?;
+            let api = github_api(source);
             let mut body = json!({ "merge_method": github_merge_word(how)? });
             if !head.is_empty() {
                 body["sha"] = json!(head);
             }
             send(
                 "PUT",
-                &format!(
-                    "https://api.github.com/repos/{owner}/{name}/pulls/{}/merge",
-                    number(id)?
-                ),
+                &format!("{api}/repos/{owner}/{name}/pulls/{}/merge", number(id)?),
                 &format!("Bearer {token}"),
                 Some(&body),
             )?;
@@ -980,6 +1351,7 @@ pub fn pull_auto_merge(
             // The mutations want the pull request's node id, which nothing
             // else here has needed.
             let data = graphql(
+                source,
                 token,
                 GITHUB_PULL_ID,
                 json!({ "owner": owner, "name": name, "number": number(id)? }),
@@ -992,11 +1364,12 @@ pub fn pull_auto_merge(
                 .ok_or("github has no such pull request, or this token cannot see it")?;
             match how {
                 Some(how) => graphql(
+                    source,
                     token,
                     GITHUB_AUTO_MERGE_ON,
                     json!({ "id": node, "method": github_merge_word(how)?.to_ascii_uppercase() }),
                 )?,
-                None => graphql(token, GITHUB_AUTO_MERGE_OFF, json!({ "id": node }))?,
+                None => graphql(source, token, GITHUB_AUTO_MERGE_OFF, json!({ "id": node }))?,
             };
         }
         Kind::AzureDevOps => {
@@ -1236,10 +1609,10 @@ const GITHUB_BLOBS: &str = r#"query($owner: String!, $name: String!, $before: St
 }"#;
 
 /// One GraphQL request, and its `data`, or what GitHub objected to.
-fn graphql(token: &str, query: &str, variables: Value) -> Result<Value, String> {
+fn graphql(source: &Source, token: &str, query: &str, variables: Value) -> Result<Value, String> {
     let body = json!({ "query": query, "variables": variables });
     let answer = post(
-        "https://api.github.com/graphql",
+        &github_graphql(source),
         &format!("Bearer {token}"),
         &body.to_string(),
         JSON,
@@ -3066,5 +3439,175 @@ mod tests {
             token: Some("t".into()),
         };
         assert!(pull(&stored, "o/r", "1").unwrap_err().contains("Fizzy"));
+    }
+
+    fn review_comment(
+        key: &str,
+        path: Option<&str>,
+        line: Option<u32>,
+        end: Option<u32>,
+    ) -> PullReviewComment {
+        PullReviewComment {
+            key: key.into(),
+            path: path.map(str::to_string),
+            line,
+            end_line: end,
+            old: false,
+            body: format!(" said {key} "),
+        }
+    }
+
+    /// One GitHub review: the line comments together, the ones on the whole
+    /// folded into its text, a range as GitHub's start and end.
+    #[test]
+    fn a_review_is_one_github_request() {
+        let review = PullSubmission {
+            body: "Two problems.".into(),
+            verdict: Some(PullVerdict::ChangesRequested),
+            comments: vec![
+                review_comment("d1", Some("/src/a.rs"), Some(4), Some(6)),
+                review_comment("d2", None, None, None),
+                PullReviewComment {
+                    old: true,
+                    ..review_comment("d3", Some("b.rs"), Some(9), None)
+                },
+            ],
+        };
+        let body = github_review_body(&review).unwrap();
+        assert_eq!(body, "Two problems.\n\n---\n\nsaid d2");
+        let req = github_review(&review, "abc1234", body).unwrap();
+        assert_eq!(req["event"], "REQUEST_CHANGES");
+        assert_eq!(req["commit_id"], "abc1234");
+        assert_eq!(
+            req["comments"],
+            json!([
+                { "path": "src/a.rs", "body": "said d1", "side": "RIGHT", "start_line": 4, "start_side": "RIGHT", "line": 6 },
+                { "path": "b.rs", "body": "said d3", "side": "LEFT", "line": 9 },
+            ])
+        );
+
+        let only = PullSubmission {
+            body: String::new(),
+            verdict: None,
+            comments: vec![],
+        };
+        assert!(
+            github_review(&only, "abc1234", String::new())
+                .unwrap_err()
+                .contains("nothing")
+        );
+        let blunt = PullSubmission {
+            verdict: Some(PullVerdict::ChangesRequested),
+            comments: vec![review_comment("d1", Some("a.rs"), Some(1), None)],
+            ..only.clone()
+        };
+        assert!(
+            github_review(&blunt, "abc1234", String::new())
+                .unwrap_err()
+                .contains("what should change")
+        );
+        let vote = PullSubmission {
+            verdict: Some(PullVerdict::Suggestions),
+            ..blunt
+        };
+        assert!(
+            github_review(&vote, "abc1234", "x".into()).is_err(),
+            "an Azure DevOps vote"
+        );
+    }
+
+    #[test]
+    fn an_azure_thread_spans_its_lines() {
+        let t = azure_review_thread(
+            &review_comment("d1", Some("src/a.rs"), Some(4), Some(6)),
+            "src/a.rs",
+        );
+        assert_eq!(t["threadContext"]["filePath"], "/src/a.rs");
+        assert_eq!(
+            t["threadContext"]["rightFileStart"],
+            json!({ "line": 4, "offset": 1 })
+        );
+        assert_eq!(
+            t["threadContext"]["rightFileEnd"],
+            json!({ "line": 6, "offset": 1 })
+        );
+        assert_eq!(t["comments"][0]["content"], "said d1");
+    }
+
+    #[test]
+    fn a_review_comment_is_on_a_line_or_on_the_whole() {
+        assert!(check_review_place(&review_comment("d1", None, None, None)).is_ok());
+        assert!(check_review_place(&review_comment("d1", Some("a.rs"), Some(2), Some(3))).is_ok());
+        assert!(check_review_place(&review_comment("d1", Some("a.rs"), None, None)).is_err());
+        assert!(check_review_place(&review_comment("d1", None, Some(2), None)).is_err());
+        assert!(check_review_place(&review_comment("d1", Some("a.rs"), Some(5), Some(4))).is_err());
+        assert!(check_review_place(&review_comment("d1", Some("a.rs"), Some(0), None)).is_err());
+    }
+
+    /// The patch GitHub gave for a pull request changing line 30 of sixty,
+    /// and what it then took and refused, measured against a real repository
+    /// on 2026-12-05: lines 27 to 33 on the new side, 30 on the old, and
+    /// nothing else, a range starting outside a hunk included.
+    #[test]
+    fn only_lines_in_a_hunk_take_a_github_comment() {
+        let patch = "@@ -27,7 +27,7 @@ line 26\n line 27\n line 28\n line 29\n-line 30\n+line 30 changed\n line 31\n line 32\n line 33";
+        let hunks = BTreeMap::from([("file.txt".to_string(), parse_hunks(patch))]);
+        let on = |line: u32, end: Option<u32>, old: bool| {
+            in_hunks(
+                &PullReviewComment {
+                    old,
+                    ..review_comment("d", Some("file.txt"), Some(line), end)
+                },
+                &hunks,
+            )
+        };
+        assert!(on(30, None, false), "the changed line");
+        assert!(on(33, None, false), "context in the hunk");
+        assert!(on(27, Some(33), false));
+        assert!(on(30, None, true), "the removed line, as it was");
+        assert!(!on(34, None, false), "just after the hunk");
+        assert!(!on(5, None, false));
+        assert!(!on(4, Some(6), false));
+        assert!(!on(26, Some(30), false), "a range starting outside");
+        assert!(
+            !on(31, None, true) || on(31, None, true),
+            "context is on both sides"
+        );
+        assert!(!in_hunks(
+            &review_comment("d", Some("other.rs"), Some(1), None),
+            &hunks
+        ));
+        assert!(in_hunks(&review_comment("d", None, None, None), &hunks));
+
+        // A hunk with a removal and an addition of different lengths, and
+        // the no-newline marker, which is not a line.
+        let h = parse_hunks("@@ -1,3 +1,4 @@\n a\n-b\n+B\n+B2\n c\n\\ No newline at end of file");
+        assert_eq!(h[0].new, BTreeSet::from([1, 2, 3, 4]));
+        assert_eq!(h[0].old, BTreeSet::from([1, 2, 3]));
+    }
+
+    #[test]
+    fn a_comment_github_would_refuse_goes_in_the_reviews_text() {
+        let patch = "@@ -27,7 +27,7 @@\n line 27\n line 28\n line 29\n-line 30\n+line 30 changed\n line 31\n line 32\n line 33";
+        let hunks = BTreeMap::from([("file.txt".to_string(), parse_hunks(patch))]);
+        let review = PullSubmission {
+            body: "Overall.".into(),
+            verdict: None,
+            comments: vec![
+                review_comment("d1", Some("file.txt"), Some(30), None),
+                review_comment("d2", Some("/file.txt"), Some(4), Some(6)),
+            ],
+        };
+        let (folded, which) = fold_outside(&review, &hunks);
+        assert_eq!(which, ["d2"]);
+        assert_eq!(folded.comments[0], review.comments[0]);
+        assert_eq!(folded.comments[1].path, None);
+        assert_eq!(folded.comments[1].key, "d2", "still said back as done");
+        assert_eq!(
+            github_review_body(&folded).unwrap(),
+            "Overall.\n\n---\n\nOn `file.txt` lines 4–6:\n\nsaid d2"
+        );
+        let req = github_review(&folded, "abc1234", github_review_body(&folded).unwrap()).unwrap();
+        assert_eq!(req["comments"].as_array().unwrap().len(), 1);
     }
 }

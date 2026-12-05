@@ -26,6 +26,17 @@ use serde_json::{Value, json};
 
 pub const DEFAULT_BASE: &str = "https://api.gethura.app";
 
+/// Where a new sign-in goes: [`DEFAULT_BASE`], or `HURA_CLOUD_BASE` for a
+/// hura cloud of your own, a local one while developing the service. A
+/// session keeps the base it was signed in at.
+pub fn sign_in_base() -> String {
+    std::env::var("HURA_CLOUD_BASE")
+        .ok()
+        .map(|b| b.trim().trim_end_matches('/').to_string())
+        .filter(|b| !b.is_empty())
+        .unwrap_or_else(|| DEFAULT_BASE.to_string())
+}
+
 /// This machine signed in to an account.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Session {
@@ -254,7 +265,7 @@ impl Cloud {
     /// Emails a six-digit code to `email`.
     pub fn send_code(&self, email: &str) -> Result<(), Failure> {
         self.request(
-            DEFAULT_BASE,
+            &sign_in_base(),
             "POST",
             "/v1/sign-in/email",
             None,
@@ -278,7 +289,7 @@ impl Cloud {
             "device": { "name": device, "platform": platform },
         });
         let signed: Signed = parse(&self.request(
-            DEFAULT_BASE,
+            &sign_in_base(),
             "POST",
             "/v1/sign-in/email/verify",
             None,
@@ -314,7 +325,7 @@ impl Cloud {
             "device": { "name": device, "platform": platform },
         });
         let started: Value = parse(&self.request(
-            DEFAULT_BASE,
+            &sign_in_base(),
             "POST",
             "/v1/sign-in/apple/start",
             None,
@@ -370,7 +381,7 @@ impl Cloud {
         }
         let body = json!({ "secret": secret, "code": code });
         let finished: Finished = parse(&self.request(
-            DEFAULT_BASE,
+            &sign_in_base(),
             "POST",
             "/v1/sign-in/apple/finish",
             None,
@@ -383,7 +394,7 @@ impl Cloud {
     /// A device the service just signed in, kept here as `email`.
     fn signed(&self, signed: Signed, email: String) -> Result<Session, Failure> {
         let session = Session {
-            base: DEFAULT_BASE.into(),
+            base: sign_in_base(),
             email,
             account: signed.account,
             device: signed.device,
@@ -393,7 +404,7 @@ impl Cloud {
             // Signed in on the service with nowhere to keep it: sign that
             // device straight back out rather than leave one nothing can use.
             let _ = self.request(
-                DEFAULT_BASE,
+                &sign_in_base(),
                 "POST",
                 "/v1/sign-out",
                 Some(&signed.access_token),

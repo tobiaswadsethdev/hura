@@ -23,6 +23,32 @@ struct TrackerCoreTests {
         }
     }
 
+    /// A Jira tracker's review queue comes and goes through an edit here
+    /// unchanged, and a pull request it brought carries its ticket.
+    @Test func keepsAReviewQueueAndReadsTheTicketItHandedOut() throws {
+        let json = #"""
+        {"kind":"jira","name":"work","site":"https://acme.atlassian.net","email":"you@example.com",
+         "hide_created":false,"jql_filters":[],
+         "review":{"ready":"Ready for Review","picked":"Review","reviewer":"Responsible Reviewer","scope":"project = WEB"}}
+        """#
+        let source = try JSONDecoder().decode(TrackerSource.self, from: Data(json.utf8))
+        #expect(source.review == ReviewQueue(scope: "project = WEB"))
+        let again = try JSONDecoder().decode(TrackerSource.self, from: JSONEncoder().encode(source))
+        #expect(again == source)
+        let old = try JSONDecoder().decode(TrackerSource.self, from: Data(#"{"kind":"jira"}"#.utf8))
+        #expect(old.review == nil)
+
+        let pull = #"""
+        {"tracker":"ado","kind":"azure-dev-ops","id":"7","key":"!7","title":"T","url":"u","repo":"web",
+         "repo_url":"r","relation":"matched","review_requested":false,"author":"Ada","branch":"b","base":"main",
+         "draft":false,"fork":false,"conflicts":false,"checks":null,"review":null,"comments":null,"updated":null,
+         "ticket":{"tracker":"work","kind":"jira","id":"WEB-7","key":"WEB-7","url":"https://acme.atlassian.net/browse/WEB-7","repo":null}}
+        """#
+        let p = try JSONDecoder().decode(PullRequestSummary.self, from: Data(pull.utf8))
+        #expect(p.ticket?.key == "WEB-7")
+        #expect(p.relation == "matched")
+    }
+
     @Test func comparesRepositoriesWhateverTheirSpelling() {
         #expect(bareRepo("git@github.com:Tobias/Hura.git") == bareRepo("https://github.com/tobias/hura"))
         #expect(bareRepo("https://org@dev.azure.com/org/p/_git/r") == "dev.azure.com/org/p/_git/r")

@@ -12,6 +12,9 @@ import type { CloudDevice } from "./gen/CloudDevice";
 import type { CloudStatus } from "./gen/CloudStatus";
 import type { ChatEntry } from "./gen/ChatEntry";
 import type { Comment } from "./gen/Comment";
+import type { Review } from "./gen/Review";
+import type { ReviewChange } from "./gen/ReviewChange";
+import type { ReviewDraft } from "./gen/ReviewDraft";
 import type { FailureKind } from "./gen/FailureKind";
 import type { Inbox } from "./gen/Inbox";
 import type { Issue } from "./gen/Issue";
@@ -22,6 +25,8 @@ import type { PullFile } from "./gen/PullFile";
 import type { PullFiles } from "./gen/PullFiles";
 import type { PullLine } from "./gen/PullLine";
 import type { PullVerdict } from "./gen/PullVerdict";
+import type { PullPublished } from "./gen/PullPublished";
+import type { PullSubmission } from "./gen/PullSubmission";
 import type { EditForm } from "./gen/EditForm";
 import type { FieldChange } from "./gen/FieldChange";
 import type { Transition } from "./gen/Transition";
@@ -265,6 +270,10 @@ export const api = {
   // Answers with the message, empty when there was nothing new to say.
   sendPullComments: (server: string, name: string, tracker: string, repo: string, id: string) =>
     invoke<string>("send_pull_comments", { server, name, tracker, repo, id }),
+  /// A review session's drafts, as its agent filed them and you changed them.
+  review: (server: string, name: string) => invoke<Review>("review", { server, name }),
+  changeReview: (server: string, name: string, change: ReviewChange) =>
+    invoke<ReviewDraft | null>("change_review", { server, name, change }),
 
   // Projects: the repositories someone has decided to work on, which is what
   // the tree groups worktrees under.
@@ -377,6 +386,9 @@ export const api = {
     invoke<Transition[]>("transitions", { tracker, key }),
   transition: (tracker: string, key: string, id: string) =>
     invoke<void>("transition", { tracker, key, id }),
+  /// Pick a ticket's review off a Jira tracker's review queue: you as its
+  /// reviewer, and the ticket moved on.
+  reviewPick: (tracker: string, key: string) => invoke<void>("review_pick", { tracker, key }),
   addComment: (tracker: string, key: string, markdown: string) =>
     invoke<void>("add_comment", { tracker, key, markdown }),
   editComment: (tracker: string, key: string, id: string, markdown: string) =>
@@ -418,6 +430,10 @@ export const api = {
     invoke<void>("pull_resolve", { tracker, id, thread, resolved }),
   pullVote: (tracker: string, repo: string, id: string, verdict: PullVerdict, body: string) =>
     invoke<void>("pull_vote", { tracker, repo, id, verdict, body }),
+  /// A review with its comments, published in one go. Says which comments
+  /// are on the forge, and why it stopped if it did.
+  pullReview: (tracker: string, repo: string, id: string, review: PullSubmission) =>
+    invoke<PullPublished>("pull_review", { tracker, repo, id, review }),
   pullMerge: (tracker: string, repo: string, id: string, how: PullMerge, head: string | null, deleteBranch: boolean) =>
     invoke<void>("pull_merge", { tracker, repo, id, how, head, deleteBranch }),
   pullAutoMerge: (tracker: string, repo: string, id: string, how: PullMerge | null, deleteBranch: boolean) =>

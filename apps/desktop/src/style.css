@@ -1091,6 +1091,13 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
   .inbox-row .inbox-start:focus-visible { opacity: 1; }
 }
 
+/* The Jira ticket that handed out a review, and picking it: Pick sits where
+   Start would, and Start moves along beside it once there is a Pick. */
+.inbox-ticket { font-family: var(--font-mono); font-size: 10.5px; color: var(--dim); }
+.inbox-pick { margin-left: auto; padding: 1px 8px; font-size: 11px; }
+.inbox-pick + .inbox-start { margin-left: 0; }
+.inbox-refused { margin: 2px 0 0; font-size: 11px; color: var(--bad); }
+
 /* A pull request's top line: the forge's mark, repository and number, and on
    the right its checks and where its reviews stand. */
 .inbox-pull-mark { flex: none; width: 13px; height: 13px; color: var(--ok); }
@@ -2807,6 +2814,14 @@ img.zoomable { cursor: zoom-in; }
 .panel .tracker-filter input { width: 140px; }
 .panel .tracker-filter input.jql { flex: 1; width: auto; font-family: var(--font-mono); font-size: 12px; }
 .panel .tracker-shows > button.add-filter { display: inline-flex; gap: 4px; align-items: center; margin-top: 4px; }
+/* A review queue: two statuses and a field, side by side, and its scope
+   across the row like a filter's query. */
+.panel .tracker-shows > label.tick + label.tick,
+.panel .tracker-shows > button.add-filter + label.tick { margin-top: 12px; }
+.panel .tracker-review { display: grid; grid-template-columns: repeat(3, minmax(0, 180px)); gap: 6px 10px; max-width: 72ch; }
+.panel .tracker-review label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.panel .tracker-review label:last-child { grid-column: 1 / -1; }
+.panel .tracker-review input.jql { font-family: var(--font-mono); font-size: 12px; }
 .panel .tracker-shows .setting-actions { margin-top: 8px; }
 .panel .tracker-shows .setting-actions .unsaved { margin-right: auto; }
 
@@ -4769,3 +4784,178 @@ p.chat-quiet { margin: 0; font-size: 12px; }
   margin: 4px auto 0;
   padding: 0 calc(var(--lane-gutter) + 8px);
 }
+
+/* A review's drafts: cards between a file's lines and over the files, how
+   much each matters said by the chip in its head. */
+.draft-card {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--card-line);
+  border-radius: var(--r-md);
+  background: var(--card-rest);
+}
+.draft-card.dismissed { opacity: 0.55; }
+.draft-card .comment-head { flex-wrap: wrap; row-gap: 4px; min-width: 0; }
+.draft-card .comment-tools { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
+.draft-card:not(:hover):not(:focus-within) .comment-tools { opacity: 0.4; }
+.draft-severity {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  border: 1px solid currentColor;
+}
+.draft-severity.blocking { color: var(--bad); }
+.draft-severity.risk { color: var(--attention); }
+.draft-severity.nit { color: var(--dimmer); }
+.draft-severity.question { color: var(--accent); }
+.draft-where { font-family: var(--font-mono); font-size: 11px; color: var(--dim); }
+/* The severity is its own control while the draft can change. */
+button.draft-severity, .draft-severity button { background: none; font: inherit; font-size: 10.5px; color: inherit; padding: 0 2px 0 6px; min-height: 0; height: 18px; }
+.draft-thread { list-style: none; margin: 8px 0 0; padding: 6px 0 0 10px; border-top: 1px solid var(--line); }
+.draft-thread li { margin: 4px 0; font-size: 12.5px; }
+.draft-thread li.pending { color: var(--dimmer); font-style: italic; }
+.draft-thread-who { display: block; font-size: 11px; color: var(--dim); }
+.draft-thread li.agent .draft-thread-who { color: var(--accent); }
+/* The same in a card's head, beside its severity. */
+.draft-by { display: inline; }
+.draft-by.agent { color: var(--accent); }
+.draft-ask { margin-top: 6px; }
+.draft-publish .comment-compose-actions { align-items: center; }
+.draft-said { margin-right: auto; }
+.pull-file-drafts { flex: none; color: var(--accent); font-size: 11px; }
+.draft-outdated { color: var(--attention); }
+.draft-behind { display: flex; align-items: center; gap: 10px; }
+.draft-behind > span { flex: 1; }
+
+/* Between the lines of the diff: Monaco's view zone, and the card in it,
+   level with the code rather than its margin. */
+.draft-zone { z-index: 1; }
+.draft-zone-card { box-sizing: border-box; padding: 4px 8px 4px 8px; font: 13px/1.5 var(--font-ui); white-space: normal; letter-spacing: normal; }
+.draft-zone-card .draft-card { margin: 0; background: var(--surface); }
+/* A draft's lines, marked as a thread's are: a neutral tint and a mark in
+   the margin, the card under them saying the rest. */
+.drafted-line { background: rgb(var(--fg) / 0.05); }
+.drafted-glyph { background: var(--dim); width: 3px !important; margin-left: 3px; }
+
+/* ------------------------------------------------------------------------- */
+/* a pull request, full screen: where a worktree would be                    */
+/* ------------------------------------------------------------------------- */
+
+.pull-screen { min-height: 0; overflow: hidden; outline: none; }
+.pull-screen-head { gap: 8px; }
+.pull-screen-head .detail-mark { flex: none; width: 15px; height: 15px; }
+.pull-screen-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pull-screen-facts {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 0 20px 10px;
+  font-size: 12px;
+  color: var(--dim);
+}
+.pull-screen-facts .pull-branches { display: inline-flex; align-items: center; gap: 6px; }
+.pull-screen-facts .pull-branches code { font-family: var(--font-mono); font-size: 11.5px; color: var(--text); }
+.pull-screen-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.pull-screen-note { margin: 0 20px 8px; }
+.pull-screen .pull-tabs { position: static; flex: none; margin: 0; padding: 0 14px; background: none; }
+.pull-tabs .count.drafts { color: var(--accent); }
+.pull-screen-body { flex: 1; min-height: 0; overflow-y: auto; }
+.pull-screen-body.files { overflow: hidden; display: flex; }
+/* Reading: the overview and the conversation at a width text reads at. */
+.pull-reading { max-width: 880px; margin: 0 auto; padding: 4px 24px 40px; }
+/* The tabs' own rule is the line over the first section. */
+.pull-reading > :first-child > .ticket-section:first-child,
+.pull-reading > .ticket-section:first-child { border-top: 0; }
+/* The review session's conversation, as a worktree's chat fills its column. */
+.pull-screen-body.agent { overflow: hidden; display: flex; flex-direction: column; }
+.pull-screen-body.agent > * { flex: 1; min-height: 0; }
+
+/* The files: their tree, and every diff in one scroll beside it. */
+.pull-files-host { flex: 1; min-width: 0; display: flex; }
+.pull-files-host[hidden] { display: none; }
+.pull-files-view { flex: 1; min-width: 0; display: flex; }
+/* Waiting for the list, or nothing in it: in the middle of the room. */
+.pull-files-alone { flex: 1; display: flex; align-items: center; justify-content: center; }
+.pull-file-tree {
+  flex: 0 0 260px;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 10px 6px 24px;
+  border-right: 1px solid var(--line);
+}
+.pull-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pull-tree-row:hover { background: var(--hover); }
+.pull-tree-row.on { background: var(--selected); }
+.pull-tree-row .twist { width: 14px; flex: none; display: inline-flex; color: var(--dimmer); }
+.pull-tree-row .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pull-tree-row.deleted .label { text-decoration: line-through; color: var(--dim); }
+.pull-tree-row.added .label { color: var(--ok); }
+.pull-tree-row .pull-size { flex: none; font-size: 10.5px; }
+.pull-diffs { flex: 1; min-width: 0; overflow-y: auto; padding: 12px 20px 60vh; }
+.pull-file-section { margin-bottom: 18px; }
+.pull-file-section > .pull-file-head {
+  position: sticky;
+  top: -12px;
+  z-index: 2;
+  padding: 8px 0;
+  background: var(--bg);
+}
+.pull-file-section .pull-monaco { height: auto; min-height: 40px; }
+.pull-file-waiting { border: 1px dashed var(--line); border-radius: var(--r-md); }
+
+/* The review as a whole, over the files. */
+.review-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--card-line);
+  border-radius: var(--r-md);
+  background: var(--card-rest);
+}
+.review-bar-line { display: flex; align-items: center; gap: 8px; }
+.review-bar-line .section-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.review-bar-twist { display: inline-block; width: 10px; color: var(--dim); transition: transform 120ms; }
+.review-bar-twist.open { transform: rotate(90deg); }
+.review-bar-said { flex: 1; min-width: 0; font-size: 12px; }
+.review-bar-gap { flex: 1; }
+.whole-drafts { margin-bottom: 14px; }
+.whole-drafts > button.quiet { margin-top: 2px; }
+/* A select in a line of other things is as wide as what it says. */
+.review-bar .select-trigger, .draft-card .comment-head .select-trigger { flex: none; width: auto; }
+.review-bar-line .section-toggle, .review-bar-line .count { white-space: nowrap; }
+/* Who wrote it, beside how much it matters; the tools at the far end. */
+.draft-card .comment-head { gap: 8px; }
+.draft-card .comment-head .comment-when { margin-left: 0; }

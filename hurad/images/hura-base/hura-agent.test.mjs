@@ -35,7 +35,17 @@ import {
   uploadName,
   usagePayload,
   sessionOptions,
+  Review,
+  REVIEW_SERVER,
+  REVIEW_TOOLS,
+  askMessage,
+  reviewOptions,
+  reviewPath,
+  recheckMessage,
 } from "./hura-agent.mjs";
+import { spawn } from "node:child_process";
+import net from "node:net";
+import { fileURLToPath } from "node:url";
 
 /// A conversation as the aggregate functions see one.
 function conversation(over = {}) {
@@ -651,4 +661,157 @@ test("a fork carries on the parent's session under its own id, cut where asked",
   });
   // Once it has run, it is its own session, resumed as any other.
   assert.deepEqual(sessionOptions({ session: "b", resumable: true, fork: { session: "a", at: "m1" } }), { resume: "b" });
+});
+
+// ------------------------------------------------------------------ review
+
+/// A session made to review a pull request: its `review.json`, and a clock.
+function reviewing(lines = () => ({ head: "abc1234", excerpt: "let x = 1;" })) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hura-review-"));
+  fs.writeFileSync(path.join(dir, "review.json"), JSON.stringify({ key: "!7", url: "https://x/pull/7" }));
+  let t = 1000;
+  return { dir, review: new Review(dir, { now: () => t++, lines }) };
+}
+
+test("a session not made to review has no review", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hura-review-"));
+  assert.equal(new Review(dir).on, false);
+});
+
+test("the agent files drafts on lines and on the whole, and they are kept", () => {
+  const { dir, review } = reviewing();
+  assert.equal(review.on, true);
+  assert.equal(
+    review.tool("propose_comment", { path: "./src/a.rs", line: 4, end_line: 6, severity: "blocking", body: " Off by one. " }),
+    "Filed d1 on src/a.rs:4-6.",
+  );
+  assert.equal(review.tool("propose_comment", { severity: "nit", body: "No tests for the retry." }), "Filed d2 on the whole pull request.");
+  const [a, b] = review.drafts;
+  assert.deepEqual(
+    { path: a.path, line: a.line, end_line: a.end_line, side: a.side, body: a.body, origin: a.origin, head: a.head, excerpt: a.excerpt },
+    { path: "src/a.rs", line: 4, end_line: 6, side: "new", body: "Off by one.", origin: "agent", head: "abc1234", excerpt: "let x = 1;" },
+  );
+  assert.equal(b.path, null);
+  assert.equal(b.excerpt, null, "no lines to quote");
+
+  const again = new Review(dir);
+  assert.deepEqual(again.drafts, review.drafts);
+  assert.equal(again.add({ body: "Mine." }, "you").id, "d3", "numbering carries on");
+});
+
+test("a draft's place is checked", () => {
+  const { review } = reviewing();
+  const refused = (input) => assert.throws(() => review.add({ body: "x", ...input }, "agent"));
+  refused({ path: "../etc/passwd", line: 1 });
+  refused({ path: "/abs", line: 1 });
+  refused({ path: "a.rs" });
+  refused({ line: 3 });
+  refused({ path: "a.rs", line: 5, end_line: 4 });
+  refused({ path: "a.rs", line: 0 });
+  refused({ path: "a.rs", line: 1, side: "left" });
+  refused({ path: "a.rs", line: 1, severity: "terrible" });
+  assert.throws(() => review.add({ body: "  " }, "agent"), /something to say/);
+  assert.equal(review.add({ path: "a.rs", line: 2, end_line: 2, body: "x" }, "agent").end_line, null, "one line is one line");
+  assert.equal(review.drafts.length, 1);
+  assert.deepEqual(reviewPath("a\\b.rs"), { path: "a/b.rs" });
+});
+
+test("your edits mark a draft edited, and only you dismiss one", () => {
+  const { review } = reviewing();
+  review.tool("propose_comment", { path: "a.rs", line: 1, severity: "risk", body: "Hmm." });
+  review.tool("update_draft", { id: "d1", body: "Clearer.", state: "dismissed" });
+  assert.equal(review.drafts[0].body, "Clearer.");
+  assert.equal(review.drafts[0].state, "draft", "the agent cannot dismiss");
+  assert.equal(review.drafts[0].edited, false, "the agent's own change");
+  assert.throws(() => review.update("d1", { state: "dismissed" }, "agent"), /only you/);
+
+  review.update("d1", { severity: "nit" }, "you");
+  assert.equal(review.drafts[0].edited, true);
+  review.update("d1", { state: "dismissed" }, "you");
+  assert.equal(review.drafts[0].state, "dismissed");
+  review.update("d1", { state: "draft" }, "you");
+  review.published("d1", { id: "c-9" });
+  assert.throws(() => review.update("d1", { body: "late" }, "you"), /on the pull request already/);
+});
+
+test("a question goes on the draft, and the message says how to answer", () => {
+  const { review } = reviewing();
+  review.tool("propose_comment", { path: "src/a.rs", line: 4, severity: "blocking", body: "Off by one.\nSee the loop." });
+  const d = review.reply("d1", "Are you sure? The range is inclusive.", "you");
+  assert.equal(
+    askMessage(d, "Are you sure? The range is inclusive."),
+    "About review draft d1 (src/a.rs:4, blocking):\n\n> Off by one.\n> See the loop.\n\nAre you sure? The range is inclusive.\n\nAnswer with reply_on_draft on d1, and update_draft if the answer changes it.",
+  );
+  review.tool("reply_on_draft", { id: "d1", text: "You are right, withdrawn." });
+  assert.deepEqual(review.drafts[0].thread.map((t) => t.by), ["you", "agent"]);
+  const listed = JSON.parse(review.tool("list_drafts"));
+  assert.deepEqual(listed[0].thread, ["you: Are you sure? The range is inclusive.", "agent: You are right, withdrawn."]);
+});
+
+test("the summary keeps one verdict", () => {
+  const { review } = reviewing();
+  assert.throws(() => review.tool("summarize", { body: "ok", verdict: "lgtm" }), /verdict/);
+  review.tool("summarize", { body: "Looks fine.", verdict: "comment" });
+  review.tool("summarize", { body: "Two problems.", verdict: "request-changes" });
+  assert.equal(review.view().summary.verdict, "request-changes");
+  assert.equal(review.view().pull.key, "!7");
+});
+
+test("a review session's agent is given the tools and told how to use them", () => {
+  const options = reviewOptions({ port: 47999, hura: "/sandbox/.hura" }, "/h/hura-agent.mjs");
+  const server = options.mcpServers[REVIEW_SERVER];
+  assert.deepEqual(server.args, ["/h/hura-agent.mjs", "review-mcp"]);
+  assert.equal(server.env.HURA_AGENT_PORT, "47999");
+  assert.match(options.systemPrompt.append, /propose_comment/);
+  assert.equal(options.systemPrompt.preset, "claude_code");
+});
+
+/// The MCP server as Claude Code runs it, against a stand-in host that
+/// answers every tool call by echoing what it was asked.
+test("the review tools speak MCP on stdio and hand each call to the host", async () => {
+  const asked = [];
+  const host = net.createServer((socket) => {
+    socket.once("data", (chunk) => {
+      const req = JSON.parse(chunk.toString().trim());
+      asked.push(req);
+      socket.end(JSON.stringify({ t: "done", text: `did ${req.tool}` }) + "\n");
+    });
+  });
+  await new Promise((r) => host.listen(0, "127.0.0.1", r));
+  const port = host.address().port;
+  const file = fileURLToPath(new URL("./hura-agent.mjs", import.meta.url));
+  const child = spawn(process.execPath, [file, "review-mcp"], { env: { ...process.env, HURA_AGENT_PORT: String(port) } });
+  const answers = [];
+  let buffer = "";
+  const got = new Promise((resolve) => {
+    child.stdout.on("data", (chunk) => {
+      buffer += chunk;
+      let at;
+      while ((at = buffer.indexOf("\n")) >= 0) {
+        answers.push(JSON.parse(buffer.slice(0, at)));
+        buffer = buffer.slice(at + 1);
+        if (answers.length === 3) resolve();
+      }
+    });
+  });
+  const say = (msg) => child.stdin.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
+  say({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } });
+  say({ method: "notifications/initialized" });
+  say({ id: 2, method: "tools/list" });
+  say({ id: 3, method: "tools/call", params: { name: "propose_comment", arguments: { severity: "nit", body: "x" } } });
+  await got;
+  child.kill();
+  host.close();
+  assert.equal(answers[0].result.serverInfo.name, "hura-review");
+  assert.deepEqual(answers[1].result.tools.map((t) => t.name), REVIEW_TOOLS.map((t) => t.name));
+  assert.deepEqual(answers[2].result.content, [{ type: "text", text: "did propose_comment" }]);
+  assert.deepEqual(asked, [{ op: "review-tool", tool: "propose_comment", args: { severity: "nit", body: "x" } }]);
+});
+
+test("when the pull request moves, the agent is asked to bring its drafts along", () => {
+  const said = recheckMessage("abc1234", "def5678");
+  assert.match(said, /at `def5678` now/);
+  assert.match(said, /git diff abc1234\.\.HEAD/);
+  assert.match(said, /update_draft it with the same line/);
+  assert.doesNotMatch(recheckMessage(null, "def5678"), /git diff/);
 });

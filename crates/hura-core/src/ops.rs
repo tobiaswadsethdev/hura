@@ -1133,6 +1133,9 @@ pub fn create(
     if let Err(e) = place_files(backend, &mut s, &draft.files) {
         return Err(fail(s, e, &mut warnings));
     }
+    if let Err(e) = crate::chat::place_review(backend, &s) {
+        return Err(fail(s, e, &mut warnings));
+    }
 
     // This hurad's chat host, so the session runs the one that knows what
     // this hurad asks of it. A warning rather than a failure: without it the

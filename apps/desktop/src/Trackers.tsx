@@ -18,6 +18,7 @@ import { api, messageOf } from "./api";
 import { Empty, Waiting } from "./Empty";
 import type { ConfiguredTracker } from "./gen/ConfiguredTracker";
 import type { JqlFilter } from "./gen/JqlFilter";
+import type { ReviewQueue } from "./gen/ReviewQueue";
 import type { Tracker } from "./gen/Tracker";
 import type { TrackerKind } from "./gen/TrackerKind";
 import { Forget, Plus, Store, Tracker as TrackerGlyph } from "./icons";
@@ -191,8 +192,10 @@ export function TrackersSection({
 /// row says which rather than making columns that are mostly empty.
 function target(t: Tracker): string {
   switch (t.kind) {
-    case "git-hub":
-      return t.repo ?? "Every repository";
+    case "git-hub": {
+      const where = t.repo ?? "Every repository";
+      return t.site ? `${t.site.replace(/^https?:\/\//, "")} · ${where}` : where;
+    }
     case "azure-dev-ops":
       return [t.org, t.project].filter(Boolean).join("/");
     case "jira":
@@ -324,18 +327,23 @@ function Shows({
 }) {
   const [created, setCreated] = useState(!source.hide_created);
   const [filters, setFilters] = useState<JqlFilter[]>(source.jql_filters);
+  const [review, setReview] = useState<ReviewQueue | null>(source.review ?? null);
 
   // A save comes back as a new list: start again from what was kept.
   useEffect(() => {
     setCreated(!source.hide_created);
     setFilters(source.jql_filters);
+    setReview(source.review ?? null);
   }, [source]);
 
   const jira = source.kind === "jira";
   const changed =
     created === source.hide_created ||
-    JSON.stringify(filters) !== JSON.stringify(source.jql_filters);
-  const ready = filters.every((f) => f.name.trim() && f.jql.trim());
+    JSON.stringify(filters) !== JSON.stringify(source.jql_filters) ||
+    JSON.stringify(review) !== JSON.stringify(source.review ?? null);
+  const filtersReady = filters.every((f) => f.name.trim() && f.jql.trim());
+  const reviewReady = !review || Boolean(review.ready.trim() && review.picked.trim() && review.reviewer.trim());
+  const ready = filtersReady && reviewReady;
   const change = (i: number, edit: Partial<JqlFilter>) =>
     setFilters(filters.map((f, j) => (j === i ? { ...f, ...edit } : f)));
 
@@ -383,11 +391,66 @@ function Shows({
           >
             <Plus /> Add a Filter
           </button>
+          <label className="tick">
+            <input
+              type="checkbox"
+              checked={review !== null}
+              onChange={(e) => setReview(e.target.checked ? { ...REVIEW_DEFAULTS } : null)}
+            />
+            <span>Pull requests handed out for review on the board</span>
+          </label>
+          {review && (
+            <>
+              <p className="hint">
+                Tickets waiting in the first status, and the ones in the second with you as the
+                reviewer, bring the pull requests linked in their comments into Pull Requests.
+                Picking one moves its ticket and puts you in the field.
+              </p>
+              <div className="tracker-review">
+                <Field label="Waiting in" required>
+                  <input
+                    value={review.ready}
+                    spellCheck={false}
+                    onChange={(e) => setReview({ ...review, ready: e.target.value })}
+                  />
+                </Field>
+                <Field label="Picked into" required>
+                  <input
+                    value={review.picked}
+                    spellCheck={false}
+                    onChange={(e) => setReview({ ...review, picked: e.target.value })}
+                  />
+                </Field>
+                <Field label="Reviewer field" required>
+                  <input
+                    value={review.reviewer}
+                    spellCheck={false}
+                    onChange={(e) => setReview({ ...review, reviewer: e.target.value })}
+                  />
+                </Field>
+                <Field label="Only where (JQL)">
+                  <input
+                    className="jql"
+                    value={review.scope}
+                    placeholder="project = WEB"
+                    spellCheck={false}
+                    onChange={(e) => setReview({ ...review, scope: e.target.value })}
+                  />
+                </Field>
+              </div>
+            </>
+          )}
         </>
       )}
       {changed && (
         <div className="setting-actions">
-          <span className="unsaved">{ready ? "not saved" : "Every filter needs a name and JQL"}</span>
+          <span className="unsaved">
+            {!filtersReady
+              ? "Every filter needs a name and JQL"
+              : !reviewReady
+                ? "The review queue needs both statuses and the field"
+                : "not saved"}
+          </span>
           <button
             className="go"
             disabled={working || !ready}
@@ -396,6 +459,7 @@ function Shows({
                 ...source,
                 hide_created: !created,
                 jql_filters: filters.map((f) => ({ name: f.name.trim(), jql: f.jql.trim() })),
+                review: review ?? undefined,
               })
             }
           >
@@ -406,6 +470,14 @@ function Shows({
     </div>
   );
 }
+
+/// A review queue as most boards that hand out reviews name it.
+const REVIEW_DEFAULTS: ReviewQueue = {
+  ready: "Ready for Review",
+  picked: "Review",
+  reviewer: "Responsible Reviewer",
+  scope: "",
+};
 
 /// Add a tracker: where it points and the token, as labelled fields.
 ///
@@ -445,7 +517,7 @@ function NewTracker({
     repo: kind === "git-hub" ? blank(repo) : null,
     org: kind === "azure-dev-ops" || kind === "fizzy" ? blank(org) : null,
     project: kind === "azure-dev-ops" ? blank(project) : null,
-    site: kind === "jira" || kind === "fizzy" ? blank(site) : null,
+    site: kind === "jira" || kind === "fizzy" || kind === "git-hub" ? blank(site) : null,
     email: kind === "jira" ? blank(email) : null,
     hide_created: false,
     jql_filters: [],
@@ -533,6 +605,17 @@ function NewTracker({
             <input value={repo} placeholder="owner/name" onChange={(e) => setRepo(e.target.value)} />
           </Field>
           <p className="hint indent">Leave it empty for every repository the token can see.</p>
+          <Field label="Server">
+            <input
+              value={site}
+              placeholder="https://github.com"
+              onChange={(e) => setSite(e.target.value)}
+            />
+          </Field>
+          <p className="hint indent">
+            Leave it empty for github.com, or give your GitHub Enterprise Server. hura cloud reads
+            it, so it has to be reachable from the internet.
+          </p>
         </>
       )}
 

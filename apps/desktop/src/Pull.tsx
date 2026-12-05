@@ -13,12 +13,16 @@
 // threads and forty files is three different things to read, and the
 // overview is what it is opened for most of the time.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as monaco from "monaco-editor/editor/editor.api";
 
 import { api, messageOf } from "./api";
+import { Remembered } from "./cache";
 import { useConfirm } from "./Confirm";
+import { ChatPane } from "./panes/Chat";
+import { type Drafts, DraftZones, ReviewBar, useDrafts, WholeDrafts } from "./Drafts";
 import { Empty, Waiting } from "./Empty";
+import { FileIcon, Folder } from "./fileIcons";
 import type { FileDiff } from "./gen/FileDiff";
 import type { Project } from "./gen/Project";
 import type { PullCheck } from "./gen/PullCheck";
@@ -31,9 +35,10 @@ import type { PullMerge } from "./gen/PullMerge";
 import type { PullRequest as Pull } from "./gen/PullRequest";
 import type { PullThread } from "./gen/PullThread";
 import type { PullVerdict } from "./gen/PullVerdict";
+import type { ReviewDraft } from "./gen/ReviewDraft";
 import type { Session } from "./gen/Session";
 import {
-  Back,
+  Chevron,
   Close,
   Comments,
   Diff,
@@ -51,6 +56,7 @@ import {
   Refresh,
   Review,
   Send,
+  SidebarToggle,
   Start,
   StateDot,
 } from "./icons";
@@ -64,9 +70,11 @@ import { MarkdownBox } from "./TicketEdit";
 
 /// What a session started from a pull request is for: carrying on with it on
 /// its own branch, or reading it and saying what is wrong.
-export type PullStart = "work" | "review";
+/// How a worktree on it starts: to work on it, to review it in the form, or
+/// to review it in the background without leaving what you are doing.
+export type PullStart = "work" | "review" | "background";
 
-type Tab = "overview" | "conversation" | "files";
+type Tab = "overview" | "conversation" | "files" | "agent";
 
 /// What the conversation and the files do to it, from wherever a thread is
 /// shown: the conversation, or under the file it is on.
@@ -99,7 +107,13 @@ export function PullPanel({
   onSelect,
   onClose,
   onChanged,
+  sidebarOpen = true,
+  onSidebar,
 }: {
+  /// Whether the projects sidebar is showing; when it is not, the header
+  /// offers it back, as a worktree's does.
+  sidebarOpen?: boolean;
+  onSidebar?: () => void;
   /// The server `session` is on, which is what its reviewers' comments are
   /// sent through.
   server: string | null;
@@ -119,6 +133,12 @@ export function PullPanel({
   const [detail, setDetail] = useState<PullDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("overview");
+  // Once opened, the files stay drawn under the other tabs, editors and
+  // scroll and all, so coming back to them is not reading them again.
+  const [filesOpened, setFilesOpened] = useState(false);
+  useEffect(() => {
+    if (tab === "files") setFilesOpened(true);
+  }, [tab]);
   // Which change is in flight (`comment`, `vote`, or a thread's id) and what
   // went wrong with the last one.
   const [working, setWorking] = useState<string | null>(null);
@@ -128,6 +148,9 @@ export function PullPanel({
   /// A thread's file, to open once the files tab is up, and its line.
   const [focus, setFocus] = useState<{ path: string; line: number | null } | null>(null);
   const [where, setWhere] = useState(projects[0]?.name ?? "");
+  // What the review session on it has filed, when the worktree on it is one.
+  const drafts = useDrafts(server, session);
+  const kept = drafts.review?.drafts.filter((x) => x.state === "draft").length ?? null;
   const project = projects.find((p) => p.name === where) ?? projects[0];
   const panel = useRef<HTMLElement>(null);
 
@@ -217,11 +240,89 @@ export function PullPanel({
     }
   };
 
+  // A review session on it is shown here, in a tab of its own, rather than
+  // as a worktree to go to.
+  const reviewing = session?.pull?.review === true ? session : null;
+  // What its footer said: the worktree on it, or the ways to start one.
+  const starts = reviewing ? (
+    <button
+      className="inbox-worktree pull-go"
+      title="The review's conversation with its agent"
+      onClick={() => setTab("agent")}
+    >
+      <StateDot state={reviewing.state} />
+      <span>Review</span>
+    </button>
+  ) : session ? (
+    <>
+      <button
+        className="inbox-worktree pull-go"
+        title={`Go to ${session.title ?? session.name}`}
+        onClick={() => onSelect(session.name)}
+      >
+        <StateDot state={session.state} />
+        <span>{session.title ?? session.name}</span>
+      </button>
+      <button
+        className="quiet"
+        disabled={working !== null || !server}
+        title="Its open review comments, in one message, leaving out the ones the agent has been sent"
+        onClick={() => void tell(session)}
+      >
+        <Send /> {working === "tell" ? "Sending…" : "Send Comments to the Agent"}
+      </button>
+    </>
+  ) : fork ? (
+    <span className="hint">Opened from a fork, so its branch is not in this repository to start a worktree on.</span>
+  ) : state !== "open" ? (
+    <span className="hint">It is {state}, so there is nothing to start on.</span>
+  ) : projects.length === 0 ? (
+    <span className="hint">
+      No project is a clone of <code>{pull.repo}</code>. Make one to start a worktree here.
+    </span>
+  ) : (
+    <>
+      {projects.length > 1 && (
+        <Select
+          className="ticket-project"
+          aria-label="Project to start it in"
+          value={project?.name ?? ""}
+          onChange={setWhere}
+          options={projects.map((p) => ({ value: p.name, label: p.name }))}
+        />
+      )}
+      <button
+        className="quiet"
+        disabled={!project}
+        title="A worktree on its branch that reads it and reports back, without pushing"
+        onClick={() => project && onStart(project, pull, "review")}
+      >
+        <Review /> Review It
+      </button>
+      <button
+        className="quiet"
+        disabled={!project}
+        title="Review it without leaving what you are doing: its findings arrive in the files as drafts"
+        onClick={() => project && onStart(project, pull, "background")}
+      >
+        <Review /> Review in Background
+      </button>
+      <button
+        className="go"
+        disabled={!project}
+        title="A worktree on its branch, whose pushes update this pull request"
+        onClick={() => project && onStart(project, pull, "work")}
+      >
+        <Start /> Work on It
+      </button>
+    </>
+  );
+
   return (
-    <aside
+    <section
       ref={panel}
       tabIndex={-1}
-      className="ticket-panel pull-panel"
+      className="screen pull-screen"
       aria-label={`${pullName(pull)} ${pull.title}`}
       onKeyDown={(e) => {
         if (e.key === "Escape" && !e.defaultPrevented) {
@@ -230,21 +331,22 @@ export function PullPanel({
         }
       }}
     >
-      <header className="ticket-panel-head">
+      <header className="screen-head pull-screen-head">
+        {!sidebarOpen && (
+          <button className="quiet-icon" title="Show the Sidebar" onClick={onSidebar}>
+            <SidebarToggle aria-label="Show the Sidebar" />
+          </button>
+        )}
         <Mark className={`detail-mark pull-mark ${state}${d?.draft ? " draft" : ""}`} aria-hidden />
         <span className="ticket-panel-key">{pullName(pull)}</span>
-        <span className="ticket-type">pull request</span>
+        <h1 className="pull-screen-title" title={d?.title ?? pull.title}>
+          {d?.title ?? pull.title}
+        </h1>
         <span className="ticket-panel-tools">
           <button className="quiet-icon" title="Read It Again" onClick={() => void read()}>
             <Refresh aria-label="Refresh" />
           </button>
-          <a
-            className="quiet-icon"
-            href={pull.url}
-            target="_blank"
-            rel="noreferrer"
-            title={`Open on ${forge}`}
-          >
+          <a className="quiet-icon" href={pull.url} target="_blank" rel="noreferrer" title={`Open on ${forge}`}>
             <Elsewhere aria-label="Open in the Browser" />
           </a>
           <button className="quiet-icon" title="Close" onClick={onClose}>
@@ -253,52 +355,42 @@ export function PullPanel({
         </span>
       </header>
 
-      <h2 className="ticket-panel-title">{d?.title ?? pull.title}</h2>
-
-      {/* Where it stands, as a ticket's status is, then the same card of
-          facts a ticket has. */}
-      <div className="detail-status">
+      {/* Where it stands and whose it is, on one line, with what can be
+          started from it at the end of the line. */}
+      <div className="pull-screen-facts">
         <span className={`stage pull ${(d?.draft ?? pull.draft) && state === "open" ? "draft" : state}`}>
           {(d?.draft ?? pull.draft) && state === "open" ? "Draft" : state.charAt(0).toUpperCase() + state.slice(1)}
         </span>
         {(d?.conflicts ?? pull.conflicts) && state === "open" && <span className="detail-chip bad">Conflicts</span>}
-        {d?.additions != null && d.deletions != null && (
-          <span className="pull-size" title={`${d.changed_files ?? "?"} files`}>
-            <span className="added">+{d.additions}</span>{" "}
-            <span className="removed">−{d.deletions}</span>
-          </span>
-        )}
-        <span className="detail-when" title={d?.created ?? undefined}>
-          {d?.created && `opened ${ago(d.created)}`}
-        </span>
-      </div>
-      <dl className="ticket-fields pull-line">
-        <dt>Author</dt>
-        <dd>{d?.author ? <Who person={d.author} /> : pull.author}</dd>
-        <dt>Branch</dt>
-        <dd className="pull-branches">
+        <span className="pull-screen-fact">{d?.author ? <Who person={d.author} /> : pull.author}</span>
+        <span className="pull-branches">
           <code title="Its branch">{d?.branch ?? pull.branch}</code>
           <span className="hint">into</span>
           <code title="The branch it merges into">{d?.base ?? pull.base}</code>
-        </dd>
-        {d?.changed_files != null && (
-          <>
-            <dt>Files</dt>
-            <dd>{d.changed_files} changed</dd>
-          </>
+        </span>
+        {d?.additions != null && d.deletions != null && (
+          <span className="pull-size" title={`${d.changed_files ?? "?"} files`}>
+            <span className="added">+{d.additions}</span> <span className="removed">−{d.deletions}</span>
+          </span>
         )}
-      </dl>
+        {d?.created && (
+          <span className="detail-when" title={d.created}>
+            opened {ago(d.created)}
+          </span>
+        )}
+        <span className="pull-screen-actions">{starts}</span>
+      </div>
 
       {(d?.conflicts ?? pull.conflicts) && state === "open" && (
-        <p className="warn">
+        <p className="warn pull-screen-note">
           It conflicts with <code>{d?.base ?? pull.base}</code>, so it cannot merge as it stands.
         </p>
       )}
-      {error && <p className="error">{error}</p>}
-      {failed && <p className="error">{failed}</p>}
-      {told && <p className="hint">{told}</p>}
+      {error && <p className="error pull-screen-note">{error}</p>}
+      {failed && <p className="error pull-screen-note">{failed}</p>}
+      {told && <p className="hint pull-screen-note">{told}</p>}
       {d?.warnings.map((w) => (
-        <p key={w} className="warn">
+        <p key={w} className="warn pull-screen-note">
           {w}
         </p>
       ))}
@@ -307,12 +399,9 @@ export function PullPanel({
         {(
           [
             ["overview", "Overview", null],
-            [
-              "conversation",
-              "Conversation",
-              d ? d.conversation.filter((t) => !t.resolved).length : pull.comments,
-            ],
+            ["conversation", "Conversation", d ? d.conversation.filter((t) => !t.resolved).length : pull.comments],
             ["files", "Files", d?.changed_files ?? null],
+            ...(reviewing ? ([["agent", "Agent", null]] as const) : []),
           ] as const
         ).map(([key, label, count]) => (
           <button
@@ -322,137 +411,105 @@ export function PullPanel({
             className={tab === key ? "on" : undefined}
             onClick={() => setTab(key)}
           >
+            {key === "agent" && reviewing && <StateDot state={reviewing.state} />}
             {label}
             {count != null && <span className="count">{count}</span>}
+            {key === "files" && kept != null && kept > 0 && (
+              <span className="count drafts" title="Drafts in the review, shown at their lines">
+                {kept} {kept === 1 ? "draft" : "drafts"}
+              </span>
+            )}
           </button>
         ))}
       </nav>
 
-      {!d && !error && <Waiting />}
-
-      {d && tab === "overview" && (
-        <Overview
-          detail={d}
-          working={working}
-          onVote={(verdict, body) =>
-            change("vote", () => api.pullVote(pull.tracker, pull.repo, pull.id, verdict, body))
-          }
-          onMerge={(how, deleteBranch) =>
-            ask({
-              title: `${d.kind === "azure-dev-ops" ? "Complete" : "Merge"} ${pullName(pull)}?`,
-              body: (
-                <>
-                  {mergeWords(d.kind).method(how)}: <code>{d.branch}</code> into <code>{d.base}</code>
-                  {d.merging?.head && (
-                    <>
-                      {" "}
-                      at <code>{d.merging.head.slice(0, 7)}</code>
-                    </>
-                  )}
-                  {deleteBranch && d.merging?.deletes_branch == null && ", and the branch deleted"}. If
-                  anything was pushed since this was read, it is refused.
-                </>
-              ),
-              confirm: d.kind === "azure-dev-ops" ? "Complete" : "Merge",
-              onConfirm: () =>
-                void change("merge", () =>
-                  api.pullMerge(pull.tracker, pull.repo, pull.id, how, d.merging?.head ?? null, deleteBranch),
-                ),
-            })
-          }
-          onAutoMerge={(how, deleteBranch) =>
-            change("merge", () => api.pullAutoMerge(pull.tracker, pull.repo, pull.id, how, deleteBranch))
-          }
-        />
-      )}
-      {d && tab === "conversation" && (
-        <Conversation
-          detail={d}
-          forge={forge}
-          talk={talk}
-          onComment={(body) => comment(body, null)}
-          onShow={(path, line) => {
-            setFocus({ path, line });
-            setTab("files");
-          }}
-        />
-      )}
-      {tab === "files" && (
-        <Files
-          pull={pull}
-          detail={d}
-          focus={focus}
-          talk={talk}
-          onLineComment={(body, on) =>
-            change("line", () => api.pullLineComment(pull.tracker, pull.repo, pull.id, body, on))
-          }
-        />
-      )}
-
-      <footer className="ticket-panel-foot">
-        {session ? (
-          <>
-            <button
-              className="inbox-worktree pull-go"
-              title={`Go to ${session.title ?? session.name}`}
-              onClick={() => onSelect(session.name)}
-            >
-              <StateDot state={session.state} />
-              <span>{session.title ?? session.name}</span>
-            </button>
-            <button
-              className="quiet"
-              disabled={working !== null || !server}
-              title="Its open review comments, in one message, leaving out the ones the agent has been sent"
-              onClick={() => void tell(session)}
-            >
-              <Send /> {working === "tell" ? "Sending…" : "Send Comments to the Agent"}
-            </button>
-          </>
-        ) : fork ? (
-          <span className="hint">
-            Opened from a fork, so its branch is not in this repository to start a worktree on.
-          </span>
-        ) : state !== "open" ? (
-          <span className="hint">It is {state}, so there is nothing to start on.</span>
-        ) : projects.length === 0 ? (
-          <span className="hint">
-            No project is a clone of <code>{pull.repo}</code>. Make one to start a worktree here.
-          </span>
-        ) : (
-          <>
-            {projects.length > 1 ? (
-              <Select
-                className="ticket-project"
-                aria-label="Project to start it in"
-                value={project?.name ?? ""}
-                onChange={setWhere}
-                options={projects.map((p) => ({ value: p.name, label: p.name }))}
-              />
-            ) : (
-              <span className="hint">{project?.name}</span>
-            )}
-            <button
-              className="quiet"
-              disabled={!project}
-              title="A worktree on its branch that reads it and reports back, without pushing"
-              onClick={() => project && onStart(project, pull, "review")}
-            >
-              <Review /> Review It
-            </button>
-            <button
-              className="go"
-              disabled={!project}
-              title="A worktree on its branch, whose pushes update this pull request"
-              onClick={() => project && onStart(project, pull, "work")}
-            >
-              <Start /> Work on It
-            </button>
-          </>
+      <div className={`pull-screen-body${tab === "files" ? " files" : tab === "agent" ? " agent" : ""}`}>
+        {tab === "agent" && reviewing && server && (
+          <ChatPane
+            key={`${reviewing.name}:chat:agent`}
+            server={server}
+            name={reviewing.name}
+            conv="agent"
+            agent={reviewing.agent}
+            nested
+            usage={null}
+            pull={null}
+            onPull={() => {}}
+          />
         )}
-      </footer>
+        {!d && !error && <Waiting />}
+        {d && tab === "overview" && (
+          <div className="pull-reading">
+            <Overview
+              detail={d}
+              working={working}
+              onVote={(verdict, body) =>
+                change("vote", () => api.pullVote(pull.tracker, pull.repo, pull.id, verdict, body))
+              }
+              onMerge={(how, deleteBranch) =>
+                ask({
+                  title: `${d.kind === "azure-dev-ops" ? "Complete" : "Merge"} ${pullName(pull)}?`,
+                  body: (
+                    <>
+                      {mergeWords(d.kind).method(how)}: <code>{d.branch}</code> into <code>{d.base}</code>
+                      {d.merging?.head && (
+                        <>
+                          {" "}
+                          at <code>{d.merging.head.slice(0, 7)}</code>
+                        </>
+                      )}
+                      {deleteBranch && d.merging?.deletes_branch == null && ", and the branch deleted"}. If anything
+                      was pushed since this was read, it is refused.
+                    </>
+                  ),
+                  confirm: d.kind === "azure-dev-ops" ? "Complete" : "Merge",
+                  onConfirm: () =>
+                    void change("merge", () =>
+                      api.pullMerge(pull.tracker, pull.repo, pull.id, how, d.merging?.head ?? null, deleteBranch),
+                    ),
+                })
+              }
+              onAutoMerge={(how, deleteBranch) =>
+                change("merge", () => api.pullAutoMerge(pull.tracker, pull.repo, pull.id, how, deleteBranch))
+              }
+            />
+          </div>
+        )}
+        {d && tab === "conversation" && (
+          <div className="pull-reading">
+            <Conversation
+              detail={d}
+              forge={forge}
+              talk={talk}
+              onComment={(body) => comment(body, null)}
+              onShow={(path, line) => {
+                setFocus({ path, line });
+                setTab("files");
+              }}
+            />
+          </div>
+        )}
+        {(tab === "files" || filesOpened) && (
+          <div className="pull-files-host" hidden={tab !== "files"}>
+          <Files
+            pull={pull}
+            detail={d}
+            focus={focus}
+            talk={talk}
+            drafts={drafts}
+            onPublished={() => {
+              read();
+              onChanged?.();
+            }}
+            onLineComment={(body, on) =>
+              change("line", () => api.pullLineComment(pull.tracker, pull.repo, pull.id, body, on))
+            }
+          />
+          </div>
+        )}
+      </div>
       {dialog}
-    </aside>
+    </section>
   );
 }
 
@@ -1132,16 +1189,32 @@ function Said({
 
 // ------------------------------------------------------------------- files
 
-/// The files it changes, and one of them at a time, both sides, with the
-/// threads on it and a comment on any of its lines.
+/// The files each pull request changes, as last read: drawn at once when it
+/// is opened again, and read again behind that.
+const filesSeen = new Remembered<PullFiles>(20);
+/// Each file's two sides, by the commits they were read at, which never
+/// change: a file read once is not read again.
+const sidesSeen = new Remembered<FileDiff>(200);
+const sidesKey = (files: PullFiles, file: PullFile) => [files.repo, files.base, files.head, file.path].join("\n");
+
+/// The files it changes: a tree of them on the left, and on the right every
+/// file's diff, one after another in one scroll, with the threads and the
+/// review's drafts at their lines. Over the first file, the review as a
+/// whole, when there is one: what it says, its verdict and publishing it, and
+/// the drafts that are about no line.
 ///
 /// Read when the tab is first opened rather than with the pull request: the
 /// list is a request of its own, and most of the time it is not looked at.
+/// Each file's two sides are read as it comes near enough to be scrolled to,
+/// and kept once read, so a pull request of forty files costs forty reads
+/// only when all forty are looked at.
 function Files({
   pull,
   detail,
   focus,
   talk,
+  drafts,
+  onPublished,
   onLineComment,
 }: {
   pull: Pull;
@@ -1150,116 +1223,309 @@ function Files({
   /// A file to open, from a thread in the conversation.
   focus: { path: string; line: number | null } | null;
   talk: Talk;
+  /// A review session's drafts, drawn at their lines.
+  drafts: Drafts;
+  onPublished: () => void;
   onLineComment: (body: string, on: PullLine) => Promise<boolean>;
 }) {
-  const [files, setFiles] = useState<PullFiles | null>(null);
+  const seenAs = [pull.tracker, pull.repo, pull.id].join("\n");
+  const [files, setFiles] = useState<PullFiles | null>(() => filesSeen.get(seenAs) ?? null);
   const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState<number | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  /// The file at the top of the scroll, which the tree marks.
+  const [current, setCurrent] = useState<string | null>(null);
+  /// A file, and a line in it, to bring into view. `n` makes asking for the
+  /// same one twice a second ask.
+  const [jump, setJump] = useState<{ path: string; line: number | null; n: number } | null>(null);
 
   useEffect(() => {
     let live = true;
     api.pullFiles(pull.tracker, pull.repo, pull.id).then(
-      (f) => live && setFiles(f),
+      (f) => {
+        filesSeen.set(seenAs, f);
+        // The same commits are the same files: nothing to draw again.
+        if (live) setFiles((had) => (had && had.head === f.head && had.base === f.base ? had : f));
+      },
       (e) => live && setError(messageOf(e)),
     );
     return () => {
       live = false;
     };
-  }, [pull.tracker, pull.repo, pull.id]);
+  }, [pull.tracker, pull.repo, pull.id, seenAs]);
 
   useEffect(() => {
-    if (!files || !focus) return;
-    const at = files.files.findIndex((f) => bare(f.path) === bare(focus.path));
-    if (at >= 0) setOpen(at);
-  }, [files, focus]);
+    if (focus) setJump({ path: bare(focus.path), line: focus.line, n: Date.now() });
+  }, [focus]);
 
   const threadsOn = (path: string) =>
     detail?.conversation.filter((t) => t.path != null && bare(t.path) === bare(path)) ?? [];
+  const draftsOn = (path: string) =>
+    drafts.review?.drafts.filter((x) => x.path != null && x.path === bare(path) && x.state !== "published") ?? [];
 
-  if (error) return <p className="error">{error}</p>;
-  if (!files) return <Waiting />;
-  if (files.files.length === 0) return <Empty icon={PullRequest} note="It changes no files" />;
-
-  if (open !== null && files.files[open]) {
-    const file = files.files[open]!;
+  if (error && !files) return <p className="error pull-files-alone">{error}</p>;
+  if (!files) {
     return (
-      <section className="pull-file">
-        <header className="pull-file-head">
-          <button className="quiet-icon" title="All the Files" onClick={() => setOpen(null)}>
-            <Back aria-label="Back" />
-          </button>
-          <code className="pull-file-path" title={file.path}>
-            {file.old_path ? `${file.old_path} → ` : ""}
-            {file.path}
-          </code>
-          <span className="hint">
-            {open + 1} of {files.files.length}
-          </span>
-          <button
-            className="quiet"
-            disabled={open === 0}
-            onClick={() => setOpen(open - 1)}
-          >
-            Previous
-          </button>
-          <button
-            className="quiet"
-            disabled={open === files.files.length - 1}
-            onClick={() => setOpen(open + 1)}
-          >
-            Next
-          </button>
-        </header>
-        <FileSides
-          key={`${file.path}:${open}`}
-          tracker={pull.tracker}
-          files={files}
-          file={file}
-          threads={threadsOn(file.path)}
-          line={focus && bare(focus.path) === bare(file.path) ? focus.line : null}
-          talk={talk}
-          onLineComment={onLineComment}
-        />
-      </section>
+      <div className="pull-files-alone">
+        <Waiting />
+      </div>
+    );
+  }
+  if (files.files.length === 0) {
+    return (
+      <div className="pull-files-alone">
+        <Empty icon={PullRequest} note="It changes no files" />
+      </div>
     );
   }
 
   return (
-    <section className="ticket-section">
-      {files.truncated && (
-        <p className="hint">The forge lists only the first {files.files.length}; the rest are on its page.</p>
-      )}
-      <ul className="pull-files">
-        {files.files.map((f, i) => {
-          const threads = threadsOn(f.path);
-          const unresolved = threads.filter((t) => !t.resolved).length;
-          return (
-            <li key={`${f.path}:${i}`}>
-              <button onClick={() => setOpen(i)} title={f.old_path ? `${f.old_path} → ${f.path}` : f.path}>
-                <span className={`pull-file-change ${f.change}`} aria-label={f.change}>
-                  {f.change[0]!.toUpperCase()}
-                </span>
-                <span className="pull-file-path">{bare(f.path)}</span>
-                {threads.length > 0 && (
-                  <span
-                    className={`pull-file-talk${unresolved > 0 ? " open" : ""}`}
-                    title={`${threads.length} ${threads.length === 1 ? "thread" : "threads"}, ${unresolved} open`}
-                  >
-                    <Comments aria-hidden />
-                    {unresolved > 0 ? unresolved : threads.length}
-                  </span>
-                )}
-                {f.additions != null && f.deletions != null && (
-                  <span className="pull-size">
-                    <span className="added">+{f.additions}</span>{" "}
-                    <span className="removed">−{f.deletions}</span>
-                  </span>
-                )}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+    <div className="pull-files-view">
+      <aside className="pull-file-tree" aria-label="Its files">
+        <PullFileTree
+          files={files.files}
+          current={current}
+          talk={(path) => threadsOn(path).filter((t) => !t.resolved).length}
+          filed={(path) => draftsOn(path).filter((x) => x.state === "draft").length}
+          onOpen={(path) => setJump({ path: bare(path), line: null, n: Date.now() })}
+        />
+      </aside>
+      <div className="pull-diffs" ref={scroller}>
+        {detail && <ReviewBar pull={pull} detail={detail} drafts={drafts} onPublished={onPublished} />}
+        <WholeDrafts pull={pull} drafts={drafts} />
+        {files.truncated && (
+          <p className="hint">The forge lists only the first {files.files.length}; the rest are on its page.</p>
+        )}
+        {files.files.map((f, i) => (
+          <FileSection
+            key={`${f.path}:${i}`}
+            tracker={pull.tracker}
+            files={files}
+            file={f}
+            threads={threadsOn(f.path)}
+            fileDrafts={draftsOn(f.path)}
+            drafts={drafts}
+            talk={talk}
+            scroller={scroller}
+            jump={jump && jump.path === bare(f.path) ? jump : null}
+            onTop={() => setCurrent(bare(f.path))}
+            onLineComment={onLineComment}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/// A path's folders, folded where a folder holds only one other, as the git
+/// pane draws its changes.
+type FileNode = { name: string; path: string; children: FileNode[]; file?: PullFile };
+
+function fileTree(files: PullFile[]): FileNode[] {
+  const root: FileNode = { name: "", path: "", children: [] };
+  for (const file of files) {
+    const parts = bare(file.path).split("/");
+    let at = root;
+    parts.forEach((part, i) => {
+      const path = parts.slice(0, i + 1).join("/");
+      if (i === parts.length - 1) {
+        at.children.push({ name: part, path, children: [], file });
+        return;
+      }
+      let dir = at.children.find((c) => !c.file && c.name === part);
+      if (!dir) {
+        dir = { name: part, path, children: [] };
+        at.children.push(dir);
+      }
+      at = dir;
+    });
+  }
+  const fold = (n: FileNode): FileNode => {
+    let node = n;
+    while (!node.file && node.children.length === 1 && !node.children[0]!.file) {
+      const only = node.children[0]!;
+      node = { ...only, name: `${node.name}/${only.name}` };
+    }
+    return { ...node, children: node.children.map(fold) };
+  };
+  return fold(root).children;
+}
+
+/// The files as a tree, in the order the forge lists them, each with how it
+/// changed and how many open threads and kept drafts are on it.
+function PullFileTree({
+  files,
+  current,
+  talk,
+  filed,
+  onOpen,
+}: {
+  files: PullFile[];
+  current: string | null;
+  talk: (path: string) => number;
+  filed: (path: string) => number;
+  onOpen: (path: string) => void;
+}) {
+  const nodes = useMemo(() => fileTree(files), [files]);
+  const [closed, setClosed] = useState<Set<string>>(new Set());
+  const row = (n: FileNode, depth: number): React.ReactNode => {
+    const open = !closed.has(n.path);
+    const f = n.file;
+    const threads = f ? talk(f.path) : 0;
+    const kept = f ? filed(f.path) : 0;
+    return (
+      <div key={n.path}>
+        <button
+          className={`pull-tree-row${f ? ` ${f.change}` : " dir"}${f && current === bare(f.path) ? " on" : ""}`}
+          style={{ paddingLeft: depth * 12 + 6 }}
+          title={f?.old_path ? `${f.old_path} → ${f.path}` : n.path}
+          onClick={() =>
+            f
+              ? onOpen(f.path)
+              : setClosed((s) => {
+                  const next = new Set(s);
+                  next.has(n.path) ? next.delete(n.path) : next.add(n.path);
+                  return next;
+                })
+          }
+        >
+          <span className="twist">{!f && <Chevron open={open} />}</span>
+          {f ? <FileIcon name={n.name} /> : <Folder name={n.name.split("/").pop()!} open={open} />}
+          <span className="label">{n.name}</span>
+          {kept > 0 && <span className="pull-file-drafts">{kept}</span>}
+          {threads > 0 && (
+            <span className="pull-file-talk open">
+              <Comments aria-hidden />
+              {threads}
+            </span>
+          )}
+          {f && f.additions != null && f.deletions != null && (
+            <span className="pull-size">
+              <span className="added">+{f.additions}</span> <span className="removed">−{f.deletions}</span>
+            </span>
+          )}
+        </button>
+        {!f && open && n.children.map((c) => row(c, depth + 1))}
+      </div>
+    );
+  };
+  return <div className="pull-tree">{nodes.map((n) => row(n, 0))}</div>;
+}
+
+/// One file in the scroll of them: its head, and its diff once it has come
+/// near enough to be read. Folds shut from its head.
+function FileSection({
+  tracker,
+  files,
+  file,
+  threads,
+  fileDrafts,
+  drafts,
+  talk,
+  scroller,
+  jump,
+  onTop,
+  onLineComment,
+}: {
+  tracker: string;
+  files: PullFiles;
+  file: PullFile;
+  threads: PullThread[];
+  fileDrafts: ReviewDraft[];
+  drafts: Drafts;
+  talk: Talk;
+  scroller: React.RefObject<HTMLDivElement | null>;
+  jump: { path: string; line: number | null; n: number } | null;
+  onTop: () => void;
+  onLineComment: (body: string, on: PullLine) => Promise<boolean>;
+}) {
+  const section = useRef<HTMLElement>(null);
+  const [near, setNear] = useState(false);
+  const [shut, setShut] = useState(false);
+
+  // Read once it is within a screen or two of being seen, and kept.
+  useEffect(() => {
+    const el = section.current;
+    if (!el || near) return;
+    const seen = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && setNear(true), {
+      root: scroller.current,
+      rootMargin: "1200px 0px",
+    });
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [near, scroller]);
+
+  // The file at the top of the scroll, for the tree.
+  useEffect(() => {
+    const el = section.current;
+    if (!el) return;
+    const top = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && onTop(), {
+      root: scroller.current,
+      rootMargin: "0px 0px -85% 0px",
+    });
+    top.observe(el);
+    return () => top.disconnect();
+    // `onTop` is a new function every render and says the same thing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scroller]);
+
+  useEffect(() => {
+    if (!jump) return;
+    setNear(true);
+    setShut(false);
+    if (jump.line == null) section.current?.scrollIntoView({ block: "start" });
+  }, [jump]);
+
+  const estimate = Math.min(4000, ((file.additions ?? 10) + (file.deletions ?? 0)) * 19 + 120);
+  const unresolved = threads.filter((t) => !t.resolved).length;
+  const kept = fileDrafts.filter((x) => x.state === "draft").length;
+
+  return (
+    <section ref={section} className="pull-file-section">
+      <header className="pull-file-head">
+        <button className="quiet-icon" title={shut ? "Show It" : "Fold It"} onClick={() => setShut((s) => !s)}>
+          <Chevron open={!shut} />
+        </button>
+        <span className={`pull-file-change ${file.change}`} aria-label={file.change}>
+          {file.change[0]!.toUpperCase()}
+        </span>
+        <code className="pull-file-path" title={file.path}>
+          {file.old_path ? `${bare(file.old_path)} → ` : ""}
+          {bare(file.path)}
+        </code>
+        {kept > 0 && (
+          <span className="pull-file-drafts">
+            {kept} {kept === 1 ? "draft" : "drafts"}
+          </span>
+        )}
+        {unresolved > 0 && (
+          <span className="pull-file-talk open">
+            <Comments aria-hidden />
+            {unresolved}
+          </span>
+        )}
+        {file.additions != null && file.deletions != null && (
+          <span className="pull-size">
+            <span className="added">+{file.additions}</span> <span className="removed">−{file.deletions}</span>
+          </span>
+        )}
+      </header>
+      {!shut &&
+        (near ? (
+          <FileSides
+            tracker={tracker}
+            files={files}
+            file={file}
+            threads={threads}
+            line={jump?.line ?? null}
+            jumpAt={jump?.n ?? 0}
+            talk={talk}
+            drafts={drafts}
+            fileDrafts={fileDrafts}
+            onLineComment={onLineComment}
+          />
+        ) : (
+          <div className="pull-file-waiting" style={{ height: estimate }} />
+        ))}
     </section>
   );
 }
@@ -1278,21 +1544,30 @@ function FileSides({
   file,
   threads,
   line,
+  jumpAt,
   talk,
+  drafts,
+  fileDrafts,
   onLineComment,
 }: {
   tracker: string;
   files: PullFiles;
   file: PullFile;
   threads: PullThread[];
-  /// One to scroll to once it is shown.
+  /// One to scroll to once it is shown, and when it was asked for.
   line: number | null;
+  jumpAt: number;
   talk: Talk;
+  drafts: Drafts;
+  /// The review's drafts on this file.
+  fileDrafts: ReviewDraft[];
   onLineComment: (body: string, on: PullLine) => Promise<boolean>;
 }) {
-  const [sides, setSides] = useState<FileDiff | null>(null);
+  const [sides, setSides] = useState<FileDiff | null>(() => sidesSeen.get(sidesKey(files, file)) ?? null);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState<monaco.editor.ICodeEditor | null>(null);
+  // The side as it was, for a draft on a line the pull request removes.
+  const [was, setWas] = useState<monaco.editor.ICodeEditor | null>(null);
   const [writing, setWriting] = useState<{ line: number; old: boolean; excerpt: string } | null>(
     null,
   );
@@ -1301,15 +1576,25 @@ function FileSides({
   const compose = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    const key = sidesKey(files, file);
+    if (sidesSeen.get(key)) return;
     let live = true;
     api.pullFile(tracker, files, file).then(
-      (s) => live && setSides(s),
+      (s) => {
+        sidesSeen.set(key, s);
+        if (live) setSides(s);
+      },
       (e) => live && setError(messageOf(e)),
     );
     return () => {
       live = false;
     };
   }, [tracker, files, file]);
+
+  // A draft can be on a line the pull request does not change, which folding
+  // the unchanged stretches would hide; a file the review talks about is
+  // shown whole.
+  const unfold = fileDrafts.some((x) => x.line != null);
 
   useEffect(() => {
     const element = host.current;
@@ -1320,11 +1605,24 @@ function FileSides({
       useInlineViewWhenSpaceIsLimited: true,
       // A review reads the changes. Unchanged stretches fold away, and open
       // when clicked.
-      hideUnchangedRegions: { enabled: true },
+      hideUnchangedRegions: { enabled: !unfold },
       // Where a thread's mark is drawn, and a wider place to click to start
       // one than the line numbers alone.
       glyphMargin: true,
+      // As tall as what it shows, in a scroll of every file: the wheel is
+      // the page's, not the editor's.
+      scrollbar: { vertical: "hidden", handleMouseWheel: false, alwaysConsumeMouseWheel: false },
     });
+    // Its height follows its content: the lines, the folds opened and shut,
+    // and the drafts drawn between the lines.
+    const editors = [shown.now, shown.was].filter((x): x is monaco.editor.ICodeEditor => x !== null);
+    const fit = () => {
+      const h = Math.max(...editors.map((x) => x.getContentHeight()));
+      const px = `${Math.ceil(h) + 2}px`;
+      if (element.style.height !== px) element.style.height = px;
+    };
+    const sizes = editors.map((x) => x.onDidContentSizeChange(fit));
+    fit();
     const clicks = (
       [
         [shown.now, false],
@@ -1343,12 +1641,15 @@ function FileSides({
         : [],
     );
     setNow(shown.now ?? shown.was);
+    setWas(shown.now ? shown.was : null);
     return () => {
       clicks.forEach((c) => c.dispose());
-      shown.dispose();
+      sizes.forEach((c) => c.dispose());
       setNow(null);
+      setWas(null);
+      shown.dispose();
     };
-  }, [sides, file.path]);
+  }, [sides, file.path, unfold]);
 
   // The threads, in the margin of the side they are counted on: the file as
   // it is now, which is where both forges put a thread unless it is on a
@@ -1372,14 +1673,43 @@ function FileSides({
     return () => collection.clear();
   }, [now, threads]);
 
+  // A draft's lines, marked in the margin as a thread's are.
   useEffect(() => {
-    if (now && line) now.revealLineInCenter(line);
-  }, [now, line]);
+    if (!now) return;
+    const collection = now.createDecorationsCollection(
+      fileDrafts
+        .filter((x) => x.line != null && x.side === "new" && x.state === "draft")
+        .map((x) => ({
+          range: new monaco.Range(x.line!, 1, x.end_line ?? x.line!, 1),
+          options: { isWholeLine: true, className: `drafted-line ${x.severity}`, glyphMarginClassName: `drafted-glyph ${x.severity}` },
+        })),
+    );
+    return () => collection.clear();
+  }, [now, fileDrafts]);
+
+  // The page scrolls, not the editor: to the line, a little below the top.
+  useEffect(() => {
+    const element = host.current;
+    const scroll = element?.closest(".pull-diffs");
+    if (!now || !line || !element || !scroll) return;
+    const at = now.getTopForLineNumber(line);
+    const offset = element.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+    scroll.scrollTo({ top: scroll.scrollTop + offset + at - 120 });
+  }, [now, line, jumpAt]);
 
   // Under an editor as tall as the panel, so brought up to be seen.
   useEffect(() => {
     if (writing) compose.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [writing]);
+
+  /// The line being written about, as a draft of your own in the review
+  /// rather than a comment straight onto the pull request.
+  const keep = () => {
+    if (!writing) return;
+    void drafts
+      .change({ do: "add", path: bare(file.path), line: writing.line, side: writing.old ? "old" : "new", body: draft })
+      .then((ok) => ok && (setWriting(null), setDraft("")));
+  };
 
   const send = () => {
     if (!writing) return;
@@ -1395,10 +1725,25 @@ function FileSides({
   }
   return (
     <>
-      <p className="hint pull-file-sides">
-        {sides.original_label} → {sides.modified_label} · click a line number to comment on it
-      </p>
       <div className="monaco pull-monaco" ref={host} />
+      {now && fileDrafts.length > 0 && (
+        <DraftZones
+          editor={now}
+          drafts={fileDrafts.filter((x) => x.side === "new" || !was)}
+          forge={tracker}
+          working={drafts.working}
+          change={drafts.change}
+        />
+      )}
+      {was && fileDrafts.some((x) => x.side === "old") && (
+        <DraftZones
+          editor={was}
+          drafts={fileDrafts.filter((x) => x.side === "old")}
+          forge={tracker}
+          working={drafts.working}
+          change={drafts.change}
+        />
+      )}
       {writing && (
         <div
           ref={compose}
@@ -1432,6 +1777,16 @@ function FileSides({
             <button className="quiet" onClick={() => setWriting(null)}>
               Cancel
             </button>
+            {drafts.review && (
+              <button
+                className="quiet"
+                disabled={drafts.working !== null || draft.trim().length === 0}
+                title="Kept with the review's drafts, and published with them"
+                onClick={keep}
+              >
+                {drafts.working === "add" ? "…" : "Add to the Review"}
+              </button>
+            )}
             <button
               className="go"
               disabled={talk.working !== null || draft.trim().length === 0}

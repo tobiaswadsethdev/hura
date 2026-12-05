@@ -126,7 +126,16 @@ public struct CloudDevice: Decodable, Equatable, Identifiable, Sendable {
 
 /// hura cloud, as this phone is signed in to it (or not).
 public actor Cloud {
-    public static let defaultBase = URL(string: "https://api.gethura.app")!
+    /// Where a new sign-in goes: api.gethura.app, or `HURA_CLOUD_BASE` from
+    /// the launch environment for a hura cloud of your own, a local one while
+    /// developing the service. A session keeps the base it was signed in at.
+    public static let defaultBase: URL = {
+        if let own = ProcessInfo.processInfo.environment["HURA_CLOUD_BASE"], !own.isEmpty,
+           let url = URL(string: own.hasSuffix("/") ? String(own.dropLast()) : own) {
+            return url
+        }
+        return URL(string: "https://api.gethura.app")!
+    }()
     public static let shared = Cloud(store: KeychainCloudSessionStore())
 
     public typealias Send = @Sendable (URLRequest) async throws -> (Data, URLResponse)

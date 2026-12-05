@@ -17,4 +17,10 @@ key: string, url: string,
 /**
  * `owner/name` on GitHub, the repository's name on Azure DevOps.
  */
-repo: string, };
+repo: string, 
+/**
+ * Started to review it rather than to work on it: its agent files what
+ * it finds as drafts, through the host's review tools (see
+ * [`crate::chat::Review`]), and pushes nothing.
+ */
+review?: boolean, };

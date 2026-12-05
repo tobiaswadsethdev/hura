@@ -252,6 +252,16 @@ pub fn dispatch(backends: &Backends, request: Request) -> Outcome {
                 .map(|message| Reply::Told { message })
                 .map_err(Failure::failed)
         }),
+        Request::Review { name } => with_session(&name, |s| {
+            chat::review(backends.for_session(s), s)
+                .map(|review| Reply::Review { review })
+                .map_err(Failure::gateway)
+        }),
+        Request::ChangeReview { name, change } => with_session(&name, |s| {
+            chat::change_review(backends.for_session(s), s, &change)
+                .map(|draft| Reply::ReviewDraft { draft })
+                .map_err(Failure::failed)
+        }),
         Request::Answer { name, id, decision } => with_session(&name, |s| {
             if s.interface != chat::Interface::Chat {
                 return Err(Failure::failed(format!(

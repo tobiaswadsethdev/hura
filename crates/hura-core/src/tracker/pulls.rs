@@ -63,6 +63,11 @@ pub struct PullRequest {
     /// When it last changed; on Azure DevOps, which does not say, when it was
     /// opened.
     pub updated: Option<String>,
+    /// The Jira ticket that hands it to a reviewer, for one read through a
+    /// tracker's review queue (see [`super::review`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub ticket: Option<super::Ticket>,
 }
 
 /// A pull request's checks, rolled into one.
@@ -93,10 +98,11 @@ pub enum Review {
 /// answers with as an empty object.
 pub(super) fn github(
     p: &Value,
-    tracker: &str,
+    source: &Source,
     relation: Relation,
     review_requested: bool,
 ) -> Option<PullRequest> {
+    let tracker = source.name.as_str();
     let number = p.get("number")?.as_u64()?;
     let repo = p
         .get("repository")
@@ -129,7 +135,7 @@ pub(super) fn github(
         key: format!("#{number}"),
         title: string(p, "title"),
         url: string(p, "url"),
-        repo_url: format!("https://github.com/{repo}"),
+        repo_url: format!("{}/{repo}", super::github_web(source)),
         repo,
         relation,
         review_requested: relation == Relation::Assigned && review_requested,
@@ -155,6 +161,7 @@ pub(super) fn github(
             .and_then(Value::as_u64)
             .map(|c| c as u32),
         updated: Some(string(p, "updatedAt")).filter(|s| !s.is_empty()),
+        ticket: None,
     })
 }
 
@@ -243,7 +250,7 @@ pub(super) fn parse_azure(
     Ok(out)
 }
 
-fn azure_pull(p: &Value, source: &Source, relation: Relation) -> Option<PullRequest> {
+pub(super) fn azure_pull(p: &Value, source: &Source, relation: Relation) -> Option<PullRequest> {
     let id = p.get("pullRequestId")?.as_u64()?;
     let repository = p.get("repository")?;
     let repo = string(repository, "name");
@@ -320,6 +327,7 @@ fn azure_pull(p: &Value, source: &Source, relation: Relation) -> Option<PullRequ
         review,
         comments: None,
         updated: Some(string(p, "creationDate")).filter(|s| !s.is_empty()),
+        ticket: None,
     })
 }
 
@@ -333,6 +341,14 @@ mod tests {
             name: "work".into(),
             org: Some("contoso".into()),
             project: Some("tools".into()),
+            ..Default::default()
+        }
+    }
+
+    fn github_source() -> Source {
+        Source {
+            kind: Kind::GitHub,
+            name: "github".into(),
             ..Default::default()
         }
     }
@@ -366,7 +382,7 @@ mod tests {
     fn a_github_pull_request_says_its_checks_review_and_branch() {
         let p = github(
             &serde_json::from_str(GITHUB_PULL).unwrap(),
-            "github",
+            &github_source(),
             Relation::Created,
             false,
         )
@@ -390,14 +406,22 @@ mod tests {
             serde_json::json!({ "nodes": [{ "commit": { "statusCheckRollup": null } }] });
         v["reviewDecision"] = Value::Null;
         v["mergeable"] = "CONFLICTING".into();
-        let p = github(&v, "github", Relation::Assigned, true).unwrap();
+        let p = github(&v, &github_source(), Relation::Assigned, true).unwrap();
         assert_eq!(p.checks, None);
         assert_eq!(p.review, None);
         assert!(p.conflicts);
         assert!(p.review_requested);
 
         // A node the token could not see is an empty object.
-        assert!(github(&serde_json::json!({}), "github", Relation::Created, false).is_none());
+        assert!(
+            github(
+                &serde_json::json!({}),
+                &github_source(),
+                Relation::Created,
+                false
+            )
+            .is_none()
+        );
     }
 
     /// The pull request list's shape, trimmed to what is read. `status` and

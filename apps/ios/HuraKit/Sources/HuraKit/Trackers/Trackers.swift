@@ -71,15 +71,19 @@ public struct TrackerSource: Codable, Equatable, Hashable, Sendable {
     /// Jira only: named JQL queries read beside your own tickets, each a
     /// section of its own.
     public var jqlFilters: [JqlFilter]
+    /// Jira only: pull requests handed out for review on the board, or nil.
+    /// Kept through an edit made here even where it is not shown.
+    public var review: ReviewQueue?
 
     enum CodingKeys: String, CodingKey {
-        case kind, name, repo, org, project, site, email
+        case kind, name, repo, org, project, site, email, review
         case hideCreated = "hide_created"
         case jqlFilters = "jql_filters"
     }
 
     public init(kind: String, name: String = "", repo: String? = nil, org: String? = nil, project: String? = nil,
-                site: String? = nil, email: String? = nil, hideCreated: Bool = false, jqlFilters: [JqlFilter] = []) {
+                site: String? = nil, email: String? = nil, hideCreated: Bool = false, jqlFilters: [JqlFilter] = [],
+                review: ReviewQueue? = nil) {
         self.kind = kind
         self.name = name
         self.repo = repo
@@ -89,6 +93,7 @@ public struct TrackerSource: Codable, Equatable, Hashable, Sendable {
         self.email = email
         self.hideCreated = hideCreated
         self.jqlFilters = jqlFilters
+        self.review = review
     }
 
     /// A tracker kept before there were filters has neither field.
@@ -103,6 +108,7 @@ public struct TrackerSource: Codable, Equatable, Hashable, Sendable {
         email = try c.decodeIfPresent(String.self, forKey: .email)
         hideCreated = try c.decodeIfPresent(Bool.self, forKey: .hideCreated) ?? false
         jqlFilters = try c.decodeIfPresent([JqlFilter].self, forKey: .jqlFilters) ?? []
+        review = try c.decodeIfPresent(ReviewQueue.self, forKey: .review)
     }
 
     public var kindLabel: String {
@@ -113,6 +119,25 @@ public struct TrackerSource: Codable, Equatable, Hashable, Sendable {
         case "fizzy": "Fizzy"
         default: kind
         }
+    }
+}
+
+/// How a Jira board hands out pull requests for review (`ReviewQueue`): a
+/// ticket waits in `ready` with the pull request linked in a comment, and
+/// whoever picks it moves it to `picked` and is put in the `reviewer` field.
+public struct ReviewQueue: Codable, Equatable, Hashable, Sendable {
+    public var ready: String
+    public var picked: String
+    public var reviewer: String
+    /// JQL that narrows both, or empty.
+    public var scope: String
+
+    public init(ready: String = "Ready for Review", picked: String = "Review",
+                reviewer: String = "Responsible Reviewer", scope: String = "") {
+        self.ready = ready
+        self.picked = picked
+        self.reviewer = reviewer
+        self.scope = scope
     }
 }
 
@@ -208,13 +233,23 @@ public struct PullRequestSummary: Codable, Equatable, Identifiable, Hashable, Se
     public var review: String?
     public var comments: Int?
     public var updated: String?
+    /// The Jira ticket that handed it out, for one read through a review
+    /// queue. Its relation is `matched` until somebody picks it.
+    public var ticket: PullTicket? = nil
 
     enum CodingKeys: String, CodingKey {
         case tracker, kind, id, key, title, url, repo, relation, author, branch, base, draft, fork, conflicts, checks,
-             review, comments, updated
+             review, comments, updated, ticket
         case repoURL = "repo_url"
         case reviewRequested = "review_requested"
     }
+}
+
+/// The ticket a pull request was handed out by (`Ticket`, in part).
+public struct PullTicket: Codable, Equatable, Hashable, Sendable {
+    public var tracker: String
+    public var key: String
+    public var url: String
 }
 
 public struct Inbox: Codable, Equatable, Sendable {
@@ -739,6 +774,12 @@ extension TrackerCore {
 
     public static func transition(_ t: StoredTracker, key: String, id: String) async throws {
         _ = try await call("transition", ["tracker": .string(t.source.name), "key": .string(key), "id": .string(id)])
+    }
+
+    /// Pick a ticket's review off a Jira tracker's review queue: you in its
+    /// reviewer field, and the ticket moved on.
+    public static func reviewPick(_ t: StoredTracker, key: String) async throws {
+        _ = try await call("review_pick", ["tracker": .string(t.source.name), "key": .string(key)])
     }
 
     public static func comment(_ t: StoredTracker, key: String, markdown: String) async throws {

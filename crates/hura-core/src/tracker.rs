@@ -48,6 +48,7 @@ mod pictures;
 mod pull;
 mod pulls;
 pub mod request;
+pub mod review;
 #[cfg(feature = "ureq")]
 pub mod ureq;
 pub use edit::{
@@ -62,11 +63,13 @@ pub use issue::{
 pub use pictures::pull_image;
 pub use pull::{
     PullAutoMerge, PullCheck, PullCheckState, PullComment, PullDetail, PullFile, PullFiles,
-    PullLine, PullMerge, PullMerging, PullReviewer, PullState, PullThread, PullVerdict, pull,
-    pull_auto_merge, pull_comment, pull_delete_comment, pull_edit_comment, pull_file, pull_files,
-    pull_line_comment, pull_merge, pull_resolve, pull_vote,
+    PullLine, PullMerge, PullMerging, PullPublished, PullReviewComment, PullReviewer, PullState,
+    PullSubmission, PullThread, PullVerdict, pull, pull_auto_merge, pull_comment,
+    pull_delete_comment, pull_edit_comment, pull_file, pull_files, pull_line_comment, pull_merge,
+    pull_resolve, pull_review, pull_vote,
 };
 pub use pulls::{Checks, PullRequest, Review};
+pub use review::review_pick;
 
 /// A tracker this knows how to read.
 // `TrackerKind` on the wire: `session::Kind` is already `Kind` in the one flat
@@ -142,6 +145,8 @@ pub struct Source {
     /// Jira site, `https://your-org.atlassian.net`, and the account the token
     /// belongs to -- Jira Cloud is Basic auth with the email as the username.
     /// On Fizzy, a site of your own, or `None` for 37signals' `app.fizzy.do`.
+    /// On GitHub, a GitHub Enterprise Server, `https://github.example.com`,
+    /// or `None` for github.com.
     pub site: Option<String>,
     pub email: Option<String>,
     /// Leave out the tickets you created and nobody assigned you. Pull
@@ -161,6 +166,42 @@ pub struct Source {
     /// sidebar called something else -- a query that *replaced* the default
     /// one, on every kind -- and reading those back would bring them to life.
     pub jql_filters: Vec<JqlFilter>,
+    /// Jira only: pull requests waiting for review, as tickets in a status,
+    /// with the pull request linked in a comment. `None` reads none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub review: Option<ReviewQueue>,
+}
+
+/// How a team hands pull requests to reviewers through Jira, where nobody is
+/// asked on the pull request itself.
+///
+/// A ticket waits in one status with its pull request linked in a comment;
+/// whoever picks it moves it to the next and puts themselves in a person
+/// field. See [`review`] for how it is read and picked.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReviewQueue {
+    /// The status a ticket waits in for somebody to pick it.
+    pub ready: String,
+    /// The status it moves to once picked.
+    pub picked: String,
+    /// The person field that says who picked it, by its name.
+    pub reviewer: String,
+    /// JQL that narrows both, `project = WEB`, or empty for the whole site.
+    pub scope: String,
+}
+
+impl Default for ReviewQueue {
+    fn default() -> Self {
+        ReviewQueue {
+            ready: "Ready for Review".into(),
+            picked: "Review".into(),
+            reviewer: "Responsible Reviewer".into(),
+            scope: String::new(),
+        }
+    }
 }
 
 /// One named JQL query on a Jira tracker: a group of its own in the sidebar.
@@ -191,6 +232,7 @@ impl Default for Source {
             cloud_id: None,
             hide_created: false,
             jql_filters: Vec::new(),
+            review: None,
         }
     }
 }
@@ -233,6 +275,16 @@ impl Source {
                         .replace(['‘', '’'], "'"),
                 })
                 .collect(),
+            review: self.review.as_ref().map(|r| ReviewQueue {
+                ready: r.ready.trim().to_string(),
+                picked: r.picked.trim().to_string(),
+                reviewer: r.reviewer.trim().to_string(),
+                scope: r
+                    .scope
+                    .trim()
+                    .replace(['“', '”', '„'], "\"")
+                    .replace(['‘', '’'], "'"),
+            }),
         }
     }
 
@@ -251,6 +303,24 @@ impl Source {
                 self.name,
                 self.kind.label()
             ));
+        }
+        if let Some(r) = &self.review {
+            if self.kind != Kind::Jira {
+                return Some(format!(
+                    "`{}` is a {} tracker, and only a Jira tracker has a review queue",
+                    self.name,
+                    self.kind.label()
+                ));
+            }
+            for (what, value) in [
+                ("ready status", &r.ready),
+                ("picked status", &r.picked),
+                ("reviewer field", &r.reviewer),
+            ] {
+                if value.is_empty() {
+                    return Some(format!("`{}`'s review queue has no {what}", self.name));
+                }
+            }
         }
         for (i, f) in self.jql_filters.iter().enumerate() {
             if f.name.is_empty() {
@@ -288,8 +358,41 @@ impl Source {
                 }
                 None
             }
-            Kind::GitHub | Kind::Fizzy => None,
+            Kind::GitHub => match self.site.as_deref() {
+                Some(site) if !site.starts_with("https://") && !site.starts_with("http://") => {
+                    Some(format!(
+                        "`{}`'s server is an address, https://github.example.com",
+                        self.name
+                    ))
+                }
+                _ => None,
+            },
+            Kind::Fizzy => None,
         }
+    }
+}
+
+/// Where a GitHub tracker's pages are: github.com, or its Enterprise Server.
+pub(crate) fn github_web(source: &Source) -> String {
+    match source.site.as_deref() {
+        Some(site) if source.kind == Kind::GitHub => site.trim_end_matches('/').to_string(),
+        _ => "https://github.com".to_string(),
+    }
+}
+
+/// Where its REST API is: `api.github.com`, or `/api/v3` on the server.
+pub(crate) fn github_api(source: &Source) -> String {
+    match source.site.as_deref() {
+        Some(_) if source.kind == Kind::GitHub => format!("{}/api/v3", github_web(source)),
+        _ => "https://api.github.com".to_string(),
+    }
+}
+
+/// Where its GraphQL API is, which on a server is not under `/api/v3`.
+pub(crate) fn github_graphql(source: &Source) -> String {
+    match source.site.as_deref() {
+        Some(_) if source.kind == Kind::GitHub => format!("{}/api/graphql", github_web(source)),
+        _ => "https://api.github.com/graphql".to_string(),
     }
 }
 
@@ -407,6 +510,12 @@ pub struct PullOrigin {
     pub url: String,
     /// `owner/name` on GitHub, the repository's name on Azure DevOps.
     pub repo: String,
+    /// Started to review it rather than to work on it: its agent files what
+    /// it finds as drafts, through the host's review tools (see
+    /// [`crate::chat::Review`]), and pushes nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<bool>"))]
+    pub review: bool,
 }
 
 impl From<&PullRequest> for PullOrigin {
@@ -418,6 +527,7 @@ impl From<&PullRequest> for PullOrigin {
             key: p.key.clone(),
             url: p.url.clone(),
             repo: p.repo.clone(),
+            review: false,
         }
     }
 }
@@ -629,6 +739,7 @@ pub fn inbox(trackers: &[Stored], branch_prefix: &str) -> Inbox {
                 .extend(read.into_iter().filter(|t| t.relation != Relation::Created));
         }
     }
+    review::read(trackers, &mut out);
     out
 }
 
@@ -643,13 +754,27 @@ struct GitHubMine {
     warnings: Vec<String>,
 }
 
+macro_rules! github_pull_fragment {
+    () => {
+        r#"fragment pull on PullRequest {
+  number title url isDraft updatedAt headRefName baseRefName mergeable reviewDecision
+  isCrossRepository
+  author { login }
+  repository { nameWithOwner }
+  comments { totalCount }
+  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+}"#
+    };
+}
+
 /// Every search a GitHub tracker makes, as one GraphQL request.
 ///
 /// GraphQL rather than `/issues` and `/search`, because it is the one way to
 /// ask five questions in a request, and the only one that says in the same
 /// answer whether a pull request's checks pass and whether it is approved.
 /// REST would be a request per pull request for each of those.
-const GITHUB_QUERY: &str = r#"query($assigned: String!, $created: String!, $mine: String!, $review: String!, $assignee: String!) {
+const GITHUB_QUERY: &str = concat!(
+    r#"query($assigned: String!, $created: String!, $mine: String!, $review: String!, $assignee: String!) {
   viewer { login }
   assigned: search(type: ISSUE, first: 50, query: $assigned) { nodes { ...issue } }
   created: search(type: ISSUE, first: 50, query: $created) { nodes { ...issue } }
@@ -663,14 +788,13 @@ fragment issue on Issue {
   labels(first: 1) { nodes { name } }
   comments(last: 1) { totalCount nodes { author { login } } }
 }
-fragment pull on PullRequest {
-  number title url isDraft updatedAt headRefName baseRefName mergeable reviewDecision
-  isCrossRepository
-  author { login }
-  repository { nameWithOwner }
-  comments { totalCount }
-  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
-}"#;
+"#,
+    github_pull_fragment!()
+);
+
+/// What a pull request's row is read from ([`pulls::github`]): by the
+/// searches above, and by the review queue's lookups of linked ones.
+const GITHUB_PULL_FRAGMENT: &str = github_pull_fragment!();
 
 /// The five searches, scoped to the tracker's repository when it names one.
 ///
@@ -697,7 +821,7 @@ fn github(source: &Source, token: &str, prefix: &str) -> Result<GitHubMine, Stri
         "variables": github_searches(source.repo.as_deref()),
     });
     let answer = post(
-        "https://api.github.com/graphql",
+        &github_graphql(source),
         &format!("Bearer {token}"),
         &body.to_string(),
         JSON,
@@ -770,7 +894,7 @@ fn parse_github(
         ("assignee", Relation::Assigned, false),
     ] {
         for node in nodes(alias) {
-            let Some(pull) = pulls::github(&node, &source.name, relation, review) else {
+            let Some(pull) = pulls::github(&node, source, relation, review) else {
                 continue;
             };
             if !pulls.iter().any(|p| p.repo == pull.repo && p.id == pull.id) {
@@ -2294,5 +2418,39 @@ mod tests {
             ..s.clone()
         };
         assert!(!serde_json::to_string(&plain).unwrap().contains("cloud_id"));
+    }
+
+    #[test]
+    fn a_github_tracker_on_a_server_asks_the_server() {
+        let cloud = Source {
+            kind: Kind::GitHub,
+            ..Default::default()
+        };
+        assert_eq!(github_web(&cloud), "https://github.com");
+        assert_eq!(github_api(&cloud), "https://api.github.com");
+        assert_eq!(github_graphql(&cloud), "https://api.github.com/graphql");
+        let server = Source {
+            kind: Kind::GitHub,
+            name: "work".into(),
+            site: Some(" https://github.example.com/ ".into()),
+            ..Default::default()
+        }
+        .normalized();
+        assert_eq!(server.problem(), None);
+        assert_eq!(github_web(&server), "https://github.example.com");
+        assert_eq!(github_api(&server), "https://github.example.com/api/v3");
+        assert_eq!(
+            github_graphql(&server),
+            "https://github.example.com/api/graphql"
+        );
+        let typed = Source {
+            site: Some("github.example.com".into()),
+            ..server
+        };
+        assert!(
+            typed.problem().unwrap().contains("https://"),
+            "{:?}",
+            typed.problem()
+        );
     }
 }

@@ -341,13 +341,17 @@ export function Tree({
   const now = Date.now();
   const [shelves, setShelves] = useState({ snoozed: false, settled: false });
   /// Where a worktree is drawn. One waiting on you is never out of sight.
-  const placeOfSession = (s: Session): "pinned" | "active" | "snoozed" | "settled" => {
-    const t = triage[s.name];
-    if (!t) return "active";
+  /// A review of a pull request lives in the pull request's view, where its
+  /// drafts and its conversation are, so it is not listed here unless it is
+  /// pinned or waiting on you.
+  const placeOfSession = (s: Session): "pinned" | "active" | "snoozed" | "settled" | "reviews" => {
+    const t = triage[s.name] ?? {};
     const needsYou = s.state === "waiting";
     if (t.snoozedUntil && t.snoozedUntil > now && !needsYou) return "snoozed";
     if (t.settled && !needsYou) return "settled";
-    return t.pinned ? "pinned" : "active";
+    if (t.pinned) return "pinned";
+    if (s.pull?.review && !needsYou) return "reviews";
+    return "active";
   };
   const everyone = groups.flatMap((g) => g.worktrees);
   const pinned = everyone.filter((s) => placeOfSession(s) === "pinned");
@@ -679,7 +683,11 @@ export function Tree({
                       key={s.name}
                       session={s}
                       on={s.name === selected}
-                      note={key === "snoozed" ? `back ${startsAt(Math.round((triage[s.name]?.snoozedUntil ?? 0) / 1000))}` : age(Math.round((triage[s.name]?.settled ?? now) / 1000))}
+                      note={
+                        key === "snoozed"
+                          ? `back ${startsAt(Math.round((triage[s.name]?.snoozedUntil ?? 0) / 1000))}`
+                          : age(Math.round((triage[s.name]?.settled ?? now) / 1000))
+                      }
                       undo={key === "snoozed" ? "Wake It" : "Unsettle"}
                       onUndo={() => onTriage(s.name, key === "snoozed" ? { snoozedUntil: 0 } : { settled: 0 })}
                       onSelect={onSelect}
@@ -732,7 +740,8 @@ function ShelfRow({
   session: Session;
   on: boolean;
   note: string;
-  undo: string;
+  /// The way off the shelf; none for a shelf a worktree is on by what it is.
+  undo?: string;
   onUndo: () => void;
   onSelect: (name: string) => void;
 }) {
@@ -748,14 +757,17 @@ function ShelfRow({
         {s.project ? <ProjectMonogram name={s.project} className="opacity-50 grayscale" /> : <Branch className="size-4 shrink-0" />}
         <span className="min-w-0 flex-1 truncate">{s.title ?? s.name}</span>
         {s.hibernated != null && <AsleepMark className="group-hover/shelf:hidden" />}
-        <span className="shrink-0 text-xs tabular-nums group-hover/shelf:hidden">{note}</span>
+        <span className={cn("shrink-0 text-xs tabular-nums", undo && "group-hover/shelf:hidden")}>{note}</span>
         {/* The button below, unseen and in its place while it is shown, so a
             long title is cut short before it rather than under it. */}
-        <span aria-hidden className={cn(SHELF_UNDO, "invisible hidden group-hover/shelf:inline-flex")}>
-          <Undo className="size-3.5" />
-          {undo}
-        </span>
+        {undo && (
+          <span aria-hidden className={cn(SHELF_UNDO, "invisible hidden group-hover/shelf:inline-flex")}>
+            <Undo className="size-3.5" />
+            {undo}
+          </span>
+        )}
       </button>
+      {undo && (
       <button
         className={cn(
           SHELF_UNDO,
@@ -766,6 +778,7 @@ function ShelfRow({
         <Undo className="size-3.5" />
         {undo}
       </button>
+      )}
     </li>
   );
 }
