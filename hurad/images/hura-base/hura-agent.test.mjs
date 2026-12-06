@@ -42,7 +42,24 @@ import {
   reviewOptions,
   reviewPath,
   recheckMessage,
+  REVIEW_LIMITS,
+  reviewLimits,
+  limitMessage,
+  readOnlyCommand,
+  reviewerReads,
+  fingerprint,
+  fixMessage,
+  reviewModel,
+  LOOP_DEFAULTS,
+  LOOP_CAPS,
+  reviewerGuard,
+  roundMessage,
+  snapshot,
+  forkPoint,
+  REVIEWER_DENIED,
+  LOCAL_REVIEW_PROMPT,
 } from "./hura-agent.mjs";
+import { execFileSync } from "node:child_process";
 import { spawn } from "node:child_process";
 import net from "node:net";
 import { fileURLToPath } from "node:url";
@@ -764,6 +781,508 @@ test("a review session's agent is given the tools and told how to use them", () 
   assert.equal(server.env.HURA_AGENT_PORT, "47999");
   assert.match(options.systemPrompt.append, /propose_comment/);
   assert.equal(options.systemPrompt.preset, "claude_code");
+});
+
+test("a review's agent is held to its limits, the defaults unless its review.json says", () => {
+  assert.deepEqual(reviewLimits(null), REVIEW_LIMITS);
+  assert.deepEqual(reviewLimits({ limits: { turns: 12.5, budget: 0.5 } }), { turns: 13, budget: 0.5 });
+  assert.deepEqual(reviewLimits({ limits: { turns: 0, budget: "lots" } }), REVIEW_LIMITS, "nonsense is the default");
+
+  const options = reviewOptions({ port: 1, hura: "/h", review: { limits: { turns: 7, budget: 0.25 } } }, "/h/a.mjs");
+  assert.equal(options.maxTurns, 7);
+  assert.equal(options.maxBudgetUsd, 0.25);
+  assert.equal(reviewOptions({ port: 1, hura: "/h" }, "/h/a.mjs").maxTurns, REVIEW_LIMITS.turns);
+});
+
+test("a review counts what its agent spent and says which limit stopped it", () => {
+  const { dir, review } = reviewing();
+  assert.equal(review.account({ cost: 0.4, subtype: "success", turns: 9 }), null);
+  assert.equal(review.account({ cost: 0.3, subtype: "error_max_turns", turns: 60 }), "turns");
+  assert.deepEqual(review.view().ended, { reason: "turns", turns: 60, at: 1000 });
+  assert.ok(Math.abs(review.view().spent - 0.7) < 1e-9);
+
+  const again = new Review(dir);
+  assert.equal(again.ended.reason, "turns", "kept");
+  assert.equal(again.account({ cost: 0.1, subtype: "error_max_budget_usd" }), "budget");
+  assert.equal(again.account({ cost: -5, subtype: "success" }), null, "a turn that finishes clears it");
+  assert.equal(again.ended, null);
+  assert.ok(Math.abs(again.spent - 0.8) < 1e-9, "never less");
+});
+
+test("a review stopped by a limit says which, and how to go on", () => {
+  assert.equal(
+    limitMessage("turns", { turns: 60, budget: 2 }),
+    "The review stopped after 60 turns. The drafts it filed are kept; send a message to go on.",
+  );
+  assert.match(limitMessage("budget", { turns: 60, budget: 2 }), /at its \$2\.00 budget/);
+});
+
+// ------------------------------------------------------------------ own work
+
+test("a reviewer runs git that reads, through filters, and nothing else", () => {
+  for (const ok of ["git diff a..b", "git show b:src/a.rs | head -50", "git log --oneline a..b | wc -l", "git grep -n retry b"]) {
+    assert.equal(readOnlyCommand(ok), null, ok);
+  }
+  for (const no of [
+    "rm -rf src",
+    "git commit -m x",
+    "git -c core.pager=sh log",
+    "git diff a..b > out.txt",
+    "git diff --output=x a..b",
+    "git diff --ext-diff",
+    "git grep -Ovim x",
+    "git log; rm x",
+    "git log && touch x",
+    "git show $(rm x)",
+    "git show `rm x`",
+    "git diff | sh",
+    "git log | xargs rm",
+    "",
+  ]) {
+    assert.notEqual(readOnlyCommand(no), null, no);
+  }
+});
+
+test("the reviewer's guard refuses editing and any other command, whatever the mode", async () => {
+  const guard = reviewerGuard();
+  const decision = async (tool_name, tool_input) => (await guard({ tool_name, tool_input })).hookSpecificOutput?.permissionDecision;
+  assert.equal(await decision("Edit", { file_path: "a" }), "deny");
+  assert.equal(await decision("Write", { file_path: "a" }), "deny");
+  assert.equal(await decision("Bash", { command: "npm install" }), "deny");
+  assert.equal(await decision("Bash", { command: "git diff a..b" }), undefined);
+  assert.equal(await decision("Read", { file_path: "a" }), undefined);
+});
+
+test("a reviewer reads without being asked, and is asked about anything else", () => {
+  assert.equal(reviewerReads("Read", { file_path: "src/a.rs" }), true);
+  assert.equal(reviewerReads("Read", { file_path: "/etc/x" }, { blockedPath: "/etc/x" }), false);
+  assert.equal(reviewerReads("Bash", { command: "git log --oneline" }), true);
+  assert.equal(reviewerReads("Bash", { command: "curl example.com" }), false);
+  assert.equal(reviewerReads("WebFetch", { url: "https://x" }), false);
+});
+
+test("only the reviewer of the session's own work is held to reading", () => {
+  const host = { port: 1, hura: "/h", review: { limits: REVIEW_LIMITS } };
+  const reviewer = reviewOptions(host, "/h/a.mjs", true);
+  assert.deepEqual(reviewer.disallowedTools, REVIEWER_DENIED);
+  assert.equal(reviewer.systemPrompt.append, LOCAL_REVIEW_PROMPT);
+  assert.equal(reviewer.hooks.PreToolUse[0].onFailure, "block");
+  assert.equal(reviewer.maxTurns, REVIEW_LIMITS.turns);
+  const pull = reviewOptions(host, "/h/a.mjs");
+  assert.equal(pull.hooks, undefined);
+  assert.equal(pull.disallowedTools, undefined);
+});
+
+/// A repository with a base on `origin/main` and a branch with work on it.
+function repository() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hura-own-"));
+  const git = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+  git("init", "-q", "-b", "main");
+  git("config", "user.email", "t@t");
+  git("config", "user.name", "t");
+  fs.writeFileSync(path.join(dir, "a.txt"), "one\n");
+  git("add", "-A");
+  git("commit", "-qm", "base");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  git("switch", "-qc", "work");
+  fs.writeFileSync(path.join(dir, "a.txt"), "one\ntwo\n");
+  git("commit", "-qam", "work");
+  return { dir, git };
+}
+
+test("a snapshot is the working copy as a commit, untracked files too, and touches nothing", () => {
+  const { dir, git } = repository();
+  const clean = snapshot(dir);
+  assert.equal(clean.snap, git("rev-parse", "HEAD"), "nothing changed: HEAD itself");
+
+  fs.writeFileSync(path.join(dir, "a.txt"), "one\ntwo\nthree\n");
+  fs.writeFileSync(path.join(dir, "new.txt"), "new\n");
+  const status = git("status", "--porcelain");
+  const { snap, tree } = snapshot(dir);
+  assert.notEqual(snap, clean.snap);
+  assert.notEqual(tree, clean.tree);
+  assert.equal(git("rev-parse", `${snap}^`), git("rev-parse", "HEAD"), "on HEAD");
+  assert.equal(git("show", `${snap}:new.txt`), "new");
+  assert.equal(git("show", `${snap}:a.txt`), "one\ntwo\nthree");
+  assert.equal(git("status", "--porcelain"), status, "the index and the files as they were");
+  assert.equal(git("stash", "list"), "", "the stash untouched");
+  assert.equal(snapshot(dir).tree, tree, "the same working copy, the same tree");
+
+  assert.equal(forkPoint(dir, snap, "main"), git("rev-parse", "main"));
+  assert.equal(forkPoint(dir, snap, null), git("rev-parse", "main"), "origin/main when there is no base");
+});
+
+test("rounds start, count their cost, end with their turn, and are kept", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hura-review-"));
+  let t = 1;
+  const review = new Review(dir, { now: () => t++, lines: ({ at }) => ({ head: at, excerpt: "x" }) });
+  assert.equal(review.on, false);
+  review.beLocal("main");
+  assert.equal(review.on, true);
+  assert.equal(review.for({ reviewer: true }), true);
+  assert.equal(review.for({ name: "agent" }), false, "the session's agent does not review");
+
+  const r1 = review.begin({ from: "base1", snap: "snap1", tree: "t1" });
+  assert.throws(() => review.begin({ from: "snap1", snap: "snap2", tree: "t2" }), /round 1 is still going/);
+  const d = review.add({ path: "a.txt", line: 2, body: "Why two?", severity: "risk" }, "agent");
+  assert.equal(d.head, "snap1", "read at the round's commit");
+  assert.equal(d.round, 1);
+  assert.equal(review.tool("propose_comment", { body: "Tests?" }), "Filed d2 on the whole change.");
+  review.account({ cost: 0.3, subtype: "success", turns: 12 });
+  assert.equal(review.running, null);
+  assert.deepEqual([r1.ended, r1.cost, r1.turns], ["done", 0.3, 12]);
+
+  review.begin({ from: "snap1", snap: "snap2", tree: "t2" });
+  review.interrupt();
+  review.account({ cost: 0.16, subtype: "error_during_execution" });
+  assert.deepEqual([review.rounds[1].ended, review.rounds[1].cost], ["interrupted", 0.16], "its cost, arriving after");
+  const again = new Review(dir);
+  assert.deepEqual(again.local, { base: "main" });
+  assert.deepEqual(again.rounds.map((r) => r.ended), ["done", "interrupted"]);
+  assert.throws(() => {
+    const pr = fs.mkdtempSync(path.join(os.tmpdir(), "hura-review-"));
+    fs.writeFileSync(path.join(pr, "review.json"), JSON.stringify({ key: "!7" }));
+    new Review(pr).beLocal(null);
+  }, /reviews a pull request/);
+});
+
+test("a round snapshots the working copy and starts the reviewer afresh on what changed", async () => {
+  const { dir: cwd, git } = repository();
+  const host = new Host({ dir: fs.mkdtempSync(path.join(os.tmpdir(), "hura-host-")), cwd });
+  host.review.beLocal("main");
+  const reviewer = host.reviewer();
+  assert.equal(reviewer.record.reviewer, true);
+  assert.equal(host.review.for(host.open("agent").record), false);
+  const told = [];
+  reviewer.send = async (text) => void told.push(text);
+  const first = reviewer.record.session;
+
+  const r1 = await host.startRound();
+  assert.equal(r1.from, git("rev-parse", "main"), "from where the branch left its base");
+  assert.equal(r1.snap, git("rev-parse", "HEAD"));
+  assert.equal(git("rev-parse", `refs/hura/review/${r1.snap}`), r1.snap, "kept from git's collecting");
+  assert.notEqual(reviewer.record.session, first, "a Claude session of its own");
+  assert.match(told[0], new RegExp(`git diff ${r1.from}\\.\\.${r1.snap}`));
+  await assert.rejects(host.startRound(), /round 1 is still going/);
+
+  host.review.account({ cost: 0.2, subtype: "success", turns: 3 });
+  await assert.rejects(host.startRound(), /nothing has changed since round 1/);
+
+  fs.writeFileSync(path.join(cwd, "b.txt"), "b\n");
+  const r2 = await host.startRound();
+  assert.equal(r2.from, r1.snap, "on what changed since the last round");
+  assert.equal(git("show", `${r2.snap}:b.txt`), "b");
+  assert.match(told[1], /round 2/);
+  assert.equal(git("status", "--porcelain"), "?? b.txt", "the working copy as it was");
+});
+
+test("what was thrown away is refused when the reviewer raises it again, in other words or another severity", () => {
+  const { review } = reviewing(() => ({ head: "abc", excerpt: "let  x = 1;" }));
+  review.add({ path: "a.rs", line: 4, body: "Off by one.", severity: "blocking" }, "agent");
+  review.add({ body: "No tests.", severity: "nit" }, "agent");
+  review.update("d1", { state: "dismissed" }, "you");
+  review.update("d2", { state: "dismissed" }, "you");
+  assert.throws(
+    () => review.tool("propose_comment", { path: "a.rs", line: 4, body: "This loop stops one short.", severity: "risk" }),
+    /d1 said this about these lines, and it was thrown away/,
+  );
+  assert.throws(() => review.tool("propose_comment", { body: "no  tests." }), /d2 said this/);
+  assert.equal(review.tool("propose_comment", { body: "Tests for the retry, though?" }), "Filed d3 on the whole pull request.");
+  assert.equal(review.add({ path: "a.rs", line: 4, body: "Mine." }, "you").id, "d4", "yours are yours to make");
+  assert.equal(fingerprint({ path: "a", excerpt: "x =\t1" }), fingerprint({ path: "a", excerpt: " x=1 " }));
+});
+
+test("kept drafts go to the agent once, and the reviewer says when the work has fixed one", () => {
+  const { review } = reviewing();
+  review.add({ path: "b.rs", line: 9, body: "Leaks the handle.", severity: "blocking" }, "agent");
+  review.add({ path: "a.rs", line: 2, end_line: 3, body: "Name it.", severity: "nit" }, "agent");
+  review.add({ body: "Wrong idea.", severity: "risk" }, "agent");
+  review.update("d3", { state: "dismissed" }, "you");
+  const list = review.toHandOver();
+  assert.deepEqual(list.map((d) => d.id), ["d1", "d2"]);
+  const said = fixMessage(list);
+  assert.match(said, /^Here are 2 review comments on your work/);
+  assert.ok(said.indexOf("a.rs") < said.indexOf("b.rs"), "by file");
+  assert.match(said, /  lines 2-3: let x = 1; \(nit\)\n    Name it\./);
+  review.handed(list);
+  assert.throws(() => review.toHandOver(), /nothing kept to hand over/);
+
+  review.tool("update_draft", { id: "d1", resolved: true });
+  assert.ok(review.drafts[0].resolved);
+  review.tool("update_draft", { id: "d1", resolved: false });
+  assert.equal(review.drafts[0].resolved, null);
+});
+
+test("handing over goes to the session's agent, not to its reviewer, and only once it has gone", async () => {
+  const { dir: cwd } = repository();
+  const host = new Host({ dir: fs.mkdtempSync(path.join(os.tmpdir(), "hura-host-")), cwd });
+  await assert.rejects(host.handOver(), /only a review of the session's own work/);
+  host.review.beLocal(null);
+  const reviewer = host.reviewer();
+  reviewer.send = async () => assert.fail("not to the reviewer");
+  const agent = host.open("agent");
+  host.review.add({ body: "Fix it.", severity: "risk" }, "agent");
+  agent.send = async () => {
+    throw new Error("the sandbox is gone");
+  };
+  await assert.rejects(host.handOver(), /the sandbox is gone/);
+  assert.equal(host.review.drafts[0].handed, null, "not handed over");
+  const told = [];
+  agent.send = async (text) => void told.push(text);
+  await host.handOver();
+  assert.match(told[0], /Fix it\./);
+  assert.ok(host.review.drafts[0].handed);
+});
+
+/// A review of the session's own work, for judging a loop: rounds are begun
+/// and ended by hand.
+function looping(options) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hura-loop-"));
+  let t = 1;
+  const review = new Review(dir, { now: () => t++, lines: () => ({ head: "h", excerpt: `line ${t}` }) });
+  review.beLocal(null);
+  review.startLoop(options);
+  let n = 0;
+  const round = (filed = [], { cost = 0.5, subtype = "success" } = {}) => {
+    review.begin({ from: `s${n}`, snap: `s${++n}`, tree: `t${n}` });
+    for (const f of filed) review.add({ path: "a", line: f.line ?? 1, severity: f.severity ?? "risk", body: f.body ?? "x" }, "agent");
+    review.account({ cost, subtype, turns: 5 });
+    return review.judge();
+  };
+  return { review, round };
+}
+
+test("a loop is held to its caps, whatever it asks for", () => {
+  const { review } = looping({ rounds: 99, budget: 1e6, severity: "bogus", auto: "yes" });
+  assert.deepEqual(
+    [review.loop.rounds, review.loop.budget, review.loop.severity, review.loop.auto],
+    [LOOP_CAPS.rounds, LOOP_CAPS.budget, LOOP_DEFAULTS.severity, false],
+  );
+  assert.throws(() => review.startLoop({}), /a loop is going already/);
+});
+
+test("a loop ends clean when nothing at its severity is left open", () => {
+  const { review, round } = looping({ severity: "risk" });
+  assert.deepEqual(round([{ severity: "nit" }, { severity: "question", line: 2 }]), { stop: "clean" }, "nits do not keep it going");
+  assert.equal(review.loop.stopped, "clean");
+  assert.deepEqual([review.loop.done, review.loop.spent], [1, 0.5], "what it came to");
+  review.begin({ from: "s1", snap: "s9", tree: "t9" });
+  review.account({ cost: 1, subtype: "success" });
+  assert.deepEqual([review.loop.done, review.loop.spent], [1, 0.5], "a round after it is not the loop's");
+  assert.equal(review.judge(), null, "judged once");
+});
+
+test("a loop waits on you, or on the agent when it goes by itself", () => {
+  assert.deepEqual(looping({}).round([{ severity: "blocking" }]), { wait: "you" });
+  const { review, round } = looping({ auto: true });
+  assert.deepEqual(round([{ severity: "risk" }]), { wait: "agent" });
+  assert.equal(review.loop.waiting, "agent");
+});
+
+test("a loop ends after its rounds, at its budget, and when a round is cut or interrupted", () => {
+  const counted = looping({ rounds: 2 });
+  assert.ok(counted.round([{ line: 1 }]).wait);
+  assert.deepEqual(counted.round([{ line: 2 }]), { stop: "rounds" });
+
+  const dear = looping({ budget: 1 });
+  assert.ok(dear.round([{ line: 1 }], { cost: 0.6 }).wait);
+  assert.ok(Math.abs(dear.review.remaining - 0.4) < 1e-9);
+  assert.deepEqual(dear.round([{ line: 2 }], { cost: 0.4 }), { stop: "budget" });
+
+  assert.deepEqual(looping({}).round([{ line: 1 }], { subtype: "error_max_turns" }), { stop: "cut" });
+
+  const { review } = looping({});
+  review.begin({ from: "a", snap: "b", tree: "c" });
+  review.interrupt();
+  assert.equal(review.loop.stopped, "interrupted");
+});
+
+test("a loop ends when a round only raises what was thrown away", () => {
+  const { review, round } = looping({ rounds: 5 });
+  assert.ok(round([{ line: 1, body: "Bad." }, { line: 2, severity: "blocking" }]).wait);
+  review.update("d1", { state: "dismissed" }, "you");
+  review.begin({ from: "s2", snap: "s3", tree: "t3" });
+  review.lines = () => ({ head: "h", excerpt: review.drafts[0].excerpt });
+  assert.throws(() => review.tool("propose_comment", { path: "a", line: 1, body: "Still bad.", severity: "risk" }));
+  review.account({ cost: 0.1, subtype: "success" });
+  assert.deepEqual(review.judge(), { stop: "repeating" });
+});
+
+test("a round's budget is no more than the loop has left, the agent's fixing counted too", () => {
+  const { review, round } = looping({ budget: 2.5 });
+  round([{ line: 1 }], { cost: 1.5 });
+  review.chargeWork(0.5);
+  assert.equal(reviewOptions({ port: 1, hura: "/h", review }, "/h/a.mjs").maxBudgetUsd, 0.5);
+  review.chargeWork(0.5);
+  assert.deepEqual(round([{ line: 2 }], { cost: 0.01 }), { stop: "budget" }, "spent on fixing");
+});
+
+test("what a round found still open is handed over again; what is with the agent since is not", () => {
+  const { review, round } = looping({ rounds: 5 });
+  round([{ line: 1 }]);
+  review.handed(review.toHandOver());
+  assert.throws(() => review.toHandOver(), /nothing kept/);
+  round([]);
+  assert.deepEqual(review.toHandOver().map((d) => d.id), ["d1"], "the round looked, and it was not fixed");
+});
+
+test("a loop that goes by itself: round, hand over, the agent's turn, round, until clean", async () => {
+  const { dir: cwd } = repository();
+  const host = new Host({ dir: fs.mkdtempSync(path.join(os.tmpdir(), "hura-host-")), cwd });
+  const agent = host.open("agent");
+  const handed = [];
+  agent.send = async (text) => void handed.push(text);
+  host.review.beLocal("main");
+  const reviewer = host.reviewer();
+  const asked = [];
+  reviewer.send = async (text) => void asked.push(text);
+
+  await host.startLoop({ auto: true, rounds: 3 });
+  host.review.add({ path: "a.txt", line: 2, body: "Two is wrong.", severity: "blocking" }, "agent");
+  host.review.account({ cost: 0.3, subtype: "success" });
+  await host.afterRound();
+  assert.match(handed[0], /Two is wrong\./);
+  assert.equal(host.review.loop.waiting, "agent");
+
+  await host.workDone(reviewer);
+  assert.equal(asked.length, 1, "the reviewer's own turn is not the work");
+  fs.writeFileSync(path.join(cwd, "a.txt"), "one\n2\n");
+  await host.workDone(agent);
+  assert.equal(asked.length, 2);
+  assert.match(asked[1], /round 2/);
+  assert.equal(host.review.loop.waiting, null);
+
+  host.review.tool("update_draft", { id: "d1", resolved: true });
+  host.review.account({ cost: 0.2, subtype: "success" });
+  await host.afterRound();
+  assert.equal(host.review.loop.stopped, "clean");
+  assert.equal(handed.length, 1);
+});
+
+test("a loop started after a round, on the same code, begins with that round's drafts", async () => {
+  const { dir: cwd } = repository();
+  const host = new Host({ dir: fs.mkdtempSync(path.join(os.tmpdir(), "hura-host-")), cwd });
+  const agent = host.open("agent");
+  const handed = [];
+  agent.send = async (text) => void handed.push(text);
+  host.review.beLocal(null);
+  const asked = [];
+  host.reviewer().send = async (text) => void asked.push(text);
+
+  await host.startRound();
+  host.review.add({ path: "a.txt", line: 2, body: "Wrong.", severity: "blocking" }, "agent");
+  host.review.account({ cost: 0.2, subtype: "success" });
+  assert.equal(await host.startLoop({ auto: true }), null, "no round");
+  assert.equal(asked.length, 1, "the reviewer not asked again");
+  assert.match(handed[0], /Wrong\./);
+  assert.equal(host.review.loop.waiting, "agent");
+  assert.equal(host.review.loop.stopped, null);
+});
+
+test("a loop ends when the agent's turn changed nothing, and when you stop it", async () => {
+  const { dir: cwd } = repository();
+  const host = new Host({ dir: fs.mkdtempSync(path.join(os.tmpdir(), "hura-host-")), cwd });
+  const agent = host.open("agent");
+  agent.send = async () => {};
+  host.review.beLocal(null);
+  host.reviewer().send = async () => {};
+
+  await host.startLoop({ auto: true });
+  host.review.add({ body: "Hm.", severity: "risk" }, "agent");
+  host.review.account({ cost: 0.1, subtype: "success" });
+  await host.afterRound();
+  await host.workDone(agent);
+  assert.equal(host.review.loop.stopped, "unchanged");
+
+  assert.equal(await host.startLoop({}), null, "on the same code, from the last round's drafts");
+  assert.equal(host.review.loop.waiting, "you");
+  await host.stopLoop();
+  fs.writeFileSync(path.join(cwd, "c.txt"), "c\n");
+  await host.startLoop({});
+  assert.ok(host.review.running);
+  await host.stopLoop();
+  assert.equal(host.review.loop.stopped, "stopped");
+  assert.equal(host.review.rounds.at(-1).ended, "interrupted");
+  const before = host.review.loop.spent;
+  host.review.account({ cost: 0.25, subtype: "error_during_execution" });
+  assert.equal(host.review.loop.spent, before + 0.25, "the stopped round's last turn, arriving after, is the loop's");
+  assert.equal(host.review.rounds.at(-1).cost, 0.25);
+});
+
+test("the reviewer runs on the session's model and effort unless another is chosen", async () => {
+  const { dir: cwd } = repository();
+  const host = new Host({ dir: fs.mkdtempSync(path.join(os.tmpdir(), "hura-host-")), cwd });
+  const agent = host.open("agent");
+  agent.model = "claude-sonnet-5-5";
+  agent.effort = "high";
+  agent.send = async () => {};
+  host.review.beLocal(null);
+  const reviewer = host.reviewer();
+  reviewer.send = async () => {};
+
+  const r1 = await host.startRound();
+  assert.deepEqual([reviewer.model, reviewer.effort, r1.model], ["claude-sonnet-5-5", "high", "claude-sonnet-5-5"]);
+  assert.equal(host.conversations.get("review").record.model, "claude-sonnet-5-5", "kept, for a restarted host");
+  host.review.account({ cost: 0.1, subtype: "success" });
+
+  fs.writeFileSync(path.join(cwd, "d.txt"), "d\n");
+  const r2 = await host.startRound({ model: "haiku" });
+  assert.deepEqual([reviewer.model, reviewer.effort, r2.model], ["haiku", null, "haiku"], "a chosen model at its own default effort");
+  host.review.account({ cost: 0.1, subtype: "success" });
+
+  fs.writeFileSync(path.join(cwd, "e.txt"), "e\n");
+  await host.startLoop({ model: "opus", auto: true });
+  assert.equal(host.review.loop.model, "opus");
+  assert.equal(reviewer.model, "opus");
+
+  assert.equal(reviewModel(""), null);
+  assert.equal(reviewModel("claude-opus-5-5[1m]"), "claude-opus-5-5[1m]");
+  assert.throws(() => reviewModel("opus; rm -rf /"), /not a model/);
+  await assert.rejects(host.startRound({ model: "--dangerously" }), /not a model/);
+});
+
+test("a round after one cut short reviews from the last that finished", async () => {
+  const { dir: cwd, git } = repository();
+  const host = new Host({ dir: fs.mkdtempSync(path.join(os.tmpdir(), "hura-host-")), cwd });
+  host.review.beLocal("main");
+  const asked = [];
+  host.reviewer().send = async (text) => void asked.push(text);
+
+  const r1 = await host.startRound();
+  host.review.account({ cost: 0.1, subtype: "success" });
+  fs.writeFileSync(path.join(cwd, "median.txt"), "bug\n");
+  await host.startRound();
+  host.review.account({ cost: 0.1, subtype: "error_max_turns" });
+  const r3 = await host.startRound();
+  assert.equal(r3.from, r1.snap, "round 2 never read median.txt; round 3 does");
+  host.review.account({ cost: 0.1, subtype: "success" });
+  await assert.rejects(host.startRound(), /nothing has changed since round 3/);
+
+  fs.writeFileSync(path.join(cwd, "more.txt"), "x\n");
+  await host.startRound();
+  await host.stopLoop();
+  const r5 = await host.startRound();
+  assert.equal(r5.from, r3.snap, "nor did the interrupted round 4");
+  assert.equal(git("rev-parse", "HEAD"), r1.snap);
+});
+
+test("a round says what to review, what is open, and what is not to come back", () => {
+  const first = roundMessage({ n: 1, from: "aaa", snap: "bbb", first: true });
+  assert.match(first, /git diff aaa\.\.bbb/);
+  assert.doesNotMatch(first, /Open:/);
+  const later = roundMessage({
+    n: 2,
+    from: "bbb",
+    snap: "ccc",
+    first: false,
+    open: [{ id: "d1", path: "a.txt", line: 2, end_line: null, severity: "risk", body: "Why two?\nMore." }],
+    dismissed: [{ id: "d2", path: null, severity: "nit", body: "Tests?" }],
+  });
+  assert.match(later, /round 2/);
+  assert.match(later, /resolved true/);
+  assert.match(later, /git diff bbb\.\.ccc/);
+  assert.match(later, /- d1 \(a\.txt:2, risk\): Why two\?$/m);
+  assert.match(later, /not to be raised again[^]*- d2 \(the whole change, nit\): Tests\?/);
 });
 
 /// The MCP server as Claude Code runs it, against a stand-in host that
