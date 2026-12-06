@@ -585,7 +585,9 @@ test("a ! command runs in the working copy and is kept with what it printed", as
   assert.equal(exited.ev.stopped, false);
   // Git Bash, on Windows, says where it is in its own spelling, `/c/...`.
   const here = process.platform === "win32" ? `/${path.basename(dir)}` : `^${fs.realpathSync(dir)}`;
-  assert.match(exited.ev.output, new RegExp(`${here}\nout\n`));
+  // stdout and stderr are two pipes, so where `err` lands among the rest is
+  // a race (Windows has put it first); what is said on stdout is in order.
+  assert.match(exited.ev.output.replace("err\n", ""), new RegExp(`${here}\nout\n`));
   assert.match(exited.ev.output, /err/);
   assert.equal(frames.findLast((f) => f.t === "state").state.activity, "idle");
   assert.equal(c.snapshot().shell, true);
