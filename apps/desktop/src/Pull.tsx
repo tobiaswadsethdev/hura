@@ -149,7 +149,7 @@ export function PullPanel({
   const [focus, setFocus] = useState<{ path: string; line: number | null } | null>(null);
   const [where, setWhere] = useState(projects[0]?.name ?? "");
   // What the review session on it has filed, when the worktree on it is one.
-  const drafts = useDrafts(server, session);
+  const drafts = useDrafts(server, session?.name ?? null);
   const kept = drafts.review?.drafts.filter((x) => x.state === "draft").length ?? null;
   const project = projects.find((p) => p.name === where) ?? projects[0];
   const panel = useRef<HTMLElement>(null);

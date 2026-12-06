@@ -752,7 +752,7 @@ pub fn tell(backend: &dyn Backend, session: &Session, message: &str) -> Result<(
 /// host, as [`list`] does. `pull` is `None` for a session that is not a
 /// review, which has no drafts either.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Review {
     #[serde(default)]
     pub pull: Option<crate::tracker::PullOrigin>,
@@ -760,6 +760,175 @@ pub struct Review {
     pub drafts: Vec<ReviewDraft>,
     #[serde(default)]
     pub summary: Option<ReviewSummary>,
+    /// How far its agent goes before it is stopped. `None` from a host that
+    /// predates them.
+    #[serde(default)]
+    pub limits: Option<ReviewLimits>,
+    /// Dollars its agent has spent on it, all told; an estimate.
+    #[serde(default)]
+    pub spent: f64,
+    /// The limit its agent last ran into, until it next finishes a turn
+    /// without one.
+    #[serde(default)]
+    pub ended: Option<ReviewEnded>,
+    /// A review of the session's own work rather than of a pull request.
+    #[serde(default)]
+    pub local: Option<LocalReview>,
+    /// Its rounds, oldest first; none in a pull request's.
+    #[serde(default)]
+    pub rounds: Vec<ReviewRound>,
+    /// The loop of rounds last started, going on or ended.
+    #[serde(default, rename = "loop")]
+    pub review_loop: Option<ReviewLoop>,
+}
+
+/// Rounds one after another, each once the session's agent has done with
+/// the drafts handed over, until one of the ways it ends.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReviewLoop {
+    /// How many rounds it may have.
+    pub rounds: u32,
+    /// Dollars for all of them.
+    pub budget: f64,
+    /// A draft this bad or worse keeps it going.
+    pub severity: DraftSeverity,
+    /// Hands the drafts over by itself, rather than waiting for you to.
+    pub auto: bool,
+    /// What its reviewer runs on; `None` for the session's model.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// How many rounds there were before it.
+    pub from: u32,
+    /// What had been spent before it.
+    #[serde(default, rename = "spentFrom")]
+    pub spent_from: f64,
+    /// Who the next round waits on.
+    #[serde(default)]
+    pub waiting: Option<LoopWait>,
+    /// Why it ended; `None` while it goes on.
+    #[serde(default)]
+    pub stopped: Option<LoopStop>,
+    /// Dollars the session's agent spent fixing what it was handed, which
+    /// the budget pays for as well.
+    #[serde(default)]
+    pub work: f64,
+    /// Once it has ended: how many rounds it had, and what it spent all
+    /// told, the agent's fixing included.
+    #[serde(default)]
+    pub done: Option<u32>,
+    #[serde(default)]
+    pub spent: Option<f64>,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LoopWait {
+    /// To keep, throw away and hand over the drafts.
+    You,
+    /// To finish its turn on what it was handed.
+    Agent,
+}
+
+/// Why a loop ended.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LoopStop {
+    /// Nothing left open at its severity.
+    Clean,
+    /// As many rounds as it was allowed.
+    Rounds,
+    /// As much as it had to spend.
+    Budget,
+    /// Nothing changed since the last round.
+    Unchanged,
+    /// A round raised nothing but what was thrown away.
+    Repeating,
+    /// A round ran into its own limits.
+    Cut,
+    /// A round did not finish.
+    Interrupted,
+    /// You stopped it.
+    Stopped,
+}
+
+/// What a review of the session's own work is against.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalReview {
+    /// The branch it left from; `None` for the remote's default.
+    #[serde(default)]
+    pub base: Option<String>,
+}
+
+/// One round of reviewing the session's own work: what changed from `from`
+/// to `snap`, the working copy as a commit when the round began.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReviewRound {
+    pub n: u32,
+    pub from: String,
+    pub snap: String,
+    /// What the reviewer ran on, as it was asked for: an alias or an id.
+    #[serde(default)]
+    pub model: Option<String>,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub started: u64,
+    /// Dollars, an estimate.
+    #[serde(default)]
+    pub cost: f64,
+    #[serde(default)]
+    pub turns: Option<u32>,
+    /// `None` while it runs.
+    #[serde(default)]
+    pub ended: Option<RoundEnd>,
+}
+
+/// How a round ended.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RoundEnd {
+    /// Its reviewer finished.
+    Done,
+    /// It ran into its turns.
+    Turns,
+    /// It ran into its budget.
+    Budget,
+    /// Its query failed, or the host running it went away.
+    Interrupted,
+}
+
+/// The turns a review's agent may take, and the dollars it may spend, from
+/// the start of its run: one stopped by either goes on with as much again
+/// when it is next sent a message.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ReviewLimits {
+    pub turns: u32,
+    pub budget: f64,
+}
+
+/// A review's agent stopped by one of its limits.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewEnded {
+    pub reason: ReviewLimit,
+    /// The turns it had taken, as Claude Code counted them.
+    #[serde(default)]
+    pub turns: Option<u32>,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub at: u64,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReviewLimit {
+    Turns,
+    Budget,
 }
 
 /// One draft: a comment on lines of the pull request's diff, or on the whole.
@@ -785,6 +954,17 @@ pub struct ReviewDraft {
     /// the pull request has moved.
     pub excerpt: Option<String>,
     pub head: Option<String>,
+    /// The round that filed it, in a review of the session's own work.
+    #[serde(default)]
+    pub round: Option<u32>,
+    /// When it went to the session's agent to fix, in milliseconds.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub handed: Option<u64>,
+    /// When the reviewer found the work had fixed it.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub resolved: Option<u64>,
     /// Questions asked about it and the agent's answers, oldest first.
     pub thread: Vec<ReviewSaid>,
     /// Milliseconds since the epoch.
@@ -917,6 +1097,43 @@ pub enum ReviewChange {
         #[cfg_attr(feature = "ts", ts(type = "unknown"))]
         reference: serde_json::Value,
     },
+    /// A round of reviewing the session's own work: the first on what the
+    /// branch has done since it left its base, each after on what changed
+    /// since the last. Makes a session that is not a review one of its own
+    /// work; refused in a pull request's.
+    Round {
+        /// What the reviewer runs on; `None` for what the session's agent
+        /// runs on.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        model: Option<String>,
+    },
+    /// The drafts kept, not yet fixed nor handed over, to the session's
+    /// agent to fix, as one message. A review of the session's own work only.
+    Handover,
+    /// A loop of rounds, starting with one now. What is left out is the
+    /// host's default, and what is asked for past its caps is the cap.
+    Loop {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        rounds: Option<u32>,
+        /// Whole dollars: a loop's budget is not a matter of cents.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        budget: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        severity: Option<DraftSeverity>,
+        #[serde(default)]
+        auto: bool,
+        /// What the reviewer runs on, every round; `None` for what the
+        /// session's agent runs on when each begins.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        model: Option<String>,
+    },
+    /// Stop the loop, and the round under way.
+    Stop,
 }
 
 /// Write the pull request a review session is for where its host looks, so
@@ -968,7 +1185,14 @@ pub fn change_review(
     session: &Session,
     change: &ReviewChange,
 ) -> Result<Option<ReviewDraft>, String> {
-    let (op, body) = review_request(change);
+    let (op, mut body) = review_request(change);
+    if matches!(
+        change,
+        ReviewChange::Round { .. } | ReviewChange::Loop { .. }
+    ) {
+        // Where the branch left from is the session's to say.
+        body["base"] = serde_json::json!(session.base_branch);
+    }
     let out = backend
         .exec_stdin(
             session,
@@ -1035,6 +1259,21 @@ fn review_request(change: &ReviewChange) -> (&'static str, serde_json::Value) {
             "published",
             serde_json::json!({ "id": id, "ref": reference }),
         ),
+        ReviewChange::Round { model } => ("round", serde_json::json!({ "model": model })),
+        ReviewChange::Handover => ("handover", serde_json::json!({})),
+        ReviewChange::Loop {
+            rounds,
+            budget,
+            severity,
+            auto,
+            model,
+        } => (
+            "loop",
+            serde_json::json!({
+                "rounds": rounds, "budget": budget, "severity": severity, "auto": auto, "model": model,
+            }),
+        ),
+        ReviewChange::Stop => ("stop", serde_json::json!({})),
     }
 }
 
@@ -1447,6 +1686,44 @@ mod tests {
         assert_eq!(r.drafts[0].thread[0].by, DraftOrigin::You);
         assert_eq!(r.drafts[1].state, DraftState::Dismissed);
         assert_eq!(r.summary.unwrap().verdict, ReviewVerdict::RequestChanges);
+        assert_eq!(
+            (r.limits, r.spent, r.ended),
+            (None, 0.0, None),
+            "from a host before limits"
+        );
+
+        let stopped: Review = serde_json::from_str(
+            r#"{"pull":null,"drafts":[],"summary":null,"limits":{"turns":60,"budget":2},
+              "spent":1.25,"ended":{"reason":"budget","turns":31,"at":1005}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            stopped.limits,
+            Some(ReviewLimits {
+                turns: 60,
+                budget: 2.0
+            })
+        );
+        assert_eq!(stopped.spent, 1.25);
+        assert_eq!(stopped.ended.unwrap().reason, ReviewLimit::Budget);
+
+        let own: Review = serde_json::from_str(
+            r#"{"pull":null,"drafts":[],"summary":null,"local":{"base":"main"},
+              "rounds":[{"n":1,"from":"aaa","snap":"bbb","tree":"ttt","started":1,"cost":0.4,"turns":12,"ended":"done"},
+                        {"n":2,"from":"bbb","snap":"ccc","tree":"uuu","started":2,"cost":0,"turns":null,"ended":null}]}"#,
+        )
+        .unwrap();
+        assert_eq!(own.local.unwrap().base.as_deref(), Some("main"));
+        assert_eq!(own.rounds[0].ended, Some(RoundEnd::Done));
+        assert_eq!(own.rounds[1].ended, None, "still going");
+
+        let looped: Review = serde_json::from_str(
+            r#"{"pull":null,"drafts":[],"summary":null,"loop":{"rounds":3,"budget":5,"severity":"risk",
+              "auto":false,"from":0,"spentFrom":0,"started":1,"waiting":"you","stopped":null}}"#,
+        )
+        .unwrap();
+        let l = looped.review_loop.unwrap();
+        assert_eq!((l.waiting, l.stopped), (Some(LoopWait::You), None));
 
         let none: Review =
             serde_json::from_str(r#"{"pull":null,"drafts":[],"summary":null}"#).unwrap();
@@ -1487,5 +1764,21 @@ mod tests {
         let change: ReviewChange =
             serde_json::from_str(r#"{"do":"ask","id":"d1","text":"Why?"}"#).unwrap();
         assert_eq!(review_request(&change).0, "ask");
+        let round: ReviewChange = serde_json::from_str(r#"{"do":"round"}"#).unwrap();
+        let (op, body) = review_request(&round);
+        assert_eq!(op, "round");
+        assert!(body["model"].is_null(), "the session's model");
+        let chosen: ReviewChange =
+            serde_json::from_str(r#"{"do":"round","model":"haiku"}"#).unwrap();
+        assert_eq!(review_request(&chosen).1["model"], "haiku");
+        let handover: ReviewChange = serde_json::from_str(r#"{"do":"handover"}"#).unwrap();
+        assert_eq!(review_request(&handover).0, "handover");
+        let looped: ReviewChange =
+            serde_json::from_str(r#"{"do":"loop","rounds":2,"auto":true}"#).unwrap();
+        let (op, body) = review_request(&looped);
+        assert_eq!(op, "loop");
+        assert_eq!(body["rounds"], 2);
+        assert_eq!(body["auto"], true);
+        assert!(body["budget"].is_null(), "the host's default");
     }
 }

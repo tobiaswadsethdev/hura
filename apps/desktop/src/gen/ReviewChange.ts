@@ -6,4 +6,18 @@ import type { DraftState } from "./DraftState";
 /**
  * Something you do to the review.
  */
-export type ReviewChange = { "do": "add", path?: string, line?: number, end_line?: number, side?: DraftSide, severity?: DraftSeverity, body: string, } | { "do": "edit", id: string, body?: string, severity?: DraftSeverity, state?: DraftState, } | { "do": "ask", id: string, text: string, } | { "do": "recheck", from: string | null, to: string, } | { "do": "published", id: string, reference: unknown, };
+export type ReviewChange = { "do": "add", path?: string, line?: number, end_line?: number, side?: DraftSide, severity?: DraftSeverity, body: string, } | { "do": "edit", id: string, body?: string, severity?: DraftSeverity, state?: DraftState, } | { "do": "ask", id: string, text: string, } | { "do": "recheck", from: string | null, to: string, } | { "do": "published", id: string, reference: unknown, } | { "do": "round", 
+/**
+ * What the reviewer runs on; `None` for what the session's agent
+ * runs on.
+ */
+model?: string, } | { "do": "handover" } | { "do": "loop", rounds?: number, 
+/**
+ * Whole dollars: a loop's budget is not a matter of cents.
+ */
+budget?: number, severity?: DraftSeverity, auto: boolean, 
+/**
+ * What the reviewer runs on, every round; `None` for what the
+ * session's agent runs on when each begins.
+ */
+model?: string, } | { "do": "stop" };

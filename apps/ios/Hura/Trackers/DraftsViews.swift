@@ -1,7 +1,8 @@
 import HuraKit
 import SwiftUI
 
-/// A review session's drafts, in the phone's pull request view: the desktop's
+/// A review session's drafts, in the phone's pull request view, and a
+/// review of the session's own work in its Git pane: the desktop's
 /// `Drafts.tsx`. Read from the session's server every few seconds while the
 /// pull request is open, since the agent keeps filing them while you read;
 /// each one rewritten, given another severity, dismissed or restored, or
@@ -20,6 +21,9 @@ import SwiftUI
     }
 
     var kept: [ReviewDraft] { review?.drafts.filter { $0.state == "draft" } ?? [] }
+    /// Which kind of review to keep: a pull request's, or one of the
+    /// session's own work, which the Git pane shows before there is one.
+    @ObservationIgnored var own = false
 
     /// The drafts on one file, by its path as either forge writes it.
     func drafts(on path: String) -> [ReviewDraft] {
@@ -30,7 +34,7 @@ import SwiftUI
         guard let on else { return }
         do {
             let r = try await on.server.api.review(on.name)
-            review = r.pull == nil ? nil : r
+            review = (own ? r.pull == nil : r.pull != nil) ? r : nil
             error = nil
         } catch {
             // A session still starting, or one whose host is older than
@@ -39,11 +43,14 @@ import SwiftUI
         }
     }
 
-    /// Read now, and again every few seconds for as long as the view is.
+    /// Read now, and again every few seconds for as long as the view is;
+    /// every half minute while a review of the session's own work has not
+    /// begun, since one may, from another window.
     func poll() async {
         while !Task.isCancelled {
             await load()
-            try? await Task.sleep(for: .seconds(4))
+            let idle = own && (review?.local == nil)
+            try? await Task.sleep(for: .seconds(idle ? 30 : 4))
         }
     }
 
@@ -94,13 +101,18 @@ struct DraftRow: View {
                 if draft.path != nil {
                     Text(draft.place).font(.caption.monospaced()).foregroundStyle(.dim).lineLimit(1).truncationMode(.head)
                 }
-                // Who wrote it, as its thread says who said what.
-                Text(draft.origin == "agent" ? "Agent" : "You")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(draft.origin == "agent" ? Color.accentColor : Color.dim)
+                // Who wrote it, as its thread says who said what; not on a
+                // reviewer's, whose every draft is the reviewer's.
+                if !draft.byReviewer {
+                    Text(draft.who(draft.origin))
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(draft.origin == "agent" ? Color.accentColor : Color.dim)
+                }
                 Spacer(minLength: 4)
                 Text([draft.edited ? "edited" : nil,
                       outdated && !done ? "older commit" : nil,
+                      !gone && draft.resolved != nil ? "fixed" : nil,
+                      !gone && draft.resolved == nil && draft.handed != nil ? "with the agent" : nil,
                       done ? "published" : nil,
                       gone ? "dismissed" : nil].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption2)
@@ -111,14 +123,14 @@ struct DraftRow: View {
                 MarkdownText(text: draft.body)
                 ForEach(Array(draft.thread.enumerated()), id: \.offset) { _, t in
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(t.by == "agent" ? "Agent" : "You").font(.caption2.weight(.semibold))
+                        Text(draft.who(t.by)).font(.caption2.weight(.semibold))
                             .foregroundStyle(t.by == "agent" ? Color.accentColor : Color.dim)
                         MarkdownText(text: t.text)
                     }
                     .padding(.leading, 10)
                 }
                 if draft.waiting {
-                    Text("The agent is answering…").font(.caption).italic().foregroundStyle(.dimmer).padding(.leading, 10)
+                    Text("The \(draft.who("agent").lowercased()) is answering…").font(.caption).italic().foregroundStyle(.dimmer).padding(.leading, 10)
                 }
             }
         }
@@ -143,7 +155,7 @@ struct DraftRow: View {
             }
         }
         .sheet(isPresented: $asking) {
-            CommentEditor(title: "Ask the Agent", text: "", lost: []) { text in
+            CommentEditor(title: "Ask the \(draft.who("agent"))", text: "", lost: []) { text in
                 Task { await store.change(.ask(draft.id, text)) }
             }
         }
@@ -153,7 +165,7 @@ struct DraftRow: View {
     private var menu: some View {
         if !done && !gone {
             Button("Rewrite", systemImage: "pencil") { rewriting = true }
-            Button("Ask the Agent", systemImage: "questionmark.bubble") { asking = true }
+            Button("Ask the \(draft.who("agent"))", systemImage: "questionmark.bubble") { asking = true }
             Menu("Severity") {
                 ForEach(severities, id: \.self) { s in
                     Button(s.capitalized) { Task { await store.change(.edit(draft.id, severity: s)) } }
@@ -305,7 +317,7 @@ struct DraftRemark: View {
         Button { open = true } label: {
             HStack(alignment: .top, spacing: 6) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(draft.severity.capitalized) · \(draft.origin == "agent" ? "agent" : "you")\(draft.thread.isEmpty ? "" : " · \(draft.thread.count) said")\(draft.state == "dismissed" ? " · dismissed" : "")")
+                    Text("\(draft.severity.capitalized) · \(draft.who(draft.origin).lowercased())\(draft.thread.isEmpty ? "" : " · \(draft.thread.count) said")\(draft.state == "dismissed" ? " · dismissed" : "")")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(severityColor(draft.severity))
                     Text(draft.body).font(.caption).lineLimit(draft.state == "dismissed" ? 1 : 5)

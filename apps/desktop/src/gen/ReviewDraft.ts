@@ -35,6 +35,18 @@ edited: boolean,
  */
 excerpt: string | null, head: string | null, 
 /**
+ * The round that filed it, in a review of the session's own work.
+ */
+round: number | null, 
+/**
+ * When it went to the session's agent to fix, in milliseconds.
+ */
+handed: number | null, 
+/**
+ * When the reviewer found the work had fixed it.
+ */
+resolved: number | null, 
+/**
  * Questions asked about it and the agent's answers, oldest first.
  */
 thread: Array<ReviewSaid>, 
