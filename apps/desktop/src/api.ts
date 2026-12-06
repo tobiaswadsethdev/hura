@@ -7,6 +7,8 @@
 
 import { invoke } from "@tauri-apps/api/core";
 
+import { friendly } from "./errors";
+
 import type { CloudAccount } from "./gen/CloudAccount";
 import type { CloudDevice } from "./gen/CloudDevice";
 import type { CloudStatus } from "./gen/CloudStatus";
@@ -473,11 +475,21 @@ export function kindOf(e: unknown): FailureKind | null {
   return isFailed(e) ? e.kind : null;
 }
 
-/// A command's rejection is a string written for a person, so it is shown
-/// rather than interpreted. Anything that is not one is a bug in the bridge,
-/// and the console is where its insides belong -- a JSON dump in the window
-/// is the one thing less useful than "[object Object]".
+/// A command's rejection, as a short sentence for a person: see `friendly`.
+/// What it said in full is `detailOf`, and goes to the console too, so a
+/// failure shortened here can still be looked into.
 export function messageOf(e: unknown): string {
+  const detail = detailOf(e);
+  const short = friendly(detail);
+  if (short !== detail) console.warn(`${short} -- ${detail}`);
+  return short;
+}
+
+/// A command's rejection in full, as the server or the bridge wrote it.
+/// Anything that is not one is a bug in the bridge, and the console is where
+/// its insides belong -- a JSON dump in the window is the one thing less
+/// useful than "[object Object]".
+export function detailOf(e: unknown): string {
   if (isFailed(e)) return sentence(e.message);
   if (typeof e === "string") return sentence(e);
   if (e instanceof Error) return sentence(e.message);

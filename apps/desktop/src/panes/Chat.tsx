@@ -63,7 +63,8 @@ import { QuestionDrawer, useQuestions } from "../chat/Questions";
 import { type Stashed, useStash } from "../chat/stash";
 import { since } from "../chat/elapsed";
 import { AgentMark } from "../agents";
-import { api, messageOf } from "../api";
+import { api, detailOf, messageOf } from "../api";
+import { friendly } from "../errors";
 import { epochOf, localInput } from "../NewWorktree";
 import { type Cadence, describeRepeat, repeatOf, serverCanRepeat } from "../repeats";
 import type { Repeat } from "../gen/Repeat";
@@ -190,18 +191,23 @@ function restore(key: string): View {
   return k ? { ...EMPTY, ...k, caughtUp: true } : EMPTY;
 }
 
-type Action = { type: "frame"; frame: ChatFrame } | { type: "down"; reason: string } | { type: "reset" };
+type Action =
+  | { type: "frame"; frame: ChatFrame }
+  | { type: "down"; reason: string }
+  | { type: "reset" }
+  | { type: "dismiss" };
 
 function reduce(v: View, a: Action): View {
   if (a.type === "down") return { ...v, down: a.reason, live: null };
   if (a.type === "reset") return EMPTY;
+  if (a.type === "dismiss") return { ...v, error: null };
   const f = a.frame;
   switch (f.t) {
     case "replay": {
       // A reopened channel sends what it missed. Anything already here is
       // left as it is, so a replay that overlaps cannot draw an entry twice.
       const fresh = f.entries.filter((e) => e.seq > v.seq);
-      return { ...v, entries: [...v.entries, ...fresh], seq: Math.max(v.seq, f.seq), notice: null, down: null };
+      return { ...v, entries: [...v.entries, ...fresh], seq: Math.max(v.seq, f.seq), notice: null, down: null, error: null };
     }
     case "entry": {
       if (f.entry.seq <= v.seq) return v;
@@ -670,7 +676,7 @@ function Composer({
           setFound({
             query,
             paths: [],
-            error: /unsupported|unknown variant/i.test(messageOf(e))
+            error: /unsupported|unknown variant/i.test(detailOf(e))
               ? "This server cannot search files yet: update hurad"
               : messageOf(e),
           }),
@@ -1305,6 +1311,53 @@ function ModelControl({
   );
 }
 
+/// How long a failure stays above the composer before it goes by itself.
+const FAILURE_MS = 12_000;
+
+/// What has gone wrong, above the composer, in a short sentence with the
+/// whole of it on hover. A channel that is down says it is reconnecting, which
+/// it is, and goes when it has; anything else can be dismissed and goes by
+/// itself after a while.
+function ChatBanner({
+  down,
+  failure,
+  onRetry,
+  onDismiss,
+}: {
+  down: string | null;
+  failure: string | null;
+  onRetry: () => void;
+  onDismiss: () => void;
+}) {
+  useEffect(() => {
+    if (down || !failure) return;
+    const timer = setTimeout(onDismiss, FAILURE_MS);
+    return () => clearTimeout(timer);
+    // The failure's own clock: a new one starts it again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [down, failure]);
+  const message = down ?? failure;
+  if (!message) return null;
+  const short = friendly(message);
+  return (
+    <div className="chat-banner" role="status">
+      <p className="error" title={short === message ? undefined : message}>
+        {short}
+        {down && <span className="dim"> Reconnecting…</span>}
+      </p>
+      {down ? (
+        <button type="button" className="chat-banner-action" onClick={onRetry}>
+          Retry now
+        </button>
+      ) : (
+        <button type="button" className="chat-banner-action" aria-label="Dismiss" title="Dismiss" onClick={onDismiss}>
+          ×
+        </button>
+      )}
+    </div>
+  );
+}
+
 /// How often the messages waiting on the server for this session are read
 /// again. They change when one is said, which is a turn's end at the soonest.
 const WAITING_MS = 5_000;
@@ -1481,6 +1534,10 @@ export function ChatPane({
     [key],
   );
 
+  // Reconnecting at once rather than at the end of the pause: the banner's
+  // "Retry now".
+  const retryNow = useRef<() => void>(() => {});
+
   useEffect(() => {
     let live = true;
     let retry: ReturnType<typeof setTimeout> | undefined;
@@ -1539,9 +1596,17 @@ export function ChatPane({
         });
     };
     connect();
+    retryNow.current = () => {
+      if (!live) return;
+      clearTimeout(retry);
+      wait = 2_000;
+      void close(channel.current);
+      connect();
+    };
 
     return () => {
       live = false;
+      retryNow.current = () => {};
       clearTimeout(retry);
       void close(channel.current);
     };
@@ -1811,9 +1876,15 @@ export function ChatPane({
             />
             <AgentsBar agents={agents} commands={commands} open={following} onOpen={setFollowing} />
             <PullBar pull={pull} onOpen={onPull} />
-            {(view.down || view.error || refused) && (
-              <p className="error chat-banner">{view.down ?? refused ?? view.error}</p>
-            )}
+            <ChatBanner
+              down={view.down}
+              failure={refused ?? view.error}
+              onRetry={() => retryNow.current()}
+              onDismiss={() => {
+                setRefused(null);
+                dispatch({ type: "dismiss" });
+              }}
+            />
             <Composer
               draftKey={key}
               history={history}

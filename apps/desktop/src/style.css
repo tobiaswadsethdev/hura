@@ -4096,7 +4096,17 @@ p.chat-quiet { margin: 0; font-size: 12px; }
 .chat-option:hover { border-color: var(--line-strong); }
 .chat-option.on { background: var(--selected); border-color: var(--selected-line); }
 
-.chat-banner { margin: 0; padding: 4px var(--lane-gutter); border-top: 1px solid var(--line); }
+.chat-banner {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0; padding: 4px var(--lane-gutter); border-top: 1px solid var(--line);
+}
+.chat-banner > .error { flex: 1; min-width: 0; margin: 0; }
+.chat-banner > .error .dim { color: var(--dim); }
+.chat-banner-action {
+  flex: none; padding: 1px 6px; border: 1px solid transparent; border-radius: 4px;
+  background: none; color: var(--dim); font-size: 12px; cursor: pointer;
+}
+.chat-banner-action:hover { color: var(--text); background: var(--control-hover); border-color: var(--line); }
 
 /* The composer, T3 Code's: one card, 16px round, a translucent step up from
    the canvas with a hairline outline, the text at the prompt's 14 pixels and

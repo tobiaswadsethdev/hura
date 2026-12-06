@@ -33,7 +33,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 mod previews;
@@ -1616,12 +1617,7 @@ fn pull_delete_comment(
 /// Resolve a thread, or with `resolved` false, open it again. `thread` is
 /// its `PullThread::resolve`.
 #[tauri::command(async)]
-fn pull_resolve(
-    tracker: String,
-    id: String,
-    thread: String,
-    resolved: bool,
-) -> Result<(), Failed> {
+fn pull_resolve(tracker: String, id: String, thread: String, resolved: bool) -> Result<(), Failed> {
     on_tracker(
         "pull_resolve",
         &tracker,
@@ -1907,6 +1903,8 @@ fn catch_up(
 struct Open {
     server: String,
     sink: Sink,
+    /// Cleared by the reader when the connection ends.
+    alive: Arc<AtomicBool>,
 }
 
 /// Every frame the server sends, as a window event.
@@ -1925,11 +1923,18 @@ fn connected(app: &tauri::AppHandle, server: &str) -> Result<(), Failed> {
     let state = app.state::<Streaming>();
     let mut open = state.open.lock().map_err(failed)?;
 
-    if open.as_ref().is_some_and(|o| o.server == server) {
+    // A connection that has ended is dialled again rather than kept: its sink
+    // refuses every frame, so keeping it would fail every pane's reconnect
+    // with "the connection has ended" until the window restarted.
+    if open
+        .as_ref()
+        .is_some_and(|o| o.server == server && o.alive.load(Ordering::Relaxed))
+    {
         return Ok(());
     }
 
     let (sink, frames) = remote(server)?.stream().map_err(to_message)?.split();
+    let alive = Arc::new(AtomicBool::new(true));
     // Previews of another server's sessions would go down this connection to
     // the wrong machine.
     app.state::<previews::Previews>().keep_only(server);
@@ -1937,6 +1942,7 @@ fn connected(app: &tauri::AppHandle, server: &str) -> Result<(), Failed> {
     state.chats.lock().map_err(failed)?.clear();
 
     let handle = app.clone();
+    let reader_alive = alive.clone();
     std::thread::spawn(move || {
         for message in frames {
             match message {
@@ -1965,6 +1971,7 @@ fn connected(app: &tauri::AppHandle, server: &str) -> Result<(), Failed> {
                 // so each is told rather than left waiting for output that will
                 // not come.
                 Incoming::Ended(reason) => {
+                    reader_alive.store(false, Ordering::Relaxed);
                     handle.state::<previews::Previews>().connection_ended();
                     if let Ok(mut chats) = handle.state::<Streaming>().chats.lock() {
                         chats.clear();
@@ -1985,6 +1992,7 @@ fn connected(app: &tauri::AppHandle, server: &str) -> Result<(), Failed> {
     *open = Some(Open {
         server: server.to_string(),
         sink,
+        alive,
     });
     Ok(())
 }
