@@ -12,6 +12,11 @@
 // The drafts are the host's, in the sandbox, read through the session's
 // server. Read on a timer while the view is open, since the agent keeps
 // filing them while you read.
+//
+// A session can also review its own work, before there is a pull request: a
+// second conversation in its host, the reviewer, reads what the branch has
+// done and files drafts the same way, round by round (`OwnReview`, in the
+// session's Git pane, and the drafts at their lines in its diffs).
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -27,14 +32,19 @@ import type { Review } from "./gen/Review";
 import type { ReviewChange } from "./gen/ReviewChange";
 import type { ReviewDraft } from "./gen/ReviewDraft";
 import type { ReviewVerdict } from "./gen/ReviewVerdict";
-import type { Session } from "./gen/Session";
-import { Edit, Forget, Publish, Send, Undo } from "./icons";
+import type { LoopStop } from "./gen/LoopStop";
+import type { ReviewLoop } from "./gen/ReviewLoop";
+import type { ReviewRound } from "./gen/ReviewRound";
+import { Busy, Edit, Forget, Publish, Send, Undo } from "./icons";
 import { Markdown } from "./Markdown";
 import { Select } from "./Select";
 import { MarkdownBox } from "./TicketEdit";
 
 /// How often the drafts are read while the view is open.
 const POLL_MS = 4000;
+/// How often they are read in a session that has no review: one may start,
+/// from another window, but it is not worth an exec every few seconds.
+const IDLE_POLL_MS = 30000;
 
 /// A path as both forges write one, and as a draft does: without the `/`
 /// Azure DevOps starts them with.
@@ -62,17 +72,16 @@ export type Drafts = {
 };
 
 /// The session's review, read now and then again every few seconds.
-export function useDrafts(server: string | null, session: Session | null): Drafts {
+export function useDrafts(server: string | null, name: string | null): Drafts {
   const [review, setReview] = useState<Review | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [working, setWorking] = useState<string | null>(null);
-  const name = session?.name ?? null;
 
   const reload = useCallback(() => {
     if (!server || !name) return;
     api.review(server, name).then(
       (r) => {
-        setReview(r.pull ? r : null);
+        setReview(r.pull || r.local ? r : null);
         setError(null);
       },
       // A session still starting, or one whose host is older than drafts,
@@ -87,13 +96,18 @@ export function useDrafts(server: string | null, session: Session | null): Draft
     setReview(null);
     if (!server || !name) return;
     reload();
-    const timer = setInterval(reload, POLL_MS);
-    return () => clearInterval(timer);
   }, [server, name, reload]);
+
+  const on = review !== null;
+  useEffect(() => {
+    if (!server || !name) return;
+    const timer = setInterval(reload, on ? POLL_MS : IDLE_POLL_MS);
+    return () => clearInterval(timer);
+  }, [server, name, reload, on]);
 
   const change: ChangeDraft = async (c) => {
     if (!server || !name) return false;
-    setWorking(c.do === "add" || c.do === "recheck" ? c.do : c.id);
+    setWorking("id" in c ? c.id : c.do);
     try {
       await api.changeReview(server, name, c);
       reload();
@@ -119,7 +133,7 @@ export function behind(d: ReviewDraft, head: string | null | undefined): boolean
 
 /// Where a draft is, in words.
 export function draftWhere(d: ReviewDraft): string {
-  if (!d.path) return "On the whole pull request";
+  if (!d.path) return d.round != null ? "On the whole change" : "On the whole pull request";
   const lines = d.end_line ? `${d.line}–${d.end_line}` : `${d.line}`;
   return `${d.path}:${lines}${d.side === "old" ? " (as it was)" : ""}`;
 }
@@ -136,8 +150,9 @@ export function DraftCard({
   outdated = false,
 }: {
   draft: ReviewDraft;
-  /// The tracker, for the images in what it says.
-  forge: string;
+  /// The tracker, for the images in what it says; none for a review of the
+  /// session's own work.
+  forge: string | null;
   working: string | null;
   change: ChangeDraft;
   /// Open its file at its line, from the list of them.
@@ -155,6 +170,9 @@ export function DraftCard({
   const gone = d.state === "dismissed";
   // The agent is still to answer the last question asked.
   const waiting = d.thread.length > 0 && d.thread[d.thread.length - 1]!.by === "you";
+  // In a review of the session's own work the drafts are a second agent's,
+  // the reviewer's, and "Agent" would read as the session's own.
+  const them = d.round != null ? "Reviewer" : "Agent";
 
   return (
     <div className={`draft-card ${d.severity} ${d.state}`} data-draft={d.id}>
@@ -179,7 +197,11 @@ export function DraftCard({
             <span className="draft-where">{draftWhere(d)}</span>
           ))}
         {/* Who wrote it, as its thread says who said what. */}
-        <span className={`draft-thread-who draft-by ${d.origin}`}>{d.origin === "agent" ? "Agent" : "You"}</span>
+        {/* In the Git pane's Review every agent's draft is the reviewer's,
+            and saying so on each pushed its tools onto a line of their own. */}
+        {!(d.round != null && d.origin === "agent") && (
+          <span className={`draft-thread-who draft-by ${d.origin}`}>{d.origin === "agent" ? them : "You"}</span>
+        )}
         <span className="comment-when">
           {mine && "…"}
           {d.edited && " · edited"}
@@ -191,6 +213,8 @@ export function DraftCard({
           )}
           {done && " · on the pull request"}
           {gone && " · dismissed"}
+          {!gone && d.resolved != null && " · fixed"}
+          {!gone && d.resolved == null && d.handed != null && " · with the agent"}
         </span>
         {!done && rewriting === null && (
           <span className="comment-tools">
@@ -235,11 +259,11 @@ export function DraftCard({
         <ol className="draft-thread">
           {d.thread.map((t, i) => (
             <li key={i} className={t.by}>
-              <span className="draft-thread-who">{t.by === "agent" ? "Agent" : "You"}</span>
+              <span className="draft-thread-who">{t.by === "agent" ? them : "You"}</span>
               <Markdown text={t.text} forge={forge} />
             </li>
           ))}
-          {waiting && <li className="agent pending">The agent is answering…</li>}
+          {waiting && <li className="agent pending">The {them.toLowerCase()} is answering…</li>}
         </ol>
       )}
       {!done && !gone && rewriting === null && (
@@ -265,7 +289,7 @@ export function DraftCard({
               <MarkdownBox
                 rows={2}
                 autoFocus
-                placeholder="Ask the agent about this one. Ctrl+Enter sends it."
+                placeholder={`Ask the ${them.toLowerCase()} about this one. Ctrl+Enter sends it.`}
                 value={{ text: asking, lost: [] }}
                 onChange={setAsking}
               />
@@ -411,7 +435,20 @@ export function ReviewBar({
           </span>
           Review <span className="count">{kept.length} kept</span>
         </button>
-        {said ? <span className="hint review-bar-said">{said}</span> : <span className="review-bar-gap" />}
+        {said ? (
+          <span className="hint review-bar-said">{said}</span>
+        ) : review.ended ? (
+          <span className="warn review-bar-said" title="The drafts it filed are kept. A message to it, or a question on a draft, goes on with as much again.">
+            {stopMessage(review)}
+          </span>
+        ) : (
+          <span className="review-bar-gap" />
+        )}
+        {review.spent > 0 && (
+          <span className="hint" title="What its agent has spent on this review, all told; an estimate">
+            {dollars(review.spent)}
+          </span>
+        )}
         {error && <span className="error review-bar-said">{error}</span>}
         <Select
           aria-label="Its verdict"
@@ -457,6 +494,18 @@ export function ReviewBar({
   );
 }
 
+/// What a review stopped by one of its limits says: which one, and where.
+function stopMessage(review: Review): string {
+  const { ended, limits } = review;
+  if (!ended) return "";
+  if (ended.reason === "turns") return `Stopped after ${ended.turns ?? limits?.turns ?? "its"} turns`;
+  return limits ? `Stopped at its ${dollars(limits.budget)} budget` : "Stopped at its budget";
+}
+
+function dollars(n: number): string {
+  return `$${n.toFixed(2)}`;
+}
+
 /// The drafts on the pull request as a whole, over the first file, and one
 /// of your own.
 export function WholeDrafts({ pull, drafts: { review, working, change } }: { pull: Pull; drafts: Drafts }) {
@@ -495,6 +544,197 @@ export function WholeDrafts({ pull, drafts: { review, working, change } }: { pul
   );
 }
 
+/// A review of the session's own work, in its Git pane: a round started from
+/// here, how the last one went, and the drafts kept so far, each opening its
+/// file's diff against the branch's base. Nothing in a session reviewing a
+/// pull request, whose review is in the pull request's view.
+export function OwnReview({
+  drafts: { review, error, working, change },
+  onShow,
+}: {
+  drafts: Drafts;
+  onShow: (d: ReviewDraft) => void;
+}) {
+  const [how, setHow] = useState<"once" | "loop" | "auto">("once");
+  /// The reviewer's model; empty for the session's own.
+  const [model, setModel] = useState("");
+  if (review?.pull) return null;
+  const rounds = review?.rounds ?? [];
+  const last = rounds[rounds.length - 1] ?? null;
+  const going = last !== null && last.ended === null;
+  const loop = review?.loop ?? null;
+  const looping = loop !== null && loop.stopped === null;
+  const all = review?.drafts ?? [];
+  const kept = all.filter((d) => d.state === "draft" && d.resolved == null);
+  // Not yet with the agent, or with it since before the last round, which
+  // found it still there: what the host hands over.
+  const fresh = kept.filter((d) => d.handed == null || (last !== null && d.handed < last.started));
+  const fixed = all.filter((d) => d.state === "draft" && d.resolved != null).length;
+  const dismissed = all.filter((d) => d.state === "dismissed").length;
+  const starting = working === "round" || working === "loop";
+
+  return (
+    <section className="own-review">
+      <div className="own-review-line">
+        <span className="own-review-title">
+          Review
+          {kept.length > 0 && <span className="count">{kept.length} kept</span>}
+        </span>
+        {review && review.spent > 0 && (
+          <span className="hint" title="What the reviewer has spent on this branch, all told; an estimate">
+            {dollars(review.spent)}
+          </span>
+        )}
+      </div>
+      <div className="own-review-line own-review-how">
+        {!looping && (
+          <Select
+            aria-label="How many rounds"
+            value={how}
+            onChange={(v) => setHow(v as typeof how)}
+            disabled={working !== null || going}
+            options={[
+              { value: "once", label: "One Round" },
+              { value: "loop", label: "Rounds, You Hand Over" },
+              { value: "auto", label: "Rounds Until Clean" },
+            ]}
+          />
+        )}
+        {!looping && (
+          <Select
+            aria-label="What the reviewer runs on"
+            title="What the reviewer runs on. The session's model unless you choose"
+            value={model}
+            onChange={setModel}
+            disabled={working !== null || going}
+            options={REVIEWER_MODELS}
+          />
+        )}
+        <span className="review-bar-gap" />
+        {looping ? (
+          <button
+            className="quiet danger"
+            disabled={working !== null}
+            title="End the loop here, and the round under way; what it filed is kept"
+            onClick={() => void change({ do: "stop" })}
+          >
+            {working === "stop" && <Busy className="turning" />}
+            Stop
+          </button>
+        ) : (
+          <button
+            className="quiet"
+            disabled={working !== null || going}
+            title={
+              how === "once"
+                ? last
+                  ? "The reviewer looks at what changed since its last round, and at its drafts still open"
+                  : "A second agent reads what this branch has done and files what it finds as drafts; it changes nothing"
+                : how === "loop"
+                  ? "A round now, and another each time the agent has done with what you hand it, up to 3 rounds and $5"
+                  : "A round now; what it finds at risk or worse goes to the agent, and the reviewer looks again once it is done, up to 3 rounds and $5"
+            }
+            onClick={() => {
+              const on = model || undefined;
+              void change(how === "once" ? { do: "round", model: on } : { do: "loop", auto: how === "auto", model: on });
+            }}
+          >
+            {(starting || going) && <Busy className="turning" />}
+            {how !== "once" ? "Start" : last ? "Review Again" : "Review My Changes"}
+          </button>
+        )}
+      </div>
+      {/* An ended loop is said until a round after it says something newer. */}
+      {/* A server from before `done` says nothing of it: then it is said always. */}
+      {loop && (looping || loop.done == null || rounds.length <= loop.from + loop.done) && (
+        <p className={`hint own-review-round ${loop.stopped ?? "going"}`}>{loopLine(loop, review!)}</p>
+      )}
+      {last && <p className={`hint own-review-round ${last.ended ?? "going"}`}>{roundLine(last, review!)}</p>}
+      {/* By hand, or when a loop waits on you; a loop that hands over by
+          itself, or waits on the agent, is not to be raced. */}
+      {fresh.length > 0 && (!looping || loop!.waiting === "you") && (
+        <div className="own-review-line">
+          <span className="hint own-review-title">
+            {fresh.length === kept.length ? "" : `${kept.length - fresh.length} with the agent already`}
+          </span>
+          <button
+            className="go"
+            disabled={working !== null}
+            title="Every kept draft not yet handed over, to the session's agent as one message, to fix. Dismiss the ones that are wrong first."
+            onClick={() => void change({ do: "handover" })}
+          >
+            {working === "handover" && <Busy className="turning" />}
+            Fix {fresh.length === 1 ? "This" : `These ${fresh.length}`}
+          </button>
+        </div>
+      )}
+      {error && <p className="error">{error}</p>}
+      {kept.map((d) => (
+        <DraftCard key={d.id} draft={d} forge={null} working={working} change={change} onShow={d.path ? onShow : undefined} />
+      ))}
+      {(fixed > 0 || dismissed > 0) && (
+        <p className="hint">
+          {[fixed > 0 && `${fixed} fixed`, dismissed > 0 && `${dismissed} dismissed`].filter(Boolean).join(", ")}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/// How a loop is going, or why it ended, in a line.
+function loopLine(loop: ReviewLoop, review: Review): string {
+  const done = loop.done ?? review.rounds.length - loop.from;
+  const spent = `${dollars(loop.spent ?? review.spent - loop.spentFrom + loop.work)} of ${dollars(loop.budget)}`;
+  if (loop.stopped) return `Loop ended after ${done} ${done === 1 ? "round" : "rounds"}, ${spent}: ${STOPS[loop.stopped]}`;
+  const now =
+    loop.waiting === "you"
+      ? "keep or dismiss the drafts, then hand them over"
+      : loop.waiting === "agent"
+        ? "the agent is fixing what it was handed"
+        : "reviewing";
+  return `Loop, ${done} of ${loop.rounds} rounds, ${spent}: ${now}`;
+}
+
+/// What the reviewer can be asked to run on: the session's model, or one of
+/// Claude Code's aliases for the newest of each.
+const REVIEWER_MODELS = [
+  { value: "", label: "Same as Session" },
+  { value: "opus", label: "Opus" },
+  { value: "sonnet", label: "Sonnet" },
+  { value: "haiku", label: "Haiku" },
+];
+
+/// Why a loop ended, in words.
+const STOPS: Record<LoopStop, string> = {
+  clean: "nothing left open that matters",
+  rounds: "as many rounds as it was allowed",
+  budget: "its budget is spent",
+  unchanged: "nothing changed since the last round",
+  repeating: "it raised only what was dismissed",
+  cut: "a round ran into its limits",
+  interrupted: "a round did not finish",
+  stopped: "you stopped it",
+};
+
+/// How a round went, in a line.
+function roundLine(r: ReviewRound, review: Review): string {
+  const filed = review.drafts.filter((d) => d.round === r.n).length;
+  const found = filed === 0 ? "nothing filed" : filed === 1 ? "one draft" : `${filed} drafts`;
+  const cost = `${r.cost > 0 ? `, ${dollars(r.cost)}` : ""}${r.model ? `, on ${r.model}` : ""}`;
+  switch (r.ended) {
+    case null:
+      return `Round ${r.n}: reviewing ${r.snap.slice(0, 7)}…`;
+    case "done":
+      return `Round ${r.n}: ${found}${cost}`;
+    case "turns":
+      return `Round ${r.n} stopped after ${r.turns ?? review.limits?.turns ?? "its"} turns: ${found}${cost}`;
+    case "budget":
+      return `Round ${r.n} stopped at its ${review.limits ? dollars(review.limits.budget) : ""} budget: ${found}${cost}`;
+    case "interrupted":
+      return `Round ${r.n} was interrupted: ${found}`;
+  }
+}
+
 /// How wide the code an editor shows is, past its margin and scrollbar.
 function visible(editor: monaco.editor.ICodeEditor): number {
   const l = editor.getLayoutInfo();
@@ -514,7 +754,7 @@ export function DraftZones({
 }: {
   editor: monaco.editor.ICodeEditor;
   drafts: ReviewDraft[];
-  forge: string;
+  forge: string | null;
   working: string | null;
   change: ChangeDraft;
 }) {

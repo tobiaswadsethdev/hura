@@ -1013,7 +1013,11 @@ export default function App() {
     const key = keyOf(tab);
     setFiles((all) => {
       const open = all[worktree] ?? [];
-      return open.some((t) => keyOf(t) === key) ? all : { ...all, [worktree]: [...open, tab] };
+      // One already open is given what this one asks of it (a diff's line to
+      // show), where it was, rather than left as it was.
+      return open.some((t) => keyOf(t) === key)
+        ? { ...all, [worktree]: open.map((t) => (keyOf(t) === key ? tab : t)) }
+        : { ...all, [worktree]: [...open, tab] };
     });
     setActive((a) => ({ ...a, [worktree]: key }));
   };
@@ -1685,8 +1689,13 @@ export default function App() {
               listening={(selected ? polls[selected]?.ports : undefined) ?? []}
               refreshMs={REFRESH_MS}
               onOpenFile={(path) => openTab(session.name, { kind: "file", path })}
-              onOpenDiff={(path, against: Against) =>
-                openTab(session.name, { kind: "filediff", path, against })
+              onOpenDiff={(path, against: Against, line?: number) =>
+                openTab(session.name, {
+                  kind: "filediff",
+                  path,
+                  against,
+                  ...(line && { reveal: { line, at: Date.now() } }),
+                })
               }
               onPreview={(port, url) => openTab(session.name, { kind: "preview", port, url })}
             />

@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as monaco from "monaco-editor/editor/editor.api";
 
 import { api, messageOf } from "../api";
+import { DraftZones, useDrafts } from "../Drafts";
 import { Empty, Waiting } from "../Empty";
 import { Forget, NotText } from "../icons";
 import type { Against } from "../gen/Against";
@@ -26,11 +27,14 @@ export function FileDiffPane({
   name,
   path,
   against,
+  reveal = null,
 }: {
   server: string;
   name: string;
   path: string;
   against: Against;
+  /// A line to show, from a review draft; `at` says when it was asked for.
+  reveal?: { line: number; at: number } | null;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [sides, setSides] = useState<Sides | null>(null);
@@ -39,6 +43,8 @@ export function FileDiffPane({
   const [editor, setEditor] = useState<monaco.editor.ICodeEditor | null>(null);
   const [writing, setWriting] = useState<{ line: number; excerpt: string } | null>(null);
   const [draft, setDraft] = useState("");
+  // The reviewer's drafts on this file, when the session reviews its own work.
+  const drafts = useDrafts(server, name);
 
   const load = useCallback(() => {
     Promise.all([api.gitDiff(server, name, path, against), api.comments(server, name)])
@@ -100,6 +106,16 @@ export function FileDiffPane({
     return () => collection.clear();
   }, [editor, review, path]);
 
+  // The line a draft is on, in the middle and with the cursor on it, once
+  // the file is drawn: the draft's card is in a zone after it, so it shows.
+  useEffect(() => {
+    if (!editor || !reveal) return;
+    const line = Math.min(reveal.line, editor.getModel()?.getLineCount() ?? reveal.line);
+    editor.revealLineInCenter(line);
+    editor.setPosition({ lineNumber: line, column: 1 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor, reveal?.line, reveal?.at]);
+
   const add = async () => {
     if (!writing || !draft.trim()) return;
     try {
@@ -135,6 +151,19 @@ export function FileDiffPane({
       </header>
       {error && <p className="error">{error}</p>}
       <div className="monaco" ref={host} />
+      {editor && drafts.review?.local && (
+        <DraftZones
+          editor={editor}
+          // What is still open: a fixed one, or one thrown away, is counted in
+          // the Git pane and would only be in the way between the lines.
+          drafts={drafts.review.drafts.filter(
+            (d) => d.path === path && d.side === "new" && d.state === "draft" && d.resolved == null,
+          )}
+          forge={null}
+          working={drafts.working}
+          change={drafts.change}
+        />
+      )}
 
       {writing && (
         <div className="composer">

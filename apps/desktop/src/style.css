@@ -4962,6 +4962,25 @@ button.draft-severity, .draft-severity button { background: none; font: inherit;
 .review-bar-said { flex: 1; min-width: 0; font-size: 12px; }
 .review-bar-gap { flex: 1; }
 .whole-drafts { margin-bottom: 14px; }
+/* A review of the session's own work, in its Git pane, over the lists. */
+.own-review {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--card-line);
+  border-radius: var(--r-md);
+  background: var(--card-rest);
+}
+.own-review-line { display: flex; align-items: center; gap: 8px; }
+.own-review-title { display: inline-flex; align-items: baseline; gap: 8px; flex: 1; min-width: 0; font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+.own-review-title .count { font-weight: 400; color: var(--dim); }
+/* The choices wrap under each other in a narrow pane, the button with them. */
+.own-review-how { flex-wrap: wrap; }
+.own-review-line > button { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.own-review-round { margin: 0; font-size: 12px; }
+.own-review .own-review-line .select-trigger { flex: none; width: auto; }
 .whole-drafts > button.quiet { margin-top: 2px; }
 /* A select in a line of other things is as wide as what it says. */
 .review-bar .select-trigger, .draft-card .comment-head .select-trigger { flex: none; width: auto; }
