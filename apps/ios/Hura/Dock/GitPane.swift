@@ -15,11 +15,16 @@ struct GitPane: View {
     @State private var running: String?
     @State private var message = ""
     @State private var discarding: String?
+    /// A review of the session's own work, by a second agent.
+    @State private var drafts = DraftsStore()
 
     var body: some View {
         Loaded(value: answer, error: error) { answer in
             List {
                 header(answer)
+                // Over the lists, and whether or not anything is uncommitted:
+                // what is reviewed is the branch, commits and all.
+                OwnReviewSection(server: server, name: name, store: drafts)
                 let s = answer.status
                 if s.staged.isEmpty && s.unstaged.isEmpty {
                     Section {
@@ -47,6 +52,11 @@ struct GitPane: View {
         }
         .refreshable { await load() }
         .task { await load() }
+        .task {
+            drafts.own = true
+            drafts.attach((server: server, name: name))
+            await drafts.poll()
+        }
         .confirmationDialog("Throw away your changes?", isPresented: .constant(discarding != nil),
                             titleVisibility: .visible, presenting: discarding) { path in
             Button("Discard Changes", role: .destructive) {
@@ -122,7 +132,8 @@ struct GitPane: View {
             Section {
                 ForEach(files, id: \.self) { f in
                     NavigationLink {
-                        FileDiffView(server: server, name: name, path: f.path, against: against).toolbar(.hidden, for: .tabBar)
+                        FileDiffView(server: server, name: name, path: f.path, against: against, drafts: drafts)
+                            .toolbar(.hidden, for: .tabBar)
                     } label: {
                         ChangeRow(file: f)
                     }
@@ -137,7 +148,8 @@ struct GitPane: View {
                     .contextMenu {
                         Button(verb, systemImage: verb == "Stage" ? "plus" : "minus") { run(verb, [op(f.path)]) }
                         NavigationLink {
-                            FileDiffView(server: server, name: name, path: f.path, against: .base).toolbar(.hidden, for: .tabBar)
+                            FileDiffView(server: server, name: name, path: f.path, against: .base, drafts: drafts)
+                                .toolbar(.hidden, for: .tabBar)
                         } label: {
                             Label("Diff Against Base", glyph: .diff)
                         }
@@ -267,11 +279,15 @@ struct ChangeRow: View {
 }
 
 /// One file's diff in one column, with the review's remarks on it. Tap a line
-/// of the new side to remark on it, as clicking one does on the desktop.
+/// of the new side to remark on it, as clicking one does on the desktop. The
+/// reviewer's open drafts on the file are under their lines too, and `reveal`
+/// is a line to show, from one of them.
 struct FileDiffView: View {
     let server: Server
     let name: String
     let path: String
+    var drafts: DraftsStore?
+    var reveal: Int?
     @State var against: Against
     @State private var diff: FileDiff?
     @State private var model: DiffModel?
@@ -287,11 +303,20 @@ struct FileDiffView: View {
     @AppStorage(DiffModel.hideWhitespaceKey) private var hideWhitespace = true
     @FocusState private var typing: Bool
 
-    init(server: Server, name: String, path: String, against: Against) {
+    init(server: Server, name: String, path: String, against: Against, drafts: DraftsStore? = nil, reveal: Int? = nil) {
         self.server = server
         self.name = name
         self.path = path
+        self.drafts = drafts
+        self.reveal = reveal
         _against = State(initialValue: against)
+    }
+
+    /// The reviewer's drafts on this file still open: a fixed one, or one
+    /// thrown away, is counted in Git and would only be in the way here.
+    private var open: [ReviewDraft] {
+        guard let drafts, drafts.review?.local != nil else { return [] }
+        return drafts.drafts(on: path).filter { $0.side == "new" && $0.state == "draft" && $0.resolved == nil }
     }
 
     private var mine: [Comment] { comments.filter { $0.file == path } }
@@ -384,6 +409,14 @@ struct FileDiffView: View {
     @ViewBuilder
     private func remarks(_ line: UnifiedDiff.Line, _ layout: DiffLayout) -> some View {
         let remarks = line.kind != .removed ? mine.filter { $0.line == line.new } : []
+        if let drafts, line.kind != .removed {
+            ForEach(open.filter { ($0.endLine ?? $0.line) == line.new }) { d in
+                DraftRemark(draft: d, store: drafts, wide: wrap)
+                    .padding(.leading, layout.indent)
+                    .padding(.trailing, 8)
+                    .padding(.vertical, 2)
+            }
+        }
         ForEach(remarks) { c in
             HStack(alignment: .top, spacing: 6) {
                 Image(glyph: .reviewComment).foregroundStyle(Color.accentColor)
@@ -414,9 +447,12 @@ struct FileDiffView: View {
         do {
             async let c = server.api.comments(name)
             let d = try await server.api.gitDiff(name, path: path, against: against)
-            model = DiffModel(original: d.original, modified: d.modified, hideWhitespace: hideWhitespace)
+            let made = DiffModel(original: d.original, modified: d.modified, hideWhitespace: hideWhitespace)
+            model = made
             loads += 1
-            jump = nil
+            // The line a draft is on, the first time; DiffLines opens a fold
+            // that hides it.
+            jump = loads == 1 ? reveal.flatMap { n in made.all.first { $0.new == n && $0.kind != .removed }?.id } : nil
             diff = d
             comments = (try? await c) ?? comments
             error = nil

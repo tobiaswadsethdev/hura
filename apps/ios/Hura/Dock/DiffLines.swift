@@ -144,9 +144,28 @@ struct DiffLines<Below: View>: View {
                 .defaultScrollAnchor(.topLeading)
                 .onChange(of: jump) { _, target in
                     guard let target else { return }
-                    withAnimation { reader.scrollTo(target, anchor: UnitPoint(x: 0, y: 0.2)) }
+                    show(target, reader)
+                }
+                // One asked for before this was drawn, as a diff opened at a
+                // draft's line is: after a moment, for the stack to be laid out.
+                .task {
+                    guard let jump else { return }
+                    try? await Task.sleep(for: .milliseconds(250))
+                    show(jump, reader)
                 }
             }
+        }
+    }
+
+    /// Scroll to a line, opening the run of unchanged lines it is folded in.
+    private func show(_ target: String, _ reader: ScrollViewProxy) {
+        if let i = model.all.firstIndex(where: { $0.id == target }) {
+            for case let .folded(count, from) in model.pieces where (from..<(from + count)).contains(i) {
+                unfolded.insert(from)
+            }
+        }
+        Task { @MainActor in
+            withAnimation { reader.scrollTo(target, anchor: UnitPoint(x: 0, y: 0.2)) }
         }
     }
 

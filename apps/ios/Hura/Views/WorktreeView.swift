@@ -28,6 +28,15 @@ enum WorkTab: Hashable {
 }
 
 struct WorktreeView: View {
+    /// The dock's pane a launch asked for (`-HuraDock Git`), in a debug build.
+    static var launchPane: DockView.Pane? {
+        #if DEBUG
+        UserDefaults.standard.string(forKey: "HuraDock").flatMap(DockView.Pane.init(rawValue:))
+        #else
+        nil
+        #endif
+    }
+
     let server: Server
     let name: String
     @Environment(AppModel.self) private var model
@@ -139,8 +148,12 @@ struct WorktreeView: View {
         // A session has the whole screen; back is the way to the tabs.
         .toolbar(.hidden, for: .tabBar)
         .navigationDestination(isPresented: $showingDock) {
-            DockView(server: server, name: name)
+            DockView(server: server, name: name, pane: Self.launchPane ?? .files)
         }
+        #if DEBUG
+        // `-HuraDock <pane>`: see `pairFromLaunchArguments`.
+        .task { if Self.launchPane != nil { showingDock = true } }
+        #endif
         .sheet(isPresented: $showingDetails) {
             NavigationStack {
                 details

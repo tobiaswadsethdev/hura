@@ -130,7 +130,9 @@ extension HuraApp {
     /// `-HuraOpen inbox`, `account` or `search` opens that tab, searching for
     /// `-HuraSearch` when it is given; `server` the first server's list, and
     /// a session's name that session, by the same route a tapped
-    /// notification takes.
+    /// notification takes; on the first server, or on the one `-HuraServer`
+    /// names when a simulator has others paired from before. `-HuraDock Git`
+    /// opens that session's dock on that pane.
     @MainActor
     func pairFromLaunchArguments() async {
         let defaults = UserDefaults.standard
@@ -159,7 +161,9 @@ extension HuraApp {
         case "account": tab = 2
         case "search": tab = 3
         default:
-            guard let server = model.servers.first else { return }
+            let named = defaults.string(forKey: "HuraServer")
+            guard let server = named.map({ n in model.servers.first { $0.record.name == n } }) ?? model.servers.first
+            else { return }
             let id = server.record.serverID
             model.pendingRoute = open == "server" ? [.server(id)] : [.server(id), .session(serverID: id, name: open)]
         }
