@@ -28,4 +28,17 @@ struct PlainTests {
     @Test func aServerErrorStatusIsNotJustANumber() {
         #expect(ServerError.http(502).errorDescription == "The server ran into a problem answering (HTTP 502).")
     }
+
+    @Test func theServersKnownFailuresAreSaidPlainly() {
+        #expect(Plain.server("could not reach the server at 127.0.0.1:7433: Connection refused (os error 61)")
+            == "Can't connect to the server. Is hurad running?")
+        #expect(Plain.server("could not reach the forward: Connection refused (os error 111)")
+            == "Can't reach the agent in its sandbox.")
+        #expect(Plain.server("no session named `x`") == "No session named `x`")
+    }
+
+    @Test func aLongFailureIsCutToWhatWasBeingDone() {
+        let long = "could not create the session: sbx create failed: exit status 1: " + String(repeating: "x", count: 200)
+        #expect(Plain.server(long) == "Could not create the session.")
+    }
 }

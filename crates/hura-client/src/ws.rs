@@ -12,6 +12,7 @@
 
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
 
 use hura_proto::stream::{ClientFrame, ServerFrame};
 use tungstenite::stream::MaybeTlsStream;
@@ -150,7 +151,23 @@ fn pump(mut socket: Socket, to_caller: Sender<Incoming>, from_caller: Receiver<O
         let _ = stream.get_mut().set_read_timeout(Some(SLICE));
     }
 
+    // A connection that dies without a word -- the laptop slept, the network
+    // changed -- reads as one that is merely quiet, for ever. A ping now and
+    // then is answered by any live server, so silence past `SILENT` is a
+    // connection that has gone, and ending it is what lets the caller dial
+    // again.
+    let mut heard = Instant::now();
+    let mut pinged = Instant::now();
+
     let ended = loop {
+        if heard.elapsed() > SILENT {
+            break Some("the server stopped answering".into());
+        }
+        if pinged.elapsed() > PING_EVERY {
+            pinged = Instant::now();
+            let _ = socket.send(Message::Ping(Vec::new().into()));
+        }
+
         // Everything the caller has queued, first: a keystroke waiting behind a
         // read is a terminal that feels broken.
         loop {
@@ -176,7 +193,11 @@ fn pump(mut socket: Socket, to_caller: Sender<Incoming>, from_caller: Receiver<O
             }
         }
 
-        match socket.read() {
+        let read = socket.read();
+        if read.is_ok() {
+            heard = Instant::now();
+        }
+        match read {
             Ok(Message::Text(text)) => match serde_json::from_str::<ServerFrame>(&text) {
                 Ok(frame) => {
                     if to_caller.send(Incoming::Frame(Box::new(frame))).is_err() {
@@ -197,6 +218,13 @@ fn pump(mut socket: Socket, to_caller: Sender<Incoming>, from_caller: Receiver<O
 
     let _ = to_caller.send(Incoming::Ended(ended));
 }
+
+/// How often a quiet connection is pinged.
+const PING_EVERY: Duration = Duration::from_secs(15);
+
+/// How long without hearing anything, pongs included, before the connection
+/// counts as gone. Several pings' worth, so one slow answer is not an outage.
+const SILENT: Duration = Duration::from_secs(50);
 
 fn would_block(e: &std::io::Error) -> bool {
     matches!(

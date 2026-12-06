@@ -723,7 +723,7 @@ public final class Chat {
                         return opened
                     }
                 case "closed":
-                    phase = .offline(frame["reason"]?.string ?? "The conversation closed.")
+                    phase = .offline(frame["reason"]?.string.map(Plain.server) ?? "The conversation closed.")
                     socket.close(code: 1000)
                     return opened
                 default:
@@ -797,7 +797,7 @@ public final class Chat {
             if activity == "idle" { update(\.streaming, "") }
             update(\.loaded, true)
         case "error":
-            error = f["message"]?.string
+            error = f["message"]?.string.map(Plain.server)
         case "notice":
             notice = f["text"]?.string
             loaded = true

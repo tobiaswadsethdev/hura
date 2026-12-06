@@ -52,6 +52,39 @@ enum Plain {
         }
     }
 
+    /// A failure the server wrote, in short words: the ones that come up said
+    /// plainly, any other long one cut to its outermost clause -- the chain
+    /// reads outermost first, and that clause says what was being done. The
+    /// same rules as the desktop's `errors.ts`.
+    static func server(_ message: String) -> String {
+        let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        for (pattern, said) in serverRules where text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil {
+            return said
+        }
+        let long = 140
+        guard text.count > long else { return sentence(text) }
+        var first = text.components(separatedBy: ": ").first ?? text
+        if let os = first.range(of: #"\s*\(os error \d+\)"#, options: .regularExpression) { first.removeSubrange(os) }
+        if first.count > long { first = String(first.prefix(long - 1)).trimmingCharacters(in: .whitespaces) + "…" }
+        let short = sentence(first)
+        return short.last.map { ".?!…".contains($0) } == true ? short : short + "."
+    }
+
+    /// The first that matches wins, so the specific go before the general.
+    private static let serverRules: [(String, String)] = [
+        ("hura-agent is not running", "The agent isn't running in this session."),
+        ("could not reach the forward|could not start a forward", "Can't reach the agent in its sandbox."),
+        ("could not reach hura cloud", "Can't reach hura cloud. Check the network."),
+        ("could not find a computer called", "Can't find the server's address. Check the network."),
+        ("the server presented certificate", "The server's certificate has changed. Pair this phone again."),
+        ("did not accept this computer's token", "The server no longer accepts this pairing. Pair it again."),
+        ("stopped answering|could not reach the server.*timed out", "The server isn't answering."),
+        ("could not reach the server.*(network is unreachable|no route to host)", "The network is unreachable."),
+        ("could not reach the server|^connection refused|^econnrefused", "Can't connect to the server. Is hurad running?"),
+        ("the connection (to the server )?(broke|ended|has ended)|^connection reset|^disconnected$",
+         "Lost the connection to the server."),
+    ]
+
     /// A message written as a clause by the server -- `no session named x` --
     /// started like the sentence it is once shown on its own. Not when the
     /// first word is hura's own, which is lowercase everywhere.
