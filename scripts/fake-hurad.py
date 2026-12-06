@@ -547,8 +547,27 @@ ports = {
     "forwards": [],
 }
 
+# The server's own version, a newer release to offer, and whichever has been
+# downloaded: the about screens' server updates. A restart comes back as the
+# staged one, after the moment a real server takes to.
+SERVER = {"running": "0.40.1", "latest": "0.41.0", "staged": None, "back_at": 0}
+
+def update_view(error=None):
+    newer = SERVER["latest"] != SERVER["running"]
+    return {"reply": "update", "running": SERVER["running"], "latest": SERVER["latest"], "newer": newer,
+            "staged": SERVER["staged"], "error": error}
+
 def answer(req):
     op, name = req.get("op"), req.get("name")
+    if op == "update-status": return update_view()
+    if op == "update":
+        time.sleep(1.5)
+        if SERVER["latest"] != SERVER["running"]: SERVER["staged"] = SERVER["latest"]
+        return update_view()
+    if op == "restart":
+        version = SERVER["staged"] or SERVER["running"]
+        SERVER.update(running=version, staged=None, back_at=time.time() + 2)
+        return {"reply": "restarting", "version": version}
     if op == "ls": return {"reply": "ls", "sessions": sessions, "adopted": [], "dead": [], "warnings": []}
     if op == "projects": return {"reply": "projects", "projects": projects}
     if op == "reorder-projects":
@@ -892,7 +911,9 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
     def do_GET(self):
         if self.path == "/ws": return self.ws()
-        if self.path == "/version": return self.send(200, {"server": "hurad", "protocol": 4, "version": "0.40.1"})
+        if self.path == "/version":
+            if time.time() < SERVER["back_at"]: return self.send(503, {})
+            return self.send(200, {"server": "hurad", "protocol": 4, "version": SERVER["running"]})
         self.send(404, {})
     def do_POST(self):
         if self.headers.get("Authorization") != f"Bearer {TOKEN}": return self.send(401, {})
@@ -1066,7 +1087,7 @@ A Debug build of the iPhone app installed in a booted simulator:
     xcrun simctl launch booted dev.tobiaswadseth.hura.ios -HuraPair '{pairing}' \\
         -HuraName devbox -HuraCloud http://127.0.0.1:{CLOUD} -HuraNoLock YES
 
-and `-HuraOpen server`, `inbox`, `account` or a session's name to go straight to a screen.""", flush=True)
+and `-HuraOpen server`, `about`, `inbox`, `account` or a session's name to go straight to a screen.""", flush=True)
 # What a shared preview's link reaches (`share.rs` in hurad): its token for a
 # cookie, then a page saying it got through, over the same certificate.
 class Shared(BaseHTTPRequestHandler):

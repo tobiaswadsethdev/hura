@@ -609,16 +609,147 @@ struct AboutView: View {
                         Text(server.record.fingerprint.prefix(16) + "…").font(.footnote.monospaced())
                     }
                 }
-                Section {
-                } footer: {
-                    Text("`hurad update` on the server installs a newer release, and `hurad doctor` says what is wrong with one.")
+                if hello != nil {
+                    ServerUpdateSection(server: server) { await loadHello() }
                 }
             }
         }
         .navigationTitle("About")
-        .task {
-            guard let server else { return }
-            do { hello = try await server.api.hello() } catch { self.error = error.userMessage }
+        .task { await loadHello() }
+    }
+
+    private func loadHello() async {
+        guard let server else { return }
+        do {
+            hello = try await server.api.hello()
+            error = nil
+        } catch {
+            self.error = error.userMessage
+        }
+    }
+}
+
+/// Whether a newer `hurad` is out, and the buttons that download it and
+/// restart the server onto it. Asked when the screen opens, since the answer
+/// comes from github; restarting asks first.
+private struct ServerUpdateSection: View {
+    let server: Server
+    /// Called once the server answers again after a restart.
+    let restarted: () async -> Void
+
+    private enum Phase: Equatable {
+        case checking
+        case shown(ServerUpdate)
+        case downloading(String)
+        case restarting
+        case restarted(String)
+        case unsupported
+        case failed(String)
+    }
+
+    @State private var phase = Phase.checking
+    /// The version a confirmed restart comes back as.
+    @State private var confirming: String?
+
+    var body: some View {
+        Section {
+            rows
+        } header: {
+            Text("Server updates")
+        } footer: {
+            if phase == .unsupported {
+                Text("This server is older than updating from the phone. `hurad update` on it installs a newer release; restart it afterwards.")
+            } else {
+                Text("Sessions keep running while the server restarts. Every window and phone connected to it reconnects.")
+            }
+        }
+        .task { await check() }
+        .confirmationDialog(confirming.map { title(for: $0) } ?? "",
+                            isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+                            titleVisibility: .visible) {
+            if let version = confirming {
+                Button(version == running ? "Restart" : "Update & Restart") {
+                    Task { await go(to: version) }
+                }
+            }
+        }
+    }
+
+    private var running: String? {
+        if case let .shown(u) = phase { u.running } else { nil }
+    }
+
+    private func title(for version: String) -> String {
+        version == running ? "Restart hurad on \(server.record.name)?" : "Restart hurad as \(version)?"
+    }
+
+    @ViewBuilder
+    private var rows: some View {
+        switch phase {
+        case .checking:
+            WaitingRow()
+        case let .downloading(version):
+            busy("Downloading hurad \(version)…")
+        case .restarting:
+            busy("Restarting hurad…")
+        case .unsupported:
+            Text("Can't update from here").foregroundStyle(.dim)
+        case let .failed(why):
+            Text(why).foregroundStyle(Color.bad).font(.callout)
+            Button("Check Again") { Task { await check() } }
+        case let .restarted(version):
+            LabeledContent("Restarted as", value: version)
+            Button("Check Again") { Task { await check() } }
+        case let .shown(u):
+            if let next = u.staged ?? (u.newer ? u.latest : nil) {
+                LabeledContent(u.staged != nil ? "Downloaded" : "Available", value: next)
+                Button("Update & Restart") { confirming = next }
+                    .fontWeight(.semibold)
+            } else if let error = u.error {
+                Text(error).foregroundStyle(.dim).font(.callout)
+                Button("Check Again") { Task { await check() } }
+            } else {
+                LabeledContent("Up to date", value: u.running)
+            }
+            Button("Restart Server") { confirming = u.running }
+        }
+    }
+
+    private func busy(_ text: String) -> some View {
+        HStack(spacing: 10) {
+            Spinner().foregroundStyle(Color.dim)
+            Text(text).foregroundStyle(.dim)
+        }
+    }
+
+    private func check() async {
+        phase = .checking
+        do {
+            phase = .shown(try await server.api.updateStatus())
+        } catch {
+            phase = error.isUnsupported ? .unsupported : .failed(error.userMessage)
+        }
+    }
+
+    /// Download first when the version isn't already waiting, so a download
+    /// that fails is said before anything stops.
+    private func go(to version: String) async {
+        guard case let .shown(u) = phase else { return }
+        do {
+            if version != u.running && u.staged != version {
+                phase = .downloading(version)
+                let after = try await server.api.update()
+                guard after.staged != nil else {
+                    phase = .failed(after.error ?? "hurad \(version) couldn't be downloaded.")
+                    return
+                }
+            }
+            phase = .restarting
+            let back = try await server.api.restart()
+            phase = .restarted(back)
+            await restarted()
+        } catch {
+            phase = .failed(error.userMessage)
         }
     }
 }

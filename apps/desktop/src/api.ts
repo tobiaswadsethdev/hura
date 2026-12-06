@@ -66,6 +66,7 @@ import type { Route } from "./gen/Route";
 import type { AgentAuthOp } from "./gen/AgentAuthOp";
 import type { Settings } from "./gen/Settings";
 import type { SettingsView } from "./gen/SettingsView";
+import type { UpdateView } from "./gen/UpdateView";
 import type { View as PolicyView } from "./gen/View";
 
 export type ServerSummary = { name: string; address: string };
@@ -148,6 +149,10 @@ export const api = {
   killProcess: (server: string, session: string, pid: number) =>
     invoke<PortsView>("kill_process", { server, session, pid }),
   about: (server: string | null) => invoke<About>("about", { server }),
+  serverUpdateStatus: (server: string) => invoke<UpdateView>("server_update_status", { server }),
+  serverUpdate: (server: string) => invoke<UpdateView>("server_update", { server }),
+  /// Resolves with the version the server came back as, once it answers again.
+  serverRestart: (server: string) => invoke<string>("server_restart", { server }),
   servers: () => invoke<ServerSummary[]>("servers"),
   // Pairing, which the CLI spells `hura connect` and `hura remotes --forget`.
   // Same checks either way: both call `hura_client::pair`.

@@ -165,7 +165,11 @@ extension HuraApp {
             guard let server = named.map({ n in model.servers.first { $0.record.name == n } }) ?? model.servers.first
             else { return }
             let id = server.record.serverID
-            model.pendingRoute = open == "server" ? [.server(id)] : [.server(id), .session(serverID: id, name: open)]
+            model.pendingRoute = switch open {
+            case "server": [.server(id)]
+            case "about": [.server(id), .screen(serverID: id, .about)]
+            default: [.server(id), .session(serverID: id, name: open)]
+            }
         }
     }
 }

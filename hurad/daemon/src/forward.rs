@@ -400,6 +400,24 @@ fn end_now(mut running: Running) {
 
 /// End a forward: close the pipe, which is what the guard waits for, and
 /// kill the guard only if it has not gone a few seconds later.
+/// Stop every forward, and wait for them to go: for a server about to
+/// restart. On Unix the `exec` would close every guard's pipe anyway; on
+/// Windows the old process lives on as the new one's parent, and its forwards
+/// with it, until something stops them.
+pub async fn stop_all() {
+    let all: Vec<Slot> = match slots().lock() {
+        Ok(map) => map.values().cloned().collect(),
+        Err(_) => return,
+    };
+    let mut stopping = tokio::task::JoinSet::new();
+    for slot in all {
+        if let Some(running) = slot.lock().await.take() {
+            stopping.spawn(stop(running));
+        }
+    }
+    while stopping.join_next().await.is_some() {}
+}
+
 async fn stop(mut running: Running) {
     drop(running.lifeline.take());
     if tokio::time::timeout(Duration::from_secs(5), running.child.wait())

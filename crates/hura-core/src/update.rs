@@ -363,6 +363,14 @@ pub fn stage() -> Result<Option<String>, String> {
     Ok(Some(release.version))
 }
 
+/// The version of the release waiting beside the running binary, if one is
+/// and it is newer than what is running -- which is what the next start would
+/// apply. Asked of the file itself, as [`apply_staged`] asks it.
+pub fn staged() -> Option<String> {
+    let at = std::env::current_exe().ok()?;
+    version_of(&staged_at(&at)).filter(|v| is_older(current(), v))
+}
+
 /// Move a staged release into place, if one is waiting.
 ///
 /// Called at the top of `main`, before anything has happened, so the swap
