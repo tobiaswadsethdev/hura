@@ -538,6 +538,28 @@ pub enum Request {
     /// Send this connection a test notification, through the same queue a
     /// real one takes.
     PushTest,
+    /// Which `hurad` is running, the newest release, and any release already
+    /// downloaded and waiting for a restart. Answers with [`Reply::Update`].
+    ///
+    /// Asks github, so it is a request a client makes when somebody looks
+    /// rather than on a timer.
+    UpdateStatus,
+    /// Download the newest release and leave it beside the running binary,
+    /// as the server does on its own every six hours -- and does even with
+    /// `auto_update` off, because this is somebody asking. Answers with
+    /// [`Reply::Update`], whose `staged` is what [`Request::Restart`] will
+    /// come back as.
+    ///
+    /// Installs nothing: a running server is never swapped under itself.
+    Update,
+    /// Stop serving and start again, applying a staged release if there is
+    /// one. Answers with [`Reply::Restarting`] before it goes, so the client
+    /// knows to wait for `GET /version` to answer again.
+    ///
+    /// Sessions are untouched: an agent lives in its sandbox (or its tmux
+    /// server), not in this process. What drops is every connection, which
+    /// each client makes again.
+    Restart,
 }
 
 /// What to do to a managed MCP container.
@@ -584,6 +606,9 @@ impl Request {
             | Request::PushStatus
             | Request::PushRemove
             | Request::PushTest
+            | Request::UpdateStatus
+            | Request::Update
+            | Request::Restart
             | Request::Queue
             | Request::Unqueue { .. }
             | Request::StartQueued { .. } => None,
@@ -766,6 +791,33 @@ pub enum Reply {
     Push(PushView),
     /// Everything waiting, which is what every queue request answers with.
     Queue(Queue),
+    /// What [`Request::UpdateStatus`] and [`Request::Update`] answer.
+    Update(UpdateView),
+    /// The server is about to restart, and will come back as `version`: the
+    /// staged release's, or the one running now when there is none.
+    Restarting {
+        version: String,
+    },
+}
+
+/// The server's own version against the published ones.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateView {
+    /// The `hurad` serving this request.
+    pub running: String,
+    /// The newest published release. `None` when github could not be asked,
+    /// which is never "up to date": `error` says why.
+    pub latest: Option<String>,
+    /// Whether `latest` is newer than `running`. Said by the server, so no
+    /// client has to compare versions: a build from a checkout is ahead of
+    /// every release, and is not offered one.
+    pub newer: bool,
+    /// A newer release downloaded and waiting beside the running binary,
+    /// applied by the next start.
+    pub staged: Option<String>,
+    /// Why `latest` is missing, or why a download failed.
+    pub error: Option<String>,
 }
 
 impl From<Refreshed> for Reply {

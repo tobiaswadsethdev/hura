@@ -59,7 +59,7 @@ use hura_core::session::Session;
 use hura_core::settings::{Settings, SettingsView};
 use hura_core::tracker::{Configured, Inbox, Source as TrackerSource};
 use hura_proto::stream::{Channel, ChannelId, ClientFrame, ServerFrame};
-use hura_proto::{FailureKind, GitOp, McpOp, Reply, Request};
+use hura_proto::{FailureKind, GitOp, McpOp, Reply, Request, UpdateView};
 use serde::Serialize;
 use serde_json::json;
 use tauri::{Emitter as _, Manager as _};
@@ -246,6 +246,53 @@ macro_rules! expect_reply {
             ))),
         }
     };
+}
+
+/// The server's version against the newest release, and anything already
+/// downloaded. Asks github, so it is the about screen's *Check* rather than
+/// something done on a timer.
+#[tauri::command(async)]
+fn server_update_status(server: String) -> Result<UpdateView, Failed> {
+    let reply = remote(&server)?
+        .call(Request::UpdateStatus)
+        .map_err(to_message)?;
+    expect_reply!(reply, Reply::Update(view) => view, "the server's update status")
+}
+
+/// Have the server download the newest release and stage it for its next
+/// start. Installs nothing; `server_restart` is what applies it.
+#[tauri::command(async)]
+fn server_update(server: String) -> Result<UpdateView, Failed> {
+    let reply = remote(&server)?.call(Request::Update).map_err(to_message)?;
+    expect_reply!(reply, Reply::Update(view) => view, "the server's update status")
+}
+
+/// Restart the server, and wait for it to answer again. Answers with the
+/// version it came back as.
+///
+/// The old server goes on answering for a moment after it says it is
+/// restarting -- long enough to have written that answer -- so the first look
+/// waits past that rather than mistaking the old one for the new.
+#[tauri::command(async)]
+fn server_restart(server: String) -> Result<String, Failed> {
+    let remote = remote(&server)?;
+    let reply = remote.call(Request::Restart).map_err(to_message)?;
+    let expected = expect_reply!(reply, Reply::Restarting { version } => version, "a restart")?;
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    loop {
+        match remote.hello() {
+            Ok(hello) => return Ok(hello.version),
+            Err(_) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+            Err(e) => {
+                return Err(failed(format!(
+                    "the server said it would come back as {expected}, and has not answered for a minute: {e}"
+                )));
+            }
+        }
+    }
 }
 
 #[tauri::command(async)]
@@ -2141,6 +2188,9 @@ fn main() {
             start_queued,
             queue_message,
             about,
+            server_update_status,
+            server_update,
+            server_restart,
             previews::previews,
             previews::preview_open,
             previews::preview_stop,

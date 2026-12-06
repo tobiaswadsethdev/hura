@@ -446,6 +446,27 @@ once nothing uses them. See
 auto_update = false      # never reach github; `hurad update` still works by hand
 ```
 
+### Updating from the desktop or the phone
+
+The About screen in the desktop application, and the server's About screen on
+the phone, show which `hurad` the server runs against the newest release.
+**Update & Restart** has the server download the release, verified as above,
+and then restart onto it. **Restart** alone restarts it, which also applies a
+release it had already downloaded on its own. Both ask before they go.
+
+The server restarts itself rather than asking systemd, launchd or Task
+Scheduler to. On Linux and the Mac it stops listening and `exec`s its own
+binary with the arguments it was started with. That keeps the same process,
+so a supervisor never sees it stop, and a server started in a terminal comes
+back in that terminal. On Windows the new server runs as a child the old one
+waits on, as a staged update does there. Sessions keep running, because their
+agents live in sandboxes (or tmux, for worktrees) and not in `hurad`. What
+drops is every connection, and each window and phone reconnects. A release
+check here works with `auto_update = false` too, because somebody asked.
+
+A server from before this answers `unsupported`, and the screen says to run
+`hurad update` on it by hand once.
+
 The staged file is discarded rather than applied if it is not newer than what
 is running -- stale after a manual `hurad update`, a downgrade, or a truncated
 download that will not run. It never becomes newer, so carrying it around is

@@ -196,6 +196,8 @@ struct Inner {
     routes: BTreeMap<String, Route>,
     queue: Vec<Item>,
     woken: bool,
+    /// Set by [`Pusher::stop`], and the delivery thread ends at its next look.
+    stopped: bool,
 }
 
 impl Pusher {
@@ -218,6 +220,7 @@ impl Pusher {
                 routes: routes.into_iter().map(|r| (r.key.clone(), r)).collect(),
                 queue,
                 woken: false,
+                stopped: false,
             }),
             wake: Condvar::new(),
             boot: crate::auth::hex(&boot),
@@ -479,12 +482,28 @@ impl Pusher {
         self.save_queue(&inner);
     }
 
-    /// Deliver until the process ends. Sleeps until the next item is due or
-    /// something new is queued, whichever is sooner.
+    /// End [`Pusher::run`] once whatever it is sending has gone. For a server
+    /// restarting on Windows, where the old process lives on as the new one's
+    /// parent and would otherwise deliver every notification a second time.
+    pub fn stop(&self) {
+        let mut inner = self.lock();
+        inner.stopped = true;
+        inner.woken = true;
+        self.wake.notify_all();
+    }
+
+    /// Deliver until the process ends or [`Pusher::stop`]. Sleeps until the
+    /// next item is due or something new is queued, whichever is sooner.
     pub fn run(&self, relay: &dyn Relay) {
         loop {
+            if self.lock().stopped {
+                return;
+            }
             let next = self.deliver(relay);
             let inner = self.lock();
+            if inner.stopped {
+                return;
+            }
             if inner.woken {
                 drop(inner);
                 self.lock().woken = false;

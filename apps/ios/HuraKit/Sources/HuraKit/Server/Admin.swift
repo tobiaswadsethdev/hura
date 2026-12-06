@@ -288,3 +288,58 @@ extension ServerClient {
                               timeout: .seconds(45))
     }
 }
+
+// MARK: Updating the server
+
+/// The server's own version against the published ones.
+public struct ServerUpdate: Decodable, Equatable, Sendable {
+    /// The `hurad` that answered.
+    public var running: String
+    /// The newest release; nil when github couldn't be asked, which is never
+    /// "up to date": `error` says why.
+    public var latest: String?
+    /// Whether `latest` is newer than `running`, said by the server.
+    public var newer: Bool
+    /// A newer release downloaded and waiting for the next start.
+    public var staged: String?
+    public var error: String?
+}
+
+private struct Restarting: Decodable { var version: String }
+
+extension ServerClient {
+    /// The running, newest and staged versions. Asks github, so it is made
+    /// when somebody looks rather than on a timer.
+    public func updateStatus() async throws -> ServerUpdate {
+        try await call("update-status", Nothing(), as: ServerUpdate.self)
+    }
+
+    /// Has the server download the newest release and stage it for its next
+    /// start. Installs nothing; `restart` applies it.
+    public func update() async throws -> ServerUpdate {
+        try await call("update", Nothing(), as: ServerUpdate.self, timeout: .seconds(120))
+    }
+
+    /// Restarts the server and waits for it to answer again; answers with the
+    /// version it came back as.
+    ///
+    /// The old server goes on answering for a moment after saying it is
+    /// restarting, so the first look waits past that rather than mistaking
+    /// the old one for the new.
+    public func restart() async throws -> String {
+        let expected = try await call("restart", Nothing(), as: Restarting.self).version
+        try await Task.sleep(for: .milliseconds(1500))
+        let deadline = ContinuousClock.now + .seconds(60)
+        while true {
+            do {
+                return try await hello().version
+            } catch {
+                if ContinuousClock.now >= deadline {
+                    throw ServerError.failed(kind: "failed", message:
+                        "The server said it would come back as \(expected), and hasn't answered for a minute.")
+                }
+                try await Task.sleep(for: .milliseconds(500))
+            }
+        }
+    }
+}

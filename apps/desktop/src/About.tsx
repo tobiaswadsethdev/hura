@@ -12,7 +12,9 @@
 
 import { useEffect, useState } from "react";
 
-import { api, messageOf, type About as AboutView } from "./api";
+import { api, kindOf, messageOf, type About as AboutView } from "./api";
+import { useConfirm } from "./Confirm";
+import type { UpdateView } from "./gen/UpdateView";
 import {
   About as AboutGlyph,
   Agent,
@@ -47,6 +49,8 @@ export function AboutScreen({
 }) {
   const [about, setAbout] = useState<AboutView | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Bumped when the server has restarted, so its row says what it came back as.
+  const [asked, setAsked] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -57,7 +61,7 @@ export function AboutScreen({
     return () => {
       live = false;
     };
-  }, [server]);
+  }, [server, asked]);
 
   // The window and the server release on their own, so their versions are not
   // expected to match. The protocol is what has to.
@@ -100,6 +104,9 @@ export function AboutScreen({
         )}
       </ul>
 
+      {server && about && !about.server_error && (
+        <ServerUpdates server={server} onRestarted={() => setAsked((n) => n + 1)} />
+      )}
       <Updates supported={about?.updater ?? null} />
 
       <nav className="about-links">
@@ -135,6 +142,178 @@ function Row({
       <code className="about-value">{value ?? "unknown"}</code>
       {note && <span className="about-note">{note}</span>}
     </li>
+  );
+}
+
+/// Where the server card is. `checked` is when the versions were last asked.
+type ServerPhase =
+  | { at: "checking" }
+  | { at: "shown"; view: UpdateView; checked: number }
+  | { at: "downloading"; version: string }
+  | { at: "restarting"; version: string }
+  | { at: "restarted"; version: string }
+  | { at: "unsupported" }
+  | { at: "failed"; why: string };
+
+/// The server's update card: whether a newer `hurad` is out, and the buttons
+/// that download it and restart the server onto it.
+///
+/// Asked when the screen opens rather than on a timer, since the answer comes
+/// from github. Restarting asks first: sessions keep running, but every window
+/// and phone on the server loses its connection for a moment.
+function ServerUpdates({ server, onRestarted }: { server: string; onRestarted: () => void }) {
+  const [p, setP] = useState<ServerPhase>({ at: "checking" });
+  const { ask, dialog } = useConfirm();
+
+  const check = () => {
+    setP({ at: "checking" });
+    api
+      .serverUpdateStatus(server)
+      .then((view) => setP({ at: "shown", view, checked: Date.now() }))
+      .catch((e) =>
+        setP(kindOf(e) === "unsupported" ? { at: "unsupported" } : { at: "failed", why: messageOf(e) }),
+      );
+  };
+  useEffect(check, [server]);
+
+  const restart = (version: string) => {
+    setP({ at: "restarting", version });
+    api
+      .serverRestart(server)
+      .then((v) => {
+        setP({ at: "restarted", version: v });
+        onRestarted();
+      })
+      .catch((e) => setP({ at: "failed", why: messageOf(e) }));
+  };
+
+  /// Download first, so a download that fails is said before anything stops.
+  const updateAndRestart = (latest: string) => {
+    setP({ at: "downloading", version: latest });
+    api
+      .serverUpdate(server)
+      .then((view) => {
+        if (view.staged) restart(view.staged);
+        else setP({ at: "failed", why: view.error ?? `hurad ${latest} could not be downloaded` });
+      })
+      .catch((e) => setP({ at: "failed", why: messageOf(e) }));
+  };
+
+  const confirmRestart = (version: string, running: string) =>
+    ask({
+      title: `Restart hurad on ${server}?`,
+      body:
+        version === running ? (
+          <>Sessions keep running. Every window and phone connected to it reconnects.</>
+        ) : (
+          <>
+            It comes back as <code>{version}</code>. Sessions keep running; every window and phone
+            connected to it reconnects.
+          </>
+        ),
+      confirm: version === running ? "Restart" : "Update & Restart",
+      onConfirm: () => (version === running ? restart(version) : updateAndRestart(version)),
+    });
+
+  const checkButton = (
+    <button className="quiet" disabled={p.at === "checking"} onClick={check}>
+      <Refresh className={p.at === "checking" ? "turning" : undefined} /> Check
+    </button>
+  );
+
+  let card: React.ReactNode;
+  if (p.at === "unsupported") {
+    card = (
+      <section className="update-card">
+        <Servers />
+        <div className="update-text">
+          <b>This server cannot update from here</b>
+          <span className="hint">
+            It is older than remote updates: run <code>hurad update</code> on it, then restart it
+          </span>
+        </div>
+      </section>
+    );
+  } else if (p.at === "downloading" || p.at === "restarting") {
+    card = (
+      <section className="update-card found">
+        <Busy className="turning" />
+        <div className="update-text">
+          <b>{p.at === "downloading" ? `Downloading hurad ${p.version}` : "Restarting hurad"}</b>
+          <span className="hint">
+            {p.at === "downloading" ? "Then the server restarts" : "Sessions keep running · reconnecting"}
+          </span>
+        </div>
+      </section>
+    );
+  } else if (p.at === "failed") {
+    card = (
+      <section className="update-card bad">
+        <Heads />
+        <div className="update-text">
+          <b>Server update failed</b>
+          <span className="hint" title={p.why}>
+            {p.why}
+          </span>
+        </div>
+        {checkButton}
+      </section>
+    );
+  } else if (p.at === "shown" && (p.view.staged || p.view.newer)) {
+    const { view } = p;
+    // A release already downloaded needs only the restart; a newer one still
+    // has to be fetched first.
+    const next = view.staged ?? view.latest ?? view.running;
+    card = (
+      <section className="update-card found">
+        <Upgrade />
+        <div className="update-text">
+          <b>hurad {next} is {view.staged ? "downloaded" : "available"}</b>
+          <span className="hint">
+            {view.staged ? "Applied when the server restarts" : `${server} runs ${view.running}`}
+          </span>
+        </div>
+        <button className="go" onClick={() => confirmRestart(next, view.running)}>
+          <Upgrade /> Update &amp; Restart
+        </button>
+      </section>
+    );
+  } else {
+    const running = p.at === "shown" ? p.view.running : null;
+    card = (
+      <section className="update-card">
+        {p.at === "checking" ? <Busy className="turning" /> : <Servers />}
+        <div className="update-text">
+          <b>
+            {p.at === "checking"
+              ? "Checking the server…"
+              : p.at === "restarted"
+                ? `Restarted as hurad ${p.version}`
+                : p.view.error
+                  ? "Could not check for server updates"
+                  : "Server up to date"}
+          </b>
+          {p.at === "shown" && (
+            <span className="hint" title={p.view.error ?? undefined}>
+              {p.view.error ?? `Checked ${ago(p.checked)}`}
+            </span>
+          )}
+        </div>
+        {checkButton}
+        {running && (
+          <button className="quiet" onClick={() => confirmRestart(running, running)}>
+            <Refresh /> Restart
+          </button>
+        )}
+      </section>
+    );
+  }
+
+  return (
+    <>
+      {card}
+      {dialog}
+    </>
   );
 }
 

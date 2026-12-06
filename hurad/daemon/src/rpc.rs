@@ -15,9 +15,10 @@ use hura_core::backend::{Backend, Backends};
 use hura_core::session::Session;
 use hura_core::store::Store;
 use hura_core::{
-    chat, comments, config, files, git, image, ops, projects, queue, repos, secrets, skills, triage,
+    chat, comments, config, files, git, image, ops, projects, queue, repos, secrets, skills,
+    triage, update,
 };
-use hura_proto::{Failure, GitOp, McpOp, Outcome, Reply, Request};
+use hura_proto::{Failure, GitOp, McpOp, Outcome, Reply, Request, UpdateView};
 
 /// Answer one request.
 ///
@@ -451,7 +452,36 @@ pub fn dispatch(backends: &Backends, request: Request) -> Outcome {
         | Request::PushTest => {
             Failure::failed("push settings belong to a paired connection").into()
         }
+        Request::UpdateStatus => update_view(None),
+        // A download that failed is still answered with the view, carrying
+        // why: the versions are worth showing either way.
+        Request::Update => update_view(update::stage().err()),
+        Request::Restart => {
+            let version = update::staged().unwrap_or_else(|| update::current().to_string());
+            crate::restart::request();
+            Reply::Restarting { version }.into()
+        }
     }
+}
+
+/// What is running against what is published, and what is waiting.
+fn update_view(failed: Option<String>) -> Outcome {
+    let latest = update::latest().map(|r| r.version);
+    let error = failed.or_else(|| {
+        latest
+            .is_none()
+            .then(|| "could not read the release list from github".to_string())
+    });
+    Reply::Update(UpdateView {
+        running: update::current().to_string(),
+        newer: latest
+            .as_deref()
+            .is_some_and(|l| image::is_older(update::current(), l)),
+        latest,
+        staged: update::staged(),
+        error,
+    })
+    .into()
 }
 
 /// The config file as a settings screen should draw it.

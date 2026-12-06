@@ -23,6 +23,7 @@ mod job;
 mod push;
 mod qr;
 mod relay;
+mod restart;
 mod rpc;
 mod schedule;
 mod serve;
@@ -487,43 +488,12 @@ fn main() -> ExitCode {
     // the server is not.
     let relay = std::env::args_os().nth(1).is_some_and(|a| a == "relay");
     let applied = if relay { None } else { update::apply_staged() };
+    // On Windows, which has no `exec`, the new binary runs as a child on this
+    // console and this process waits for it and leaves with its code: see
+    // `restart::run_in_place`.
     if let Some(at) = applied {
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            let err = std::process::Command::new(&at)
-                .args(std::env::args_os().skip(1))
-                .exec();
-            eprintln!(
-                "hurad: updated to {}, but could not restart: {err}",
-                at.display()
-            );
-        }
-        // Windows has no `exec`. The new binary runs as a child on this
-        // console, and this process waits for it and leaves with its code.
-        // The child is put in the job that ends with this process, because
-        // this is the process whatever started it watches: a scheduled task
-        // stopped, or a `taskkill`, ends this one, and a server left running
-        // beneath it would hold the port the next start needs. Measured.
-        #[cfg(windows)]
-        match std::process::Command::new(&at)
-            .args(std::env::args_os().skip(1))
-            .spawn()
-            .and_then(|mut child| {
-                use std::os::windows::io::AsRawHandle as _;
-                if let Err(e) = job::adopt(child.as_raw_handle()) {
-                    eprintln!("hurad: the updated server may outlive this one: {e}");
-                }
-                child.wait()
-            }) {
-            Ok(status) => {
-                return ExitCode::from(
-                    status
-                        .code()
-                        .and_then(|c| u8::try_from(c).ok())
-                        .unwrap_or(1),
-                );
-            }
+        match restart::run_in_place(&at) {
+            Ok(code) => return ExitCode::from(code),
             Err(err) => eprintln!(
                 "hurad: updated to {}, but could not restart: {err}",
                 at.display()
@@ -1768,6 +1738,8 @@ fn list_skills() -> Fallible {
 }
 
 fn serve(opts: Serve) -> Fallible {
+    // Before anything could have replaced the binary: see `restart`.
+    restart::remember_exe();
     let dir = state::dir();
     state::private_dir(&dir)?;
     // Started by a scheduled task, with a console window of its own: let go of
@@ -1841,12 +1813,12 @@ fn serve(opts: Serve) -> Fallible {
 
     // Delivery blocks on HTTPS, so it has a thread of its own rather than a
     // runtime worker.
-    {
+    let delivering = {
         let pusher = pusher.clone();
         std::thread::Builder::new()
             .name("push".into())
-            .spawn(move || pusher.run(&push::Https::new()))?;
-    }
+            .spawn(move || pusher.run(&push::Https::new()))?
+    };
 
     // Whether to look for new releases while running, and for newer builds of
     // the sandbox images. On by default: a server that sits behind a window for
@@ -1861,7 +1833,8 @@ fn serve(opts: Serve) -> Fallible {
         .enable_all()
         .build()?;
 
-    runtime.block_on(async move {
+    let stopping = pusher.clone();
+    let served = runtime.block_on(async move {
         if auto_update {
             tokio::spawn(watch_for_releases());
             tokio::spawn(keep_images_current());
@@ -1882,12 +1855,47 @@ fn serve(opts: Serve) -> Fallible {
         )
         .await?;
 
-        axum_server::bind_rustls(addr, config)
-            .serve(serve::app(server).into_make_service())
-            .await
-    })?;
+        // A client's *Restart*: stop listening, give what is open a moment,
+        // and come back out of `block_on` to run the binary again below.
+        let handle = axum_server::Handle::new();
+        tokio::spawn({
+            let handle = handle.clone();
+            async move {
+                restart::requested().await;
+                println!("hurad: restarting, as a client asked");
+                handle.graceful_shutdown(Some(restart::GRACE));
+            }
+        });
 
-    Ok(())
+        axum_server::bind_rustls(addr, config)
+            .handle(handle)
+            .serve(serve::app(server).into_make_service())
+            .await?;
+
+        if restart::wanted() {
+            forward::stop_all().await;
+        }
+        Ok::<_, std::io::Error>(())
+    });
+
+    if !restart::wanted() {
+        served?;
+        return Ok(());
+    }
+
+    // Whatever is still running on the runtime -- a release check halfway
+    // through its download, a session being created -- is not waited for
+    // past this. A create cut short is repaired by the next start's refresh.
+    runtime.shutdown_timeout(std::time::Duration::from_secs(2));
+    stopping.stop();
+    // The delivery in flight finishes rather than being sent twice. Bounded
+    // by the relay's own timeouts.
+    let _ = delivering.join();
+
+    let code = restart::relaunch()
+        .map_err(|e| format!("could not restart: {e}. Start hurad again by hand"))?;
+    // Only Windows gets here: the new server has ended, and so does this.
+    std::process::exit(i32::from(code));
 }
 
 /// How often every session's feed is read into its record. The runtime's log

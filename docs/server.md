@@ -385,7 +385,9 @@ launchctl bootout gui/$(id -u)/dev.hura.hurad         # stop it for good
 ```
 
 A release `hurad serve` downloads is applied at its next start, so a
-`kickstart -k` is also how an update takes effect. Releases are built for
+`kickstart -k` is also how an update takes effect -- or **Restart** on the
+About screen of the desktop or the phone, which restarts the server in place
+([install.md](install.md#updating-from-the-desktop-or-the-phone)). Releases are built for
 Apple silicon; `install.sh` and `hurad update` pick that build on one.
 
 ### Permissions, granted once
