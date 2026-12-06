@@ -1751,7 +1751,7 @@ dependencies = [
 
 [[package]]
 name = "hura-desktop"
-version = "0.70.0"
+version = "0.70.1"
 dependencies = [
  "hura-client",
  "hura-core",
