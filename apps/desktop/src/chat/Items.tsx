@@ -6,9 +6,9 @@
 // do in its header, and what came back underneath, open when the answer is
 // the point (an edit's diff, a plan, the todo list) and closed when it is a
 // file the agent read for its own benefit. A `!` command you ran is a card
-// too, open, since its output is why it was run. A turn's steps are one row
-// that says what they came to, open while the turn runs and shut once it has
-// answered -- see `group` in transcript.ts.
+// too, open, since its output is why it was run. The steps between two things
+// Claude said are one row that says what they came to, shut until opened --
+// see `group` in transcript.ts.
 //
 // A row a search led to is marked, and brought into view once it is drawn:
 // see `Found`.
@@ -29,7 +29,6 @@ import {
   Edit,
   Ports,
   Read,
-  Said,
   Thought,
   ToolEdit,
   ToolOther,
@@ -573,8 +572,8 @@ export function summarize(items: Item[]): string {
   return said.charAt(0).toUpperCase() + said.slice(1);
 }
 
-/// A turn's steps, as one row, shut until it is clicked, after which it stays
-/// as it was put. While the turn runs, what it is doing now is under it, as
+/// A run of a turn's steps, as one row, shut until it is clicked, after which
+/// it stays as it was put. While the turn runs, what it is doing now is under it, as
 /// T3 Code's live row: the step under way, and what the agent thought or said
 /// on the way to it. A long turn used to be open on every step it took, a
 /// wall of rows that then snapped shut when it ended.
@@ -590,22 +589,14 @@ const StepsCard = memo(function StepsCard({ item }: { item: Extract<Item, { kind
   const calls = item.items.flatMap((i) => (i.kind === "tool" ? [i.call] : []));
   const running = calls.some((c) => c.result === null && !(c.answer && !c.answer.allow));
   const failed = calls.filter((c) => c.result?.isError && !c.result.stopped).length;
-  // T3 Code's line for a turn's work: how long it took, or has taken so far,
-  // with what it came to one hover away. Where the transcript does not say
-  // when the turn began, what it came to instead.
+  // What the work came to; while it is under way, T3 Code's "Working for"
+  // and how long the turn has taken so far, with what it came to one hover
+  // away. How long the turn took, and whether you stopped it, is the line at
+  // its end: a turn can be several of these.
   const ticking = useContext(Ticking) && item.live;
   const now = useNow(ticking);
   const said = summarize(item.items);
-  // T3 Code's words for a turn you stopped, so the fold says it as well as
-  // the line at the turn's end.
-  const label =
-    item.live && item.from !== null
-      ? `Working for ${since(now - item.from)}`
-      : !item.live && item.took !== null
-        ? `${item.stopped ? "You stopped after" : "Worked for"} ${since(item.took)}`
-        : item.stopped
-          ? "You stopped it"
-          : said;
+  const label = item.live && item.from !== null ? `Working for ${since(now - item.from)}` : said;
   return (
     <div className={`chat-steps${running ? " running" : ""}${shown ? " open" : ""}`}>
       <button className="chat-steps-head" aria-expanded={shown} title={said} onClick={() => setOpen(!shown)}>
@@ -625,26 +616,26 @@ const StepsCard = memo(function StepsCard({ item }: { item: Extract<Item, { kind
   );
 });
 
-type Words = Extract<Item, { kind: "thinking" | "text" }>;
-const isWords = (item: Item | undefined): item is Words => item?.kind === "thinking" || item?.kind === "text";
+type Thinking = Extract<Item, { kind: "thinking" }>;
+const isThinking = (item: Item | undefined): item is Thinking => item?.kind === "thinking";
 
 /// What a turn under way is doing, under its folded steps: the step it is on,
-/// as its own row, and what the agent thought or said just before it, cut to
-/// four lines. Only the thought, while that is the latest thing.
+/// as its own row, and what the agent thought just before it, cut to four
+/// lines. Only the thought, while that is the latest thing. What it said is
+/// not in the fold: it is drawn after it.
 function Latest({ items }: { items: Item[] }) {
   const last = items.at(-1);
   const before = items.at(-2);
-  const words = isWords(last) ? last : isWords(before) ? before : null;
-  const step = last && !isWords(last) ? last : null;
+  const words = isThinking(last) ? last : isThinking(before) ? before : null;
+  const step = last && !isThinking(last) ? last : null;
   const text = words ? plain(words.text) : "";
   if (!text && !step) return null;
-  const Mark = words?.kind === "text" ? Said : Thought;
   return (
     <div className="chat-steps-latest">
       {text && (
         <p className="chat-steps-said">
           <span className="tool-icon" aria-hidden>
-            <Mark />
+            <Thought />
           </span>
           <span className="words">{text}</span>
         </p>

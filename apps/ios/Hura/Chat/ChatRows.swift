@@ -69,13 +69,12 @@ struct ChatRows: View {
 
     var body: some View {
         let current = currentTurn
-        let took = Self.took(items)
         ForEach(items) { item in
             let working = working && current.contains(item.id)
             if found?.id == item.id {
-                row(item, working: working, took: took[item.id]).modifier(FoundMark(nonce: found?.nonce ?? 0)).id(item.id)
+                row(item, working: working).modifier(FoundMark(nonce: found?.nonce ?? 0)).id(item.id)
             } else {
-                row(item, working: working, took: took[item.id]).id(item.id)
+                row(item, working: working).id(item.id)
             }
         }
     }
@@ -88,31 +87,8 @@ struct ChatRows: View {
         return Set(items[start...].map(\.id))
     }
 
-    /// How a turn's work ended: how long it took, and whether you stopped it.
-    struct Took: Equatable {
-        var ms: Int64
-        var stopped = false
-    }
-
-    /// How each turn's work ended, by the steps row it is folded into: Claude
-    /// Code's own count, from the end of the turn, which comes after the
-    /// answer the steps led to, and whether the turn was stopped. As `took`
-    /// and `stopped` in the desktop's `group`.
-    static func took(_ items: [ChatItem]) -> [String: Took] {
-        var out: [String: Took] = [:]
-        for (i, item) in items.enumerated() {
-            guard case let .steps(id, _, _) = item else { continue }
-            var next = i + 1
-            while next < items.count, case .text = items[next] { next += 1 }
-            if next < items.count, case let .turnEnd(_, ms, _, stopped) = items[next] {
-                out[id] = Took(ms: ms, stopped: stopped)
-            }
-        }
-        return out
-    }
-
     @ViewBuilder
-    private func row(_ item: ChatItem, working: Bool, took: Took?) -> some View {
+    private func row(_ item: ChatItem, working: Bool) -> some View {
         switch item {
         case let .prompt(id, prompt):
             HStack {
@@ -149,9 +125,8 @@ struct ChatRows: View {
         case let .day(_, date):
             Rule(text: ChatFormat.day(date))
         case let .turnEnd(_, ms, at, stopped):
-            // When the turn ended and what it took, small at the end of it:
-            // its work, folded, already says "Worked for". A turn you stopped
-            // says so, as the desktop's line does.
+            // When the turn ended and what it took, small at the end of it.
+            // A turn you stopped says so, as the desktop's line does.
             Text([at.map { $0.formatted(date: .omitted, time: .shortened) }, stopped ? "stopped" : nil, ChatFormat.duration(ms)]
                 .compactMap { $0 }.joined(separator: " · "))
                 .font(.caption2.monospacedDigit())
@@ -165,7 +140,7 @@ struct ChatRows: View {
                 .foregroundStyle(isError ? Color.bad : Color.dimmer)
                 .textSelection(.enabled)
         case let .steps(_, steps, live):
-            StepsRow(items: steps, live: live, took: took, cwd: cwd, working: working)
+            StepsRow(items: steps, live: live, cwd: cwd, working: working)
         }
     }
 }
@@ -191,17 +166,15 @@ extension ChatItem {
     }
 }
 
-/// A turn's steps as T3 Code's work log: one line saying how long the work
-/// took ("Worked for 4m 46s", or "Working for" and a clock while it runs),
-/// and the steps under it as a line each. Shut until it is tapped, after which
+/// A run of a turn's steps as T3 Code's work log: one line saying what they
+/// came to ("Read 3 files, ran a command", or "Working for" and a clock while
+/// it runs), and the steps under it as a line each. Shut until it is tapped, after which
 /// it stays as it was put; while the turn runs, the step it is on shows under
 /// the line, so the work can be watched without a wall of rows that snaps shut
 /// when it ends. As the desktop's `StepsCard` in `chat/Items.tsx`.
 struct StepsRow: View {
     let items: [ChatItem]
     let live: Bool
-    /// How long the turn took, and whether you stopped it, once it has ended.
-    var took: ChatRows.Took?
     let cwd: String
     let working: Bool
     @State private var open: Bool?
@@ -258,18 +231,15 @@ struct StepsRow: View {
         .overlay(alignment: .bottom) { Rectangle().fill(Color.line).frame(height: 1) }
     }
 
-    /// How long it took, or has taken so far; what it came to where the
-    /// transcript does not say when the turn began.
+    /// What it came to; while under way, how long the turn has taken so far.
+    /// How long a turn took, and whether you stopped it, is the line at its
+    /// end: a turn can be several of these.
     @ViewBuilder
     private var head: some View {
         if live, let started {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 Text("Working for \(ChatFormat.duration(Int64(max(0, context.date.timeIntervalSince(started)) * 1000)))")
             }
-        } else if !live, let took {
-            // T3 Code's words for a turn you stopped, so the fold says it as
-            // well as the line at the turn's end.
-            Text("\(took.stopped ? "You stopped after" : "Worked for") \(ChatFormat.duration(took.ms))")
         } else {
             Text(ChatItem.summary(items))
         }
@@ -277,8 +247,8 @@ struct StepsRow: View {
 }
 
 /// What a turn under way is doing, under its folded steps: the step it is
-/// on, as its own row, and what the agent thought or said just before it, cut
-/// to three lines. As the desktop's `Latest`.
+/// on, as its own row, and what the agent thought just before it, cut to
+/// three lines. As the desktop's `Latest`.
 private struct Latest: View {
     let items: [ChatItem]
     let cwd: String
@@ -305,7 +275,7 @@ private struct Latest: View {
 
     private static func words(_ item: ChatItem) -> String? {
         switch item {
-        case let .text(_, text, _), let .thinking(_, text): plain(text)
+        case let .thinking(_, text): plain(text)
         default: nil
         }
     }
@@ -577,7 +547,7 @@ struct ReceiptLine: View {
 /// Opening or closing a row of the conversation at once. The list animates a
 /// row's change of height by itself, even with no animation asked for, and
 /// while it did, the row's first line was drawn where the row would grow to
-/// and slid back up over what had opened under it: a work log's "Worked for"
+/// and slid back up over what had opened under it: a work log's line
 /// jumped each time it was tapped. A transaction with animations disabled is
 /// the one the list's own update respects.
 enum Steady {
