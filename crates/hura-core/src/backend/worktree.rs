@@ -253,7 +253,7 @@ impl Worktree {
         // script says where it wants to be anyway.
         cmd.current_dir(neutral_dir())
             .args(&args)
-            .env("PATH", search_path())
+            .env("PATH", host::search_path())
             .stdin(if input.is_some() {
                 Stdio::piped()
             } else {
@@ -353,50 +353,7 @@ fi
     }
 }
 
-fn home() -> Option<PathBuf> {
-    crate::dirs::home()
-}
-
-/// The server's `PATH`, plus where the tools a worktree agent needs are put
-/// when a service manager started `hurad` with less than a login shell has.
-/// Inherited by the tmux server when an exec here is what starts it, and so
-/// by every agent in it.
-fn search_path() -> String {
-    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
-        .map(|p| std::env::split_paths(&p).collect())
-        .unwrap_or_default();
-    dirs.retain(|d| !d.as_os_str().is_empty());
-    // Where tools go that a service manager's `PATH` may leave out. Windows'
-    // Task Scheduler gives a task the account's own `PATH`, so there it is
-    // only the two user directories Claude Code and cargo install into.
-    let mut extra: Vec<PathBuf> = if cfg!(windows) {
-        Vec::new()
-    } else {
-        vec![
-            PathBuf::from("/opt/homebrew/bin"),
-            PathBuf::from("/usr/local/bin"),
-            PathBuf::from("/usr/bin"),
-            PathBuf::from("/bin"),
-        ]
-    };
-    if let Some(h) = home() {
-        extra.push(h.join(".local").join("bin"));
-        if !cfg!(windows) {
-            extra.push(h.join(".local").join("share").join("mise").join("shims"));
-        }
-        extra.push(h.join(".cargo").join("bin"));
-    }
-    for d in extra {
-        if !dirs.contains(&d) {
-            dirs.push(d);
-        }
-    }
-    std::env::join_paths(dirs)
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_default()
-}
-
-/// A tool on [`search_path`], as an absolute path, or its bare name when it
+/// A tool on [`host::search_path`], as an absolute path, or its bare name when it
 /// is not there and the failure is better left to the shell to report. On
 /// Windows a program is a `.exe` or, installed by npm, a `.cmd`, and the path
 /// is written with `/` for the scripts it goes into.
@@ -410,7 +367,7 @@ fn tool(name: &str) -> String {
     } else {
         vec![name.to_string()]
     };
-    std::env::split_paths(&search_path())
+    std::env::split_paths(&host::search_path())
         .flat_map(|d| names.iter().map(move |n| d.join(n)).collect::<Vec<_>>())
         .find(|p| p.is_file())
         .map_or_else(|| name.to_string(), |p| slash(&p))
@@ -626,7 +583,7 @@ fn scoped() -> bool {
         let works = Command::new("systemd-run")
             .args(["--user", "--scope", "--quiet", "--collect", "true"])
             .current_dir("/")
-            .env("PATH", search_path())
+            .env("PATH", host::search_path())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -730,7 +687,7 @@ impl Backend for Worktree {
             out.extend(posix.args);
             return Ok(out);
         }
-        let mut out = vec!["env".to_string(), format!("PATH={}", search_path())];
+        let mut out = vec!["env".to_string(), format!("PATH={}", host::search_path())];
         out.extend(argv.iter().map(|a| (*a).to_string()));
         Ok(out)
     }

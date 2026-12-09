@@ -161,7 +161,8 @@ fn ask(task: &str, login: Option<&crate::agent_auth::Login>) -> Option<Named> {
 /// `claude` login otherwise.
 fn ask_claude(task: &str, login: Option<&crate::agent_auth::Login>) -> Result<Named, String> {
     let schema = schema().to_string();
-    let mut command = crate::host::command("claude");
+    let claude = crate::agent_auth::claude().ok_or("`claude` is not installed on the server")?;
+    let mut command = crate::host::command(claude);
     if let Some(login) = login {
         login.apply(&mut command);
     }
