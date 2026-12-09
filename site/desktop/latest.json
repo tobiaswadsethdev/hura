@@ -1,14 +1,14 @@
 {
-  "version": "0.72.0",
-  "pub_date": "2026-12-06T17:10:26Z",
+  "version": "0.72.1",
+  "pub_date": "2026-12-09T17:51:27Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUb0RBL2d2cDFMWGlVb3lIbXBzZGdXNzM2cVRSblRkSExKRTYwbUJuU2pHcnhYY1FJME11Mm5lWk5PZlFiY0pUd2lDVEN2VWVLVHYxT1BDUUs5SEVsSE52VFY1d1Z5b3dzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NTc3MDI2CWZpbGU6aHVyYV8wLjcyLjBfeDY0LXNldHVwLmV4ZQp3bnEraGpwYjlzbm53emJ2N0dNeDZ0MStpNlR5ejRHY3ZnZ2MwemE2K1BlU0lKRG4vL0tYeTdKcEtVVXovWDMwVHY0Q1NHaU9Qa2FFblZNRGU1anBCZz09Cg==",
-      "url": "https://github.com/tobiaswadsethdev/hura/releases/download/desktop-v0.72.0/hura-desktop-v0.72.0-x86_64-pc-windows-msvc-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUb0RBL2d2cDFMWHBsbXZsajJWTGZkaW9ITFgyaStiWUh3eGtkdjFPb2Y0cGZjSlk5YldLNVV2dXhtRllzT2VVOUl1bjdZODdiYzNxMzJpTnVQQlZxMVBXQWRZOGtsdEFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODM4Njg2CWZpbGU6aHVyYV8wLjcyLjFfeDY0LXNldHVwLmV4ZQpHYS8zMEdtYTRjc2pqdXR4Misrb2J1ekJVYStrMWFpR3FOZkEzbEVZT0lUS1JSU2ZHeW5TNGcySHlMaWw2YWF4OFQzWC9oVkJrZHBsVmJwOFhOdGVCdz09Cg==",
+      "url": "https://github.com/tobiaswadsethdev/hura/releases/download/desktop-v0.72.1/hura-desktop-v0.72.1-x86_64-pc-windows-msvc-setup.exe"
     },
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUb0RBL2d2cDFMWG1rSmtCWVR6OFVqYzFqbGR3OXpCancxcGJtWEdxRk5QVFBEdnFGblc4b2Z3QkYvcWxnWHBQYlhRV2NCcGp2NHIvdmFxd1FkUjRhbVRLaWZncU11ZGdrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NTc3MDg2CWZpbGU6aHVyYS5hcHAudGFyLmd6Cm9RbklHK3dRYWg0Z0Rka0RnbFgydmh1aE5VZStyVmY3TGNRT2JwMzhmY2ZvTWw1Ymg1dUdLaHIwcGNaL3VZbm5HbHpWQ0pzMSt6M3ZTSitUbDJmOEFnPT0K",
-      "url": "https://github.com/tobiaswadsethdev/hura/releases/download/desktop-v0.72.0/hura-desktop-v0.72.0-aarch64-apple-darwin.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUb0RBL2d2cDFMWHYzc2l6OUJ4dUdhdEREK2JkVmFBSUhYcE5rSEozeTlBeGxrUzBvcllLWTdaUWZnVWN0RlY0NGIreE9oYXJucC9JNU0vbUxsajZmOXlIb3V1aVZmOUFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODM4NTYzCWZpbGU6aHVyYS5hcHAudGFyLmd6Cm9GMURUK1pyZWVwUUUyRk5wM1ZjaVR6NXRPRUx6Z2x2MnNtVmxub0p5bkhsM0ZFYXNiRmlNbmc0SCtOaUxkWTlFR0w2eVM4Z25xMVdXbFIwSWpvVkFBPT0K",
+      "url": "https://github.com/tobiaswadsethdev/hura/releases/download/desktop-v0.72.1/hura-desktop-v0.72.1-aarch64-apple-darwin.app.tar.gz"
     }
   }
 }
