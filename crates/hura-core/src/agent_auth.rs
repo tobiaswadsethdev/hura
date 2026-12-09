@@ -590,15 +590,16 @@ pub fn view(agent: &str) -> AgentAuth {
     }
 }
 
-/// The `claude` command a sign-in runs, found on the `PATH` the way running it
-/// by name would find it.
+/// The `claude` command on the server, the one a sign-in, the model list and
+/// naming run: on [`crate::host::search_path`], so a server started by a
+/// service manager finds it in `~/.local/bin` too.
 pub fn claude() -> Option<PathBuf> {
     let names: &[&str] = if cfg!(windows) {
         &["claude.exe", "claude.cmd"]
     } else {
         &["claude"]
     };
-    std::env::split_paths(&std::env::var_os("PATH")?)
+    std::env::split_paths(&crate::host::search_path())
         .flat_map(|dir| names.iter().map(move |n| dir.join(n)))
         .find(|p| p.is_file())
 }

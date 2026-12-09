@@ -54,6 +54,46 @@ pub fn system_tool(name: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// The server's `PATH`, plus where tools are put that a service manager's
+/// `PATH` leaves out. A systemd user unit, say, is started with
+/// `/usr/local/bin:/usr/bin`, and Claude Code installs itself into
+/// `~/.local/bin`. What finds `claude` on the server searches this, and a
+/// worktree session's tmux server is started with it, so every agent in it
+/// inherits it.
+pub fn search_path() -> String {
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    dirs.retain(|d| !d.as_os_str().is_empty());
+    // Windows' Task Scheduler gives a task the account's own `PATH`, so there
+    // it is only the two user directories Claude Code and cargo install into.
+    let mut extra: Vec<PathBuf> = if cfg!(windows) {
+        Vec::new()
+    } else {
+        vec![
+            PathBuf::from("/opt/homebrew/bin"),
+            PathBuf::from("/usr/local/bin"),
+            PathBuf::from("/usr/bin"),
+            PathBuf::from("/bin"),
+        ]
+    };
+    if let Some(h) = crate::dirs::home() {
+        extra.push(h.join(".local").join("bin"));
+        if !cfg!(windows) {
+            extra.push(h.join(".local").join("share").join("mise").join("shims"));
+        }
+        extra.push(h.join(".cargo").join("bin"));
+    }
+    for d in extra {
+        if !dirs.contains(&d) {
+            dirs.push(d);
+        }
+    }
+    std::env::join_paths(dirs)
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
 /// A POSIX shell to run hura's scripts on this machine: `sh` on Unix, and Git
 /// for Windows' `bash.exe` on Windows, or `None` there when it cannot be
 /// found.
