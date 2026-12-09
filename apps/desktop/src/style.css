@@ -3875,9 +3875,9 @@ button.chat-file .lucide { flex: none; color: var(--dim); }
   border-left: 1px solid var(--line-strong);
 }
 
-/* A turn's steps folded into one row, T3 Code's "Worked for": how long it
-   took, in the quieter grey, a chevron after it, and a hairline under it that
-   sets the work off from the answer below. */
+/* A run of a turn's steps folded into one row, T3 Code's work log: what it
+   came to, in the quieter grey, a chevron after it, and a hairline under it
+   that sets the work off from what Claude said next. */
 .chat-steps { border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); padding: 4px 0 8px; }
 .chat-steps-head {
   display: inline-flex;

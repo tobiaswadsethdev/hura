@@ -78,14 +78,12 @@ export type Item =
   | { kind: "divider"; key: string; text: string }
   /// The first thing said on a day, so a time is never read as the wrong one.
   | { kind: "day"; key: string; at: number }
-  /// The steps of a turn on the way to its answer, folded into one row: see
-  /// `group`. `live` while the turn they are in is still running.
-  /// `from` is when the turn began (its prompt taken in, or sent), epoch
-  /// milliseconds, for "Working for" while it runs; `took` how long it took by
-  /// Claude Code's own count once it has ended, for "Worked for". Either is
-  /// null when the transcript does not say. `stopped` when the turn ended
-  /// because you stopped it, which its line then says.
-  | { kind: "steps"; key: string; items: Item[]; live: boolean; from: number | null; took: number | null; stopped: boolean };
+  /// A run of a turn's steps between two things Claude said, folded into one
+  /// row: see `group`. `live` while it is what the turn is doing now. `from`
+  /// is when the turn began (its prompt taken in, or sent), epoch
+  /// milliseconds, for "Working for" while it runs; null when the transcript
+  /// does not say.
+  | { kind: "steps"; key: string; items: Item[]; live: boolean; from: number | null };
 
 /// The same calendar day, where this window is.
 function sameDay(a: number, b: number): boolean {
@@ -677,13 +675,12 @@ export function arrived(entries: ChatEntry[], messageId: string): number {
 }
 
 /// Whether an item is one of a turn's steps, to be folded with the others:
-/// what the agent did and thought on the way. Not what you said or ran, not a
-/// failure, and not a plan or a question, which are waiting on you or are what
-/// you answered.
+/// what the agent did and thought on the way. Not what it said, which is read
+/// rather than opened; not what you said or ran, not a failure, and not a plan
+/// or a question, which are waiting on you or are what you answered.
 function isStep(item: Item): boolean {
   switch (item.kind) {
     case "thinking":
-    case "text":
       return true;
     case "tool":
       return item.call.name !== "ExitPlanMode" && item.call.name !== "AskUserQuestion";
@@ -693,50 +690,37 @@ function isStep(item: Item): boolean {
   return false;
 }
 
-/// The transcript with each turn's steps folded into one `steps` item, so a
-/// turn reads as what you said, one row for the work, and what Claude said at
-/// the end -- Claude Code's own shape -- rather than a screen of tool calls
-/// for each message.
+/// The transcript with each run of steps between two things Claude said
+/// folded into one `steps` item, so a turn reads as its messages, each with
+/// a row for the work that led to it -- rather than one row for the whole
+/// turn that keeps everything said on the way out of sight.
 ///
-/// The answer is the text at the end of a run of steps and stays out of the
-/// fold: it is what the turn was for. A run of one is left as it is, since a
-/// row to open a single card is a click for nothing. `working` is whether the
-/// conversation is mid-turn, which makes the last run live.
+/// A run of one is left as it is, since a row to open a single card is a
+/// click for nothing. `working` is whether the conversation is mid-turn,
+/// which makes a run live while nothing has come after it.
 export function group(items: Item[], working: boolean): Item[] {
   const out: Item[] = [];
   let run: Item[] = [];
   // When the turn the run belongs to began: the last prompt's.
   let from: number | null = null;
-  const flush = (next?: Item) => {
-    // The answer: the text the run ends with.
-    let end = run.length;
-    while (end > 0 && run[end - 1].kind === "text") end--;
-    const steps = run.slice(0, end);
-    const took = next?.kind === "turn" ? next.ms : null;
-    const stopped = next?.kind === "turn" && next.stopped;
-    if (steps.length > 1) out.push({ kind: "steps", key: `${steps[0].key}.steps`, items: steps, live: false, from, took, stopped });
-    else out.push(...steps);
-    out.push(...run.slice(end));
+  const flush = () => {
+    if (run.length > 1) out.push({ kind: "steps", key: `${run[0].key}.steps`, items: run, live: false, from });
+    else out.push(...run);
     run = [];
   };
   for (const item of items) {
     if (isStep(item)) run.push(item);
     else {
-      flush(item);
+      flush();
       if (item.kind === "prompt") from = item.read ?? item.at;
       out.push(item);
     }
   }
-  const tail = out.length;
   flush();
-  // Live only if the turn has not ended: a run before a `turn` was flushed
-  // by it, so the one flushed last is the turn in progress.
-  if (working) {
-    for (let i = tail; i < out.length; i++) {
-      const item = out[i];
-      if (item.kind === "steps") out[i] = { ...item, live: true };
-    }
-  }
+  // Live only if it is the last thing there is: once Claude has said
+  // something after it, or the turn has ended, it is done.
+  const last = out.at(-1);
+  if (working && last?.kind === "steps") out[out.length - 1] = { ...last, live: true };
   return out;
 }
 

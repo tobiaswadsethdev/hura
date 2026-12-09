@@ -60,8 +60,8 @@ enum ChatItem: Identifiable, Equatable {
     case turnEnd(id: String, ms: Int64, at: Date?, stopped: Bool)
     case divider(id: String, reason: String)
     case notice(id: String, text: String, isError: Bool)
-    /// The steps of a turn on the way to its answer, folded into one row: see
-    /// `group`. `live` while the turn they are in is still running.
+    /// A run of a turn's steps between two things Claude said, folded into
+    /// one row: see `group`. `live` while it is what the turn is doing now.
     indirect case steps(id: String, items: [ChatItem], live: Bool)
 
     var id: String {
@@ -73,39 +73,36 @@ enum ChatItem: Identifiable, Equatable {
     }
 
     /// One of a turn's steps, to be folded with the others: what the agent
-    /// did and thought on the way. Not what you said or ran, not a failure,
-    /// and not a plan or a question, which wait on you or are what you
-    /// answered. As the desktop's `isStep` in `transcript.ts`.
+    /// did and thought on the way. Not what it said, which is read rather
+    /// than opened; not what you said or ran, not a failure, and not a plan
+    /// or a question, which wait on you or are what you answered. As the
+    /// desktop's `isStep` in `transcript.ts`.
     private var isStep: Bool {
         switch self {
-        case .thinking, .text: true
+        case .thinking: true
         case let .tool(_, call): call.name != "ExitPlanMode" && call.name != "AskUserQuestion"
         case let .notice(_, _, isError): !isError
         default: false
         }
     }
 
-    /// The items with each turn's steps folded into one `steps` row, so a
-    /// turn reads as what you said, one row for the work, and what Claude
-    /// said at the end, as the desktop draws it (`group` in `transcript.ts`).
+    /// The items with each run of steps between two things Claude said
+    /// folded into one `steps` row, so a turn reads as its messages, each
+    /// with a row for the work that led to it, as the desktop draws it
+    /// (`group` in `transcript.ts`).
     ///
-    /// The answer is the text a run of steps ends with and stays out of the
-    /// fold. A run of one is left as it is: a row to open a single card is a
-    /// tap for nothing. `working` makes the last run live, unless a turn has
-    /// ended after it.
+    /// A run of one is left as it is: a row to open a single card is a tap
+    /// for nothing. `working` makes the last run live while nothing has come
+    /// after it.
     static func group(_ items: [ChatItem], working: Bool) -> [ChatItem] {
         var out: [ChatItem] = []
         var run: [ChatItem] = []
         func flush(live: Bool) {
-            var end = run.count
-            while end > 0, case .text = run[end - 1] { end -= 1 }
-            let steps = Array(run[..<end])
-            if steps.count > 1 {
-                out.append(.steps(id: "\(steps[0].id).steps", items: steps, live: live))
+            if run.count > 1 {
+                out.append(.steps(id: "\(run[0].id).steps", items: run, live: live))
             } else {
-                out += steps
+                out += run
             }
-            out += run[end...]
             run = []
         }
         for item in items {

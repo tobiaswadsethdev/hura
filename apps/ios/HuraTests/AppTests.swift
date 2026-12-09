@@ -301,10 +301,10 @@ struct MarkdownImageTests {
     #expect(agents.map(\.status) == ["stopped", "running"])
 }
 
-/// A turn's steps fold into one row, with the answer it ends with left out
-/// of it, as on the desktop; a run of one is left alone, and only the turn
-/// still running is live.
-@Test func aTurnsStepsFoldIntoOneRow() {
+/// A turn's steps fold into a row for each run between two things Claude
+/// said, which stay out of the folds, as on the desktop; a run of one is left
+/// alone, and only a run nothing has come after yet is live.
+@Test func aTurnsStepsFoldBetweenWhatClaudeSaid() {
     func tool(_ id: String, _ name: String) -> ChatItem {
         .tool(id: id, call: ToolCall(id: id, name: name, input: .object([:]), inputTruncated: false, result: nil))
     }
@@ -321,17 +321,16 @@ struct MarkdownImageTests {
             if case let .steps(_, steps, live) = $0 { "steps\(live ? "*" : "")[\(steps.map(\.id).joined(separator: ","))]" } else { $0.id }
         }
     }
-    #expect(shape(ChatItem.group(items, working: false)) == ["1", "steps[2,3,4,5,6]", "7", "8", "9", "10", "11", "12", "steps[13,14]"])
+    #expect(shape(ChatItem.group(items, working: false)) == ["1", "steps[2,3]", "4", "steps[5,6]", "7", "8", "9", "10", "11", "12", "steps[13,14]"])
     #expect(shape(ChatItem.group(items, working: true)).last == "steps*[13,14]")
-    if case let .steps(_, steps, _) = ChatItem.group(items, working: false)[1] {
-        #expect(ChatItem.summary(steps) == "Read a file, ran a command, edited a file")
+    // Once Claude has said something after it, the run is done.
+    #expect(shape(ChatItem.group(Array(items[..<7]), working: true)) == ["1", "steps[2,3]", "4", "steps[5,6]", "7"])
+    if case let .steps(_, steps, _) = ChatItem.group(items, working: false)[3] {
+        #expect(ChatItem.summary(steps) == "Ran a command, edited a file")
     }
     if case let .steps(_, steps, _) = ChatItem.group(items, working: false).last {
         #expect(ChatItem.summary(steps) == "Read 2 files")
     }
-    // "Worked for" is the turn's own count, from its end past the answer;
-    // the turn still going has none yet.
-    #expect(ChatRows.took(ChatItem.group(items, working: false)) == ["2.steps": ChatRows.Took(ms: 1000)])
 }
 
 /// A search result is found where it is drawn: the row itself, the folded
@@ -381,10 +380,14 @@ struct MarkdownImageTests {
         #"{"seq":9,"at":0,"ev":{"kind":"sdk","msg":{"type":"result","subtype":"success","duration_ms":1000}}}"#,
     ].compactMap { ChatTranscript.entry(try! JSONDecoder().decode(JSONValue.self, from: Data($0.utf8))) }
     let items = ChatItem.group(ChatItem.fold(raw).items, working: false)
-    #expect(ChatRows.took(items) == [
-        "1.0.steps": ChatRows.Took(ms: 97000, stopped: true),
-        "8.0.steps": ChatRows.Took(ms: 1000, stopped: false),
-    ])
+    #expect(items.contains {
+        if case let .turnEnd(id, _, _, stopped) = $0 { return id == "2.0" && stopped }
+        return false
+    })
+    #expect(items.contains {
+        if case let .turnEnd(id, _, _, stopped) = $0 { return id == "9.0" && !stopped }
+        return false
+    })
     // The note itself is not drawn, and a turn with one step has no steps
     // row: the line under the turn says "stopped" in its place.
     #expect(!items.contains {
