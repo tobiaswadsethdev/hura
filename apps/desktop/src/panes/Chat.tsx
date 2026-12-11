@@ -1502,9 +1502,14 @@ export function ChatPane({
   useEffect(() => {
     if (view.caughtUp) kept.set(key, { entries: view.entries, seq: view.seq, state: view.state });
   }, [key, view.caughtUp, view.entries, view.seq, view.state]);
-  // An image a reply names, read from this session's working copy.
+  // An image a reply names, read from this session's sandbox: one in the
+  // working copy as a file, which every server answers, and one anywhere else
+  // as a picture.
   const readPicture = useMemo<ReadPicture>(
-    () => (path) => api.file(server, name, path).then((f) => f.image ?? undefined),
+    () => (path) =>
+      path.startsWith("/")
+        ? api.picture(server, name, path)
+        : api.file(server, name, path).then((f) => f.image ?? undefined),
     [server, name],
   );
   // The working copy's paths, for the composer's `@`.

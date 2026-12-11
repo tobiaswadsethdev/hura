@@ -515,6 +515,50 @@ pub fn tail(
     })
 }
 
+/// An image from anywhere in the sandbox (absolute, or relative to the working
+/// copy), for a reply that shows one. Anywhere, as [`fetch`] reads: an agent
+/// renders a screenshot or a mockup into `/tmp` as often as into the working
+/// copy, and names it there in `![alt](/tmp/shot.png)`. Only an image, and
+/// one no bigger than a viewer draws: anything else is refused, so a reply
+/// cannot have a client read a log or a key out of the sandbox to "draw" it.
+pub fn picture(backend: &dyn Backend, session: &Session, path: &str) -> Result<Picture, String> {
+    let target = locate(&backend.paths(session).repo, path)?;
+    // The head first, to tell an image from anything else before the whole of
+    // it is read.
+    let script = format!(
+        "p={path}; [ -f \"$p\" ] || {{ echo missing; exit 3; }}; wc -c < \"$p\"; head -c 16 \"$p\" | base64 | tr -d '\\n'",
+        path = sh_quote(&target),
+    );
+    let out = backend
+        .exec(session, &["sh", "-c", &script])
+        .map_err(|e| e.to_string())?;
+    if out.exit_code == 3 || out.trimmed() == "missing" {
+        return Err("that image is not there any more".into());
+    }
+    if !out.ok() {
+        return Err(gone_or(&out.stderr, "that image is not there any more"));
+    }
+    let mut lines = out.trimmed().splitn(2, '\n');
+    let bytes: u64 = lines
+        .next()
+        .and_then(|l| l.trim().parse().ok())
+        .ok_or("the sandbox did not say how big that image is")?;
+    let head =
+        decode_base64(lines.next().unwrap_or("").trim()).ok_or("the image came back malformed")?;
+    let mime = image_kind(&head).ok_or("that is not an image")?;
+    if bytes > IMAGE_CAP {
+        return Err(format!(
+            "that image is {} MiB; one is drawn up to {} MiB",
+            bytes >> 20,
+            IMAGE_CAP >> 20
+        ));
+    }
+    Ok(Picture {
+        mime: mime.into(),
+        data: whole(backend, session, &target)?,
+    })
+}
+
 /// Where a path [`fetch`] is given points in the sandbox: an absolute one is
 /// taken as it is, and a relative one is under the working copy, the way the
 /// tree names it.

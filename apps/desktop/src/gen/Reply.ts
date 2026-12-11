@@ -10,6 +10,7 @@ import type { Integrations } from "./Integrations";
 import type { Listing } from "./Listing";
 import type { NewOptions } from "./NewOptions";
 import type { Picked } from "./Picked";
+import type { Picture } from "./Picture";
 import type { Poll } from "./Poll";
 import type { PortsView } from "./PortsView";
 import type { Project } from "./Project";
@@ -44,4 +45,4 @@ agent: boolean, } | { "reply": "chats", chats: Array<string>,
 /**
  * The conversation just opened, when that is what was asked for.
  */
-opened: string | null, } | { "reply": "ports" } & PortsView | { "reply": "shared" } & SharedPreview | { "reply": "files" } & Dir | { "reply": "found" } & FoundPaths | { "reply": "tail" } & TailText | { "reply": "file" } & FileText | { "reply": "download" } & Fetched | { "reply": "git", said: string, status: Status, } | { "reply": "git-diff" } & FileDiff | { "reply": "told", message: string, } | { "reply": "projects", projects: Array<Project>, } | { "reply": "repos" } & Listing | { "reply": "inspect" } & Picked | { "reply": "new-options" } & NewOptions | { "reply": "created", name: string, } | { "reply": "integrations" } & Integrations | { "reply": "settings" } & SettingsView | { "reply": "push" } & PushView | { "reply": "queue" } & QueueView | { "reply": "update" } & UpdateView | { "reply": "restarting", version: string, };
+opened: string | null, } | { "reply": "ports" } & PortsView | { "reply": "shared" } & SharedPreview | { "reply": "files" } & Dir | { "reply": "found" } & FoundPaths | { "reply": "tail" } & TailText | { "reply": "file" } & FileText | { "reply": "download" } & Fetched | { "reply": "picture" } & Picture | { "reply": "git", said: string, status: Status, } | { "reply": "git-diff" } & FileDiff | { "reply": "told", message: string, } | { "reply": "projects", projects: Array<Project>, } | { "reply": "repos" } & Listing | { "reply": "inspect" } & Picked | { "reply": "new-options" } & NewOptions | { "reply": "created", name: string, } | { "reply": "integrations" } & Integrations | { "reply": "settings" } & SettingsView | { "reply": "push" } & PushView | { "reply": "queue" } & QueueView | { "reply": "update" } & UpdateView | { "reply": "restarting", version: string, };

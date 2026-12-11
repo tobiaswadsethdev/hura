@@ -244,8 +244,14 @@ struct WorktreeView: View {
                  onBranch: nested ? nil : { at, text in branch(conv, at: at, text) },
                  onSideChat: nested ? nil : { question in openSide(conv, question) },
                  sayFirst: firstWords[conv], onSaidFirst: { firstWords[conv] = nil })
+            // One in the working copy as a file, which every server answers;
+            // one anywhere else in the sandbox as a picture.
             .environment(\.readPicture) { [server, name] path in
-                try? await server.api.file(name, path: path).image
+                if path.hasPrefix("/") {
+                    try? await server.api.picture(name, path: path)
+                } else {
+                    try? await server.api.file(name, path: path).image
+                }
             }
             .environment(\.heldPicture) { [c] held in await c.picture(held) }
             .downloads(server: server, name: name)

@@ -27,13 +27,14 @@ struct PictureTests {
         ("docs/shot.png", "docs/shot.png"),
         ("./shot.png", "shot.png"),
         ("/sandbox/repo/out/a%20b.png", "out/a b.png"),
+        ("/tmp/figma/frames.png", "/tmp/figma/frames.png"),
     ])
-    func aWorkingCopyPathIsRead(src: String, path: String) {
-        #expect(Picture.workingPath(src) == path)
+    func aSandboxPathIsRead(src: String, path: String) {
+        #expect(Picture.sandboxPath(src) == path)
     }
 
-    @Test(arguments: ["https://example.com/x.png", "data:image/png;base64,AA", "file:///etc/x", "/etc/passwd", ""])
-    func anythingElseIsNot(src: String) {
-        #expect(Picture.workingPath(src) == nil)
+    @Test(arguments: ["https://example.com/x.png", "data:image/png;base64,AA", "file:///etc/x", "/", ""])
+    func aURLIsNot(src: String) {
+        #expect(Picture.sandboxPath(src) == nil)
     }
 }

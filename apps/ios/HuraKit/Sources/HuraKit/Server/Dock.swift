@@ -104,15 +104,17 @@ public struct Picture: Codable, Equatable, Hashable, Sendable {
     /// Where the working copy is in the sandbox.
     static let repo = "/sandbox/repo/"
 
-    /// The working-copy path an image in a reply names, or nil for one that
-    /// is not a file there: a URL of any scheme. Nothing is loaded from the
-    /// network on an agent's say-so, as on the desktop.
-    public static func workingPath(_ src: String) -> String? {
+    /// The sandbox path an image in a reply names -- relative to the working
+    /// copy, or absolute, since an agent renders a mockup into `/tmp` as often
+    /// as into the repository -- or nil for one that is not a file: a URL of
+    /// any scheme. Nothing is loaded from the network on an agent's say-so, as
+    /// on the desktop.
+    public static func sandboxPath(_ src: String) -> String? {
         if src.range(of: "^[A-Za-z][A-Za-z0-9+.-]*:", options: .regularExpression) != nil { return nil }
         var path = src
         if path.hasPrefix(repo) { path.removeFirst(repo.count) } else if path.hasPrefix("./") { path.removeFirst(2) }
         path = path.removingPercentEncoding ?? path
-        return path.isEmpty || path.hasPrefix("/") ? nil : path
+        return path.isEmpty || path == "/" ? nil : path
     }
 }
 

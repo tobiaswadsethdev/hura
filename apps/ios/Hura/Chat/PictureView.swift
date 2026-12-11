@@ -2,8 +2,9 @@ import HuraKit
 import SwiftUI
 import UIKit
 
-/// Reads a working-copy path as an image, for the worktree a chat is about.
-/// Unset where there is none, and then a reply's image is its alt text.
+/// Reads a sandbox path as an image, for the worktree a chat is about:
+/// relative to the working copy, or absolute. Unset where there is none, and
+/// then a reply's image is its alt text.
 struct ReadPictureKey: EnvironmentKey {
     static let defaultValue: (@MainActor (String) async -> Picture?)? = nil
 }
@@ -130,8 +131,8 @@ struct PictureScreen: View {
     }
 }
 
-/// An image a reply names: read from the working copy when it is a file
-/// there, its alt text otherwise.
+/// An image a reply names: read from the sandbox when it is a file there, its
+/// alt text otherwise.
 struct MarkdownPicture: View {
     let alt: String
     let src: String
@@ -148,7 +149,7 @@ struct MarkdownPicture: View {
                 .foregroundStyle(.secondary)
                 .task(id: src) {
                     guard !tried else { return }
-                    if let read, let path = Picture.workingPath(src) {
+                    if let read, let path = Picture.sandboxPath(src) {
                         tried = true
                         picture = await read(path)
                     } else if let readForge, src.hasPrefix("https://") {

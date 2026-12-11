@@ -30,7 +30,7 @@ use hura_core::chat::ChatDecision;
 use hura_core::comments::{Comment, NewComment, PullRemark};
 use hura_core::endpoints::Route;
 use hura_core::events::Event;
-use hura_core::files::{Dir, Fetched, FileText, FoundPaths, TailText};
+use hura_core::files::{Dir, Fetched, FileText, FoundPaths, Picture, TailText};
 use hura_core::git::{Against, FileDiff, Status as GitStatus};
 use hura_core::integrations::View as IntegrationsView;
 use hura_core::ops::{NewOptions, NewSession, Picked, Poll, Refreshed};
@@ -249,6 +249,11 @@ pub enum Request {
     /// repository root, or absolute anywhere in the sandbox, since that is
     /// where such things land.
     Download { name: String, path: String },
+    /// An image a reply names, to draw in it. Relative to the repository root,
+    /// or absolute anywhere in the sandbox, as a download is: an agent puts a
+    /// screenshot in `/tmp`. Refused for anything that is not an image.
+    /// Answers with [`Reply::Picture`].
+    Picture { name: String, path: String },
     /// The shells open beside a worktree's agent, by tmux session name, and
     /// whether the agent is still running beside them.
     ///
@@ -630,6 +635,7 @@ impl Request {
             | Request::TailFile { name, .. }
             | Request::File { name, .. }
             | Request::Download { name, .. }
+            | Request::Picture { name, .. }
             | Request::Shells { name }
             | Request::NewShell { name, .. }
             | Request::KillShell { name, .. }
@@ -749,6 +755,7 @@ pub enum Reply {
     Tail(TailText),
     File(FileText),
     Download(Fetched),
+    Picture(Picture),
     /// The status after whatever was asked for, and what git said while doing
     /// it. Both, because a push that succeeded still has output worth reading
     /// and a status alone would not say the push had happened at all.

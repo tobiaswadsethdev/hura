@@ -263,6 +263,13 @@ public struct ServerClient: Sendable {
         return try await call("file", Body(name: name, path: path), as: FileText.self)
     }
 
+    /// An image a reply names, absolute anywhere in the sandbox or relative
+    /// to the working copy. Refused for anything that is not an image.
+    public func picture(_ name: String, path: String) async throws -> Picture {
+        struct Body: Encodable { var name: String; var path: String }
+        return try await call("picture", Body(name: name, path: path), as: Picture.self)
+    }
+
     /// A file, whole, to keep: relative to the working copy, or absolute
     /// anywhere in the sandbox, which is where a screenshot lands.
     public func download(_ name: String, path: String) async throws -> Fetched {
