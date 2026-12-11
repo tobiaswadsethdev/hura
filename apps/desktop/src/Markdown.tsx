@@ -5,7 +5,7 @@
 // from the syntax tree and ignores raw HTML unless told otherwise, which is
 // why it is the renderer rather than a parser feeding `innerHTML`. Links are
 // anchors only for the three schemes the window opens; anything else is its
-// text. An image is drawn only when it is a file in the working copy, read
+// text. An image is drawn only when it is a file in the sandbox, read
 // through the server like any other, or -- in a pull request's text -- one of
 // the forge's own images, read through the tracker: the window loads nothing
 // from the network on anybody's say-so.
@@ -21,8 +21,9 @@ import { Chosen, Copy } from "./icons";
 import type { Picture } from "./gen/Picture";
 import { Zoomable } from "./Picture";
 
-/// Reads a working-copy path as an image, for the session a reply is about.
-/// Absent where there is no session, and then an image is its alt text.
+/// Reads a path in the sandbox as an image, for the session a reply is about:
+/// relative to the working copy, or absolute. Absent where there is no
+/// session, and then an image is its alt text.
 export type ReadPicture = (path: string) => Promise<Picture | undefined>;
 export const Pictures = createContext<ReadPicture | null>(null);
 
@@ -30,12 +31,13 @@ export const Pictures = createContext<ReadPicture | null>(null);
 /// writes can be read as a relative one.
 const REPO = "/sandbox/repo/";
 
-/// The working-copy path an image's source names, or null for one that is
-/// not a file there: a URL of any scheme.
-export function workingPath(src: string): string | null {
+/// The sandbox path an image's source names -- relative to the working copy,
+/// or absolute, since an agent renders a mockup into `/tmp` as often as into
+/// the repository -- or null for one that is not a file: a URL of any scheme.
+export function sandboxPath(src: string): string | null {
   if (/^[a-z][a-z0-9+.-]*:/i.test(src)) return null;
   const path = src.startsWith(REPO) ? src.slice(REPO.length) : src.replace(/^\.\//, "");
-  return path && !path.startsWith("/") ? decodeURI(path) : null;
+  return path && path !== "/" ? decodeURI(path) : null;
 }
 
 /// The tracker a pull request's text is from, whose images it reads them
@@ -60,7 +62,7 @@ function forgePicture(tracker: string, url: string): Promise<Picture> {
 function Img({ src, alt }: { src?: string; alt?: string }) {
   const read = useContext(Pictures);
   const forge = useContext(Forge);
-  const path = src ? workingPath(src) : null;
+  const path = src ? sandboxPath(src) : null;
   const url = forge && src?.startsWith("https://") ? src : null;
   const [picture, setPicture] = useState<Picture | null>(null);
   useEffect(() => {

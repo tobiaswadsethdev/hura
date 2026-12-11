@@ -1148,6 +1148,38 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
+    /// An image a reply names is read from outside the working copy too, where
+    /// an agent renders one; anything that is not an image is refused, so a
+    /// reply cannot have a client read some other file out of the sandbox.
+    #[cfg(unix)]
+    #[test]
+    fn a_picture_is_read_from_anywhere_but_only_an_image() {
+        let tmp = scratch("picture");
+        let b = backend(&tmp);
+        let repo = tmp.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png.extend((0..=255u8).cycle().take(70_000));
+        std::fs::write(tmp.join("frames.png"), &png).unwrap();
+        std::fs::write(repo.join("shot.png"), &png).unwrap();
+        std::fs::write(tmp.join("secret.txt"), "hunter2\n").unwrap();
+        let s = session("alpha", &repo);
+
+        let abs = format!("{}/frames.png", tmp.display());
+        let got = crate::files::picture(&b, &s, &abs).unwrap();
+        assert_eq!(got.mime, "image/png");
+        assert_eq!(crate::files::decode_base64(&got.data).unwrap(), png);
+        let got = crate::files::picture(&b, &s, "shot.png").unwrap();
+        assert_eq!(crate::files::decode_base64(&got.data).unwrap(), png);
+
+        let err =
+            crate::files::picture(&b, &s, &format!("{}/secret.txt", tmp.display())).unwrap_err();
+        assert!(err.contains("not an image"), "{err}");
+        let err = crate::files::picture(&b, &s, "/nowhere/gone.png").unwrap_err();
+        assert!(err.contains("not there"), "{err}");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
     /// A folder comes back as a zip of it, `.git` left out, that the system's
     /// own `unzip` unpacks to the same files under the folder's name.
     #[cfg(unix)]

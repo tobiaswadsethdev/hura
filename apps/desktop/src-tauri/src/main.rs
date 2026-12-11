@@ -47,7 +47,7 @@ use hura_core::cloud::{Account as CloudAccount, Device as CloudDevice, Status as
 use hura_core::comments::{Comment, NewComment};
 use hura_core::endpoints::Route;
 use hura_core::events::FeedEvent;
-use hura_core::files::{Dir, FileText, FoundPaths, TailText};
+use hura_core::files::{Dir, FileText, FoundPaths, Picture, TailText};
 use hura_core::git::{Against, FileDiff, Status as GitStatus};
 use hura_core::integrations::View as IntegrationsView;
 use hura_core::ops::{NewOptions, NewSession, Picked, Poll};
@@ -586,6 +586,15 @@ fn file(server: String, name: String, path: String) -> Result<FileText, Failed> 
         .call(Request::File { name, path })
         .map_err(to_message)?;
     expect_reply!(reply, Reply::File(text) => text, "a file")
+}
+
+/// An image a reply names, from anywhere in a worktree's sandbox.
+#[tauri::command(async)]
+fn picture(server: String, name: String, path: String) -> Result<Picture, Failed> {
+    let reply = remote(&server)?
+        .call(Request::Picture { name, path })
+        .map_err(to_message)?;
+    expect_reply!(reply, Reply::Picture(picture) => picture, "an image")
 }
 
 /// A file out of a worktree's sandbox, saved in the Downloads folder and shown
@@ -2221,6 +2230,7 @@ fn main() {
             files,
             find_files,
             tail_file,
+            picture,
             file,
             download,
             shells,

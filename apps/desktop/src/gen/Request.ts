@@ -29,7 +29,7 @@ export type Request = { "op": "ls" } | { "op": "poll", name: string, } | { "op":
 /**
  * The branch to measure against; `None` means the checkout's own.
  */
-branch: string | null, } | { "op": "new-options" } | { "op": "git-status", name: string, } | { "op": "git-diff", name: string, path: string, against: Against, } | { "op": "git", name: string, action: GitOp, } | { "op": "files", name: string, path: string, } | { "op": "find-files", name: string, query: string, limit: number, } | { "op": "tail-file", name: string, path: string, bytes: number, } | { "op": "file", name: string, path: string, } | { "op": "download", name: string, path: string, } | { "op": "shells", name: string, } | { "op": "new-shell", name: string, 
+branch: string | null, } | { "op": "new-options" } | { "op": "git-status", name: string, } | { "op": "git-diff", name: string, path: string, against: Against, } | { "op": "git", name: string, action: GitOp, } | { "op": "files", name: string, path: string, } | { "op": "find-files", name: string, query: string, limit: number, } | { "op": "tail-file", name: string, path: string, bytes: number, } | { "op": "file", name: string, path: string, } | { "op": "download", name: string, path: string, } | { "op": "picture", name: string, path: string, } | { "op": "shells", name: string, } | { "op": "new-shell", name: string, 
 /**
  * Typed into it once it is up: a project's script.
  */

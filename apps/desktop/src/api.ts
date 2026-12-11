@@ -21,6 +21,7 @@ import type { FailureKind } from "./gen/FailureKind";
 import type { Inbox } from "./gen/Inbox";
 import type { Issue } from "./gen/Issue";
 import type { IssueImage } from "./gen/IssueImage";
+import type { Picture } from "./gen/Picture";
 import type { PullDetail } from "./gen/PullDetail";
 import type { PullMerge } from "./gen/PullMerge";
 import type { PullFile } from "./gen/PullFile";
@@ -216,6 +217,10 @@ export const api = {
   /// The end of a file in the sandbox: a background command's output.
   tailFile: (server: string, name: string, path: string) =>
     invoke<TailText>("tail_file", { server, name, path }),
+  /// An image a reply names, absolute anywhere in the sandbox or relative to
+  /// the working copy. Refused for anything that is not an image.
+  picture: (server: string, name: string, path: string) =>
+    invoke<Picture>("picture", { server, name, path }),
   /// A file out of the sandbox, whole, into the Downloads folder: where it was
   /// saved. Relative to the working copy, or absolute anywhere in the sandbox.
   download: (server: string, name: string, path: string) =>

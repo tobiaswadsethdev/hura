@@ -151,6 +151,11 @@ pub fn dispatch(backends: &Backends, request: Request) -> Outcome {
                 .map(Reply::Download)
                 .map_err(Failure::failed)
         }),
+        Request::Picture { name, path } => with_session(&name, |s| {
+            files::picture(backends.for_session(s), s, &path)
+                .map(Reply::Picture)
+                .map_err(Failure::failed)
+        }),
         Request::Shells { name } => with_session(&name, |s| {
             // A sleeping session's agent is not gone, only stopped, and
             // opening its terminal brings it back; asking tmux would start
