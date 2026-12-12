@@ -13,11 +13,10 @@ struct MarkdownText: View {
             ForEach(Array(Self.segments(text).enumerated()), id: \.offset) { _, segment in
                 switch segment {
                 case let .prose(p):
-                    Text(download == nil ? Self.attributed(p) : Self.linkingPaths(Self.attributed(p)))
-                        .fixedSize(horizontal: false, vertical: true)
+                    SelectableText(download == nil ? Self.attributed(p) : Self.linkingPaths(Self.attributed(p)))
                 case let .heading(level, h):
-                    Text(Self.attributed(h))
-                        .font(level <= 2 ? .title3.weight(.semibold) : .headline)
+                    SelectableText(Self.attributed(h), style: level <= 2 ? .title3 : .headline,
+                                   weight: level <= 2 ? .semibold : nil)
                         .padding(.top, 4)
                 case let .code(c):
                     CodeBlock(text: c, copyable: true)
