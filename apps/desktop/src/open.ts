@@ -7,6 +7,12 @@
 // same way without each of them knowing, including the ones in a ticket's
 // description. The capability lets it open `http`, `https` and `mailto` and
 // nothing else, and this checks the same three before asking.
+//
+// A link to a ticket or a pull request one of the trackers reads is asked
+// about first, and opens beside the sidebar instead (see `openLinksWith`).
+// ⌘-click or a middle click still means the browser, as does a link marked
+// `data-browser` -- the one in a ticket's own header, which is there to
+// leave.
 
 import { openUrl } from "@tauri-apps/plugin-opener";
 
@@ -17,6 +23,17 @@ const EXTERNAL = /^(https?:|mailto:)/i;
 export function openExternal(url: string) {
   if (!EXTERNAL.test(url)) return;
   void openUrl(url).catch((e) => console.error("could not open", url, e));
+}
+
+/// Something in the window that opens some links itself, asked before the
+/// browser is: whether it took this one.
+type Opener = (href: string) => Promise<boolean>;
+let opener: Opener | null = null;
+
+/// Ask `open` about every link clicked from now on, before the browser has
+/// it; `null` stops asking.
+export function openLinksWith(open: Opener | null) {
+  opener = open;
 }
 
 /// Route clicks on external links to `openExternal`, for the life of the
@@ -30,7 +47,18 @@ export function routeLinks() {
     const href = a?.getAttribute("href");
     if (!href || !EXTERNAL.test(href)) return;
     e.preventDefault();
-    openExternal(href);
+    const elsewhere = middle || e.metaKey || e.ctrlKey || a?.closest("[data-browser]");
+    if (elsewhere || !opener) return openExternal(href);
+    // A ticket the sidebar has no row for is read before it opens, which
+    // takes a moment: the pointer says so meanwhile.
+    const root = document.documentElement;
+    root.style.cursor = "progress";
+    opener(href)
+      .then(
+        (took) => took || openExternal(href),
+        () => openExternal(href),
+      )
+      .finally(() => (root.style.cursor = ""));
   };
   document.addEventListener("click", onClick);
   document.addEventListener("auxclick", onClick);

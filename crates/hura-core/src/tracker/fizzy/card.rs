@@ -55,23 +55,7 @@ impl<'a> Card<'a> {
             return Err(format!("`{key}` is not a fizzy card (`#4`)"));
         }
         let conn = connect(stored)?;
-        let account = if label.is_empty() {
-            match conn.accounts.as_slice() {
-                [only] => only.clone(),
-                _ => {
-                    return Err(format!(
-                        "`{key}` could be in any of {} accounts; it needs the account's name in front",
-                        conn.accounts.len()
-                    ));
-                }
-            }
-        } else {
-            conn.accounts
-                .iter()
-                .find(|a| a.label.as_deref() == Some(label))
-                .cloned()
-                .ok_or_else(|| format!("`{key}`: the token has no account `{label}`"))?
-        };
+        let account = account(&conn.accounts, key, label)?;
         let base = format!("{}{}/cards/{number}", conn.site, account.slug);
         Ok(Card {
             conn,
@@ -100,16 +84,45 @@ impl<'a> Card<'a> {
     }
 }
 
+/// The account `label` names in front of a card's number: the one there is,
+/// with none; the one the tracker labels so; or the one whose address has
+/// that number, which is how a link to the card names it.
+fn account(accounts: &[Account], key: &str, label: &str) -> Result<Account, String> {
+    if label.is_empty() {
+        return match accounts {
+            [only] => Ok(only.clone()),
+            _ => Err(format!(
+                "`{key}` could be in any of {} accounts; it needs the account's name in front",
+                accounts.len()
+            )),
+        };
+    }
+    accounts
+        .iter()
+        .find(|a| a.label.as_deref() == Some(label))
+        .or_else(|| accounts.iter().find(|a| a.slug.trim_matches('/') == label))
+        .cloned()
+        .ok_or_else(|| format!("`{key}`: the token has no account `{label}`"))
+}
+
 /// Read one card, with its steps and its comments.
 pub(in crate::tracker) fn issue(stored: &Stored, key: &str) -> Result<Issue, String> {
     let card = Card::open(stored, key)?;
     let body = card.get("")?;
     let (comments, _) = pages(&format!("{}/comments", card.base), card.conn.token)?;
+    // As the sidebar calls it, however it was asked for: a link names the
+    // account by the number in its address, `897362094#4`, where the row
+    // says `#4`, or `acme#4` beside other accounts.
+    let number = key.trim().rsplit_once('#').map_or("", |(_, n)| n);
+    let key = match &card.account.label {
+        Some(label) => format!("{label}#{number}"),
+        None => format!("#{number}"),
+    };
     parse(
         &body,
         &comments,
         &stored.source.name,
-        key.trim(),
+        &key,
         &card.base,
         &card.account.user,
     )
@@ -991,5 +1004,28 @@ mod tests {
         assert!(delete_comment(&stored, "#4", "").is_err());
         assert!(Card::open(&stored, "PROJ-4").is_err());
         assert!(Card::open(&stored, "#4/../5").is_err());
+    }
+
+    #[test]
+    fn a_cards_account_is_named_by_its_label_or_by_its_address() {
+        let at = |slug: &str, label: Option<&str>| Account {
+            slug: format!("/{slug}"),
+            name: label.unwrap_or_default().into(),
+            user: "me".into(),
+            label: label.map(Into::into),
+            admin: false,
+        };
+        let one = [at("897362094", None)];
+        let two = [at("1", Some("acme")), at("2", Some("home"))];
+        let slug = |r: Result<Account, String>| r.map(|a| a.slug);
+        assert_eq!(slug(account(&one, "#4", "")), Ok("/897362094".into()));
+        assert_eq!(
+            slug(account(&one, "897362094#4", "897362094")),
+            Ok("/897362094".into())
+        );
+        assert_eq!(slug(account(&two, "home#4", "home")), Ok("/2".into()));
+        assert_eq!(slug(account(&two, "2#4", "2")), Ok("/2".into()), "a link's");
+        assert!(account(&two, "#4", "").is_err(), "which of two");
+        assert!(account(&two, "3#4", "3").is_err());
     }
 }

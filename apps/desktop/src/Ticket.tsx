@@ -158,6 +158,7 @@ export function TicketPanel({
             href={task.url}
             target="_blank"
             rel="noreferrer"
+            data-browser
             title={`Open in ${task.kind === "jira" ? "Jira" : task.kind === "fizzy" ? "Fizzy" : "the Browser"}`}
           >
             <Elsewhere aria-label="Open in the Browser" />

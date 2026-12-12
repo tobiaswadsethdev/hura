@@ -1,0 +1,60 @@
+{
+  "about": "Links and what they open, against these trackers. Held to by hura-core's tracker::link and by the phone's TrackerLinks.swift, so the two copies match the same links the same way.",
+  "trackers": [
+    { "kind": "jira", "name": "acme", "site": "https://acme.atlassian.net", "email": "me@acme.test" },
+    { "kind": "jira", "name": "oauth", "site": "https://other.atlassian.net/" },
+    { "kind": "git-hub", "name": "github" },
+    { "kind": "git-hub", "name": "api", "repo": "team/API" },
+    { "kind": "git-hub", "name": "server", "site": "https://github.example.com" },
+    { "kind": "azure-dev-ops", "name": "web", "org": "contoso", "project": "Web" },
+    { "kind": "azure-dev-ops", "name": "shop", "org": "contoso", "project": "Shop" },
+    { "kind": "fizzy", "name": "fizzy" },
+    { "kind": "fizzy", "name": "own", "site": "fizzy.example.com" }
+  ],
+  "cases": [
+    { "url": "https://acme.atlassian.net/browse/WEB-12",
+      "opens": { "to": "ticket", "tracker": "acme", "kind": "jira", "key": "WEB-12" } },
+    { "url": "https://ACME.atlassian.net/browse/web-12?focusedCommentId=100#comment",
+      "opens": { "to": "ticket", "tracker": "acme", "kind": "jira", "key": "WEB-12" } },
+    { "url": "https://acme.atlassian.net/jira/software/c/projects/WEB/boards/1?selectedIssue=WEB_2-7",
+      "opens": { "to": "ticket", "tracker": "acme", "kind": "jira", "key": "WEB_2-7" } },
+    { "url": "https://acme.atlassian.net/jira/software/c/projects/WEB/issues/WEB-3?jql=x",
+      "opens": { "to": "ticket", "tracker": "acme", "kind": "jira", "key": "WEB-3" } },
+    { "url": "https://other.atlassian.net/browse/OPS-1",
+      "opens": { "to": "ticket", "tracker": "oauth", "kind": "jira", "key": "OPS-1" } },
+    { "url": "https://acme.atlassian.net/jira/software/c/projects/WEB/boards/1", "opens": null },
+    { "url": "https://acme.atlassian.net/browse/WEB", "opens": null },
+    { "url": "https://elsewhere.atlassian.net/browse/WEB-12", "opens": null },
+
+    { "url": "https://github.com/o/r/pull/58",
+      "opens": { "to": "pull", "tracker": "github", "kind": "git-hub", "repo": "o/r", "id": "58" } },
+    { "url": "https://github.com/team/api/pull/9/files#diff-1",
+      "opens": { "to": "pull", "tracker": "api", "kind": "git-hub", "repo": "team/api", "id": "9" } },
+    { "url": "https://github.example.com/team/web/pull/3",
+      "opens": { "to": "pull", "tracker": "server", "kind": "git-hub", "repo": "team/web", "id": "3" } },
+    { "url": "https://github.com/o/r/issues/58", "opens": null },
+    { "url": "https://github.com/o/r", "opens": null },
+    { "url": "https://gitlab.com/o/r/pull/1", "opens": null },
+    { "url": "https://acme.atlassian.net/o/r/pull/1?selectedIssue=WEB-4",
+      "opens": { "to": "ticket", "tracker": "acme", "kind": "jira", "key": "WEB-4" } },
+
+    { "url": "https://dev.azure.com/contoso/Shop/_git/storefront/pullrequest/26056",
+      "opens": { "to": "pull", "tracker": "shop", "kind": "azure-dev-ops", "repo": "storefront", "id": "26056" } },
+    { "url": "https://contoso.visualstudio.com/shop/_git/My%20Repo/pullrequest/7?_a=files",
+      "opens": { "to": "pull", "tracker": "shop", "kind": "azure-dev-ops", "repo": "My Repo", "id": "7" } },
+    { "url": "https://dev.azure.com/contoso/Other/_git/x/pullrequest/1",
+      "opens": { "to": "pull", "tracker": "web", "kind": "azure-dev-ops", "repo": "x", "id": "1" } },
+    { "url": "https://dev.azure.com/fabrikam/Web/_git/x/pullrequest/1", "opens": null },
+    { "url": "https://dev.azure.com/contoso/Web/_workitems/edit/1234", "opens": null },
+
+    { "url": "https://app.fizzy.do/897362094/cards/42",
+      "opens": { "to": "ticket", "tracker": "fizzy", "kind": "fizzy", "key": "897362094#42" } },
+    { "url": "https://fizzy.example.com/1/cards/4/",
+      "opens": { "to": "ticket", "tracker": "own", "kind": "fizzy", "key": "1#4" } },
+    { "url": "https://app.fizzy.do/897362094/boards/3", "opens": null },
+
+    { "url": "mailto:me@acme.atlassian.net", "opens": null },
+    { "url": "acme.atlassian.net/browse/WEB-12", "opens": null },
+    { "url": "", "opens": null }
+  ]
+}

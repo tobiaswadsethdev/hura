@@ -225,7 +225,7 @@ struct PullView: View {
                             Button("\(words.auto)…", glyph: .autoMerge) { merging = .auto }
                         }
                     }
-                    Button("Open in the Browser", systemImage: "safari") { openURL(URL(string: pull.url)!) }
+                    Button("Open in the Browser", systemImage: "safari") { browse(pull.url) }
                     Button("Copy Branch", systemImage: "doc.on.doc") { UIPasteboard.general.string = pull.branch }
                     Button("Copy Link", systemImage: "link") { UIPasteboard.general.string = pull.url }
                 } label: {

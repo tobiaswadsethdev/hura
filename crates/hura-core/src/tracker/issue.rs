@@ -23,7 +23,10 @@ use serde_json::Value;
 
 use super::doc::{self, Block};
 use super::markdown::{Markdown, to_markdown};
-use super::{Kind, Stored, get, get_bytes, jira_api, jira_auth, jira_me, jira_site, string};
+use super::{
+    Kind, Relation, Stored, Task, branch, get, get_bytes, jira_api, jira_auth, jira_me, jira_site,
+    session_name, string,
+};
 
 /// A ticket, read in full.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -126,6 +129,47 @@ pub struct IssueComment {
     /// The body as Markdown, for a comment that is yours to edit -- and what
     /// Markdown could not hold of it. `None` for anybody else's.
     pub markdown: Option<Markdown>,
+}
+
+impl Issue {
+    /// The ticket as the sidebar's row has it, for one opened from somewhere
+    /// else -- a link -- and so perhaps on no row: what starting work on it
+    /// is filled in from. `id` is the tracker's own, which a ticket read in
+    /// full does not carry: the key on Jira, `{account}/{number}` on Fizzy.
+    pub fn task(&self, id: &str, prefix: &str) -> Task {
+        // A card's branch is `acme-4-…` beside other accounts and `4-…`
+        // alone, as the sidebar names it.
+        let branch_key = match self.key.split_once('#') {
+            Some((label, number)) if !label.is_empty() => format!("{label}-{number}"),
+            _ => self.key.clone(),
+        };
+        let mine = |p: &Option<Person>| p.as_ref().is_some_and(|p| p.me);
+        Task {
+            tracker: self.tracker.clone(),
+            kind: self.kind,
+            id: id.to_string(),
+            key: self.key.clone(),
+            title: self.title.clone(),
+            url: self.url.clone(),
+            status: self.status.clone(),
+            item_type: self.item_type.clone(),
+            session_name: session_name(&branch_key, &self.title),
+            branch: branch(prefix, &branch_key, &self.title),
+            repo: None,
+            relation: if mine(&self.assignee) {
+                Relation::Assigned
+            } else if mine(&self.reporter) {
+                Relation::Created
+            } else {
+                Relation::Matched
+            },
+            filters: Vec::new(),
+            updated: self.updated.clone(),
+            comments: Some(self.comments_total),
+            last_commenter: None,
+            last_comment_mine: false,
+        }
+    }
 }
 
 /// Where a status sits in its workflow, from the category Jira files it
@@ -551,6 +595,31 @@ mod tests {
         ] }
       }
     }"#;
+
+    #[test]
+    fn a_ticket_read_in_full_is_a_row_to_start_work_from() {
+        let mut issue = parse(
+            &serde_json::from_str(ISSUE).unwrap(),
+            "work",
+            "https://example.atlassian.net",
+            Some("me-1"),
+        )
+        .unwrap();
+        let task = issue.task("PROJ-7", "hura");
+        assert_eq!((task.id.as_str(), task.key.as_str()), ("PROJ-7", "PROJ-7"));
+        assert_eq!(task.session_name, "proj-7-add-the-changelog");
+        assert_eq!(task.branch, "hura/PROJ-7-add-the-changelog");
+        assert_eq!(task.relation, Relation::Assigned, "assigned to me-1");
+        assert_eq!(task.comments, Some(2));
+
+        issue.kind = Kind::Fizzy;
+        issue.key = "acme#4".into();
+        let card = issue.task("897362094/4", "");
+        assert_eq!(card.id, "897362094/4");
+        assert_eq!(card.branch, "acme-4-add-the-changelog");
+        issue.key = "#4".into();
+        assert_eq!(issue.task("897362094/4", "").branch, "4-add-the-changelog");
+    }
 
     #[test]
     fn an_issue_reads_with_its_people_its_stage_and_its_conversation() {

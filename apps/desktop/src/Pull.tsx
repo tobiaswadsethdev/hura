@@ -346,7 +346,7 @@ export function PullPanel({
           <button className="quiet-icon" title="Read It Again" onClick={() => void read()}>
             <Refresh aria-label="Refresh" />
           </button>
-          <a className="quiet-icon" href={pull.url} target="_blank" rel="noreferrer" title={`Open on ${forge}`}>
+          <a className="quiet-icon" href={pull.url} target="_blank" rel="noreferrer" data-browser title={`Open on ${forge}`}>
             <Elsewhere aria-label="Open in the Browser" />
           </a>
           <button className="quiet-icon" title="Close" onClick={onClose}>

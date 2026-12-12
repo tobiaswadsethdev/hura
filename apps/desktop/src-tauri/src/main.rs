@@ -1581,6 +1581,18 @@ fn pull(
     on_tracker("pull", &tracker, json!({ "repo": repo, "id": id }))
 }
 
+/// A pull request a link opened, as the sidebar's row for it would be.
+#[tauri::command(async)]
+fn linked_pull(
+    tracker: String,
+    repo: String,
+    id: String,
+) -> Result<hura_core::tracker::PullRequest, Failed> {
+    let detail: hura_core::tracker::PullDetail =
+        on_tracker("pull", &tracker, json!({ "repo": repo, "id": id }))?;
+    Ok(detail.summary())
+}
+
 /// The files it changes, and the two commits it is measured between.
 #[tauri::command(async)]
 fn pull_files(
@@ -1747,11 +1759,41 @@ fn pull_auto_merge(
     )
 }
 
+/// What a link in the window opens beside the sidebar: a ticket or a pull
+/// request one of `trackers` reads, or nothing, and the browser has it. The
+/// window's own list of trackers, so a click asks nothing over the network.
+#[tauri::command]
+fn tracker_link(
+    url: String,
+    trackers: Vec<TrackerSource>,
+) -> Option<hura_core::tracker::link::Target> {
+    hura_core::tracker::link::resolve(&trackers, &url)
+}
+
 /// One ticket in full (description, comments, the people on it), read from
 /// this machine with the tracker's stored token, like the sidebar.
 #[tauri::command(async)]
 fn ticket(tracker: String, key: String) -> Result<hura_core::tracker::Issue, Failed> {
     on_tracker("issue", &tracker, json!({ "key": key }))
+}
+
+/// A ticket a link opened, as the sidebar's row for it would be: read in
+/// full, and named under the server's branch prefix like the rows are, so
+/// starting work on it fills in the same as from the sidebar.
+#[tauri::command(async)]
+fn linked_ticket(
+    server: Option<String>,
+    tracker: String,
+    key: String,
+) -> Result<hura_core::tracker::Task, Failed> {
+    let issue: hura_core::tracker::Issue = on_tracker("issue", &tracker, json!({ "key": key }))?;
+    // A card's id is `{account}/{number}`; a link's key has `#` between them.
+    let id = match issue.kind {
+        hura_core::tracker::Kind::Fizzy => key.replacen('#', "/", 1),
+        _ => issue.key.clone(),
+    };
+    let (prefix, _) = branch_prefix(server.as_deref());
+    Ok(issue.task(&id, &prefix))
 }
 
 /// One of a ticket's images, by the attachment id its document carries. The
@@ -2290,6 +2332,9 @@ fn main() {
             cloud_connect,
             ticket,
             ticket_image,
+            tracker_link,
+            linked_ticket,
+            linked_pull,
             pull_image,
             pull,
             pull_files,

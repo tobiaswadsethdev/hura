@@ -10,6 +10,8 @@ struct HuraApp: App {
     private var trackers: TrackersModel { delegate.trackers }
     @State private var tab = 0
     @State private var pendingPairURL: String?
+    /// A ticket or pull request a tapped link opened, over every tab.
+    @State private var linked: OpenedLink?
     @AppStorage(Appearance.key) private var appearance: Appearance = .system
     @Environment(\.scenePhase) private var scenePhase
 
@@ -39,7 +41,10 @@ struct HuraApp: App {
                 // A notification, or a worktree started from a ticket, goes
                 // to the servers.
                 .onChange(of: model.pendingRoute) { _, route in
-                    if route != nil { tab = 0 }
+                    if route != nil {
+                        tab = 0
+                        linked = nil
+                    }
                 }
                 // A notification about a ticket or pull request.
                 .onChange(of: trackers.showInbox) { _, show in
@@ -54,6 +59,19 @@ struct HuraApp: App {
                         trackers.showAccount = false
                     }
                 }
+                // Inside the link handler below, so a link in what it opens
+                // opens the same way.
+                .sheet(item: $linked) { LinkedView(opened: $0) }
+                // A link to a ticket or a pull request one of the trackers
+                // reads opens in the app; any other goes to the system.
+                .environment(\.openURL, OpenURLAction { url in
+                    let sources = trackers.trackers.map(\.source)
+                    guard let link = TrackerLink.resolve(url.absoluteString, trackers: sources) else {
+                        return .systemAction
+                    }
+                    linked = OpenedLink(link: link, url: url)
+                    return .handled
+                })
                 // Covers the content while locked, and whenever the app isn't
                 // active so the app switcher snapshot shows nothing.
                 if lock.isLocked || scenePhase != .active {

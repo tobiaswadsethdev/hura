@@ -43,6 +43,7 @@ mod edit;
 mod fizzy;
 mod html;
 mod issue;
+pub mod link;
 pub mod markdown;
 mod pictures;
 mod pull;

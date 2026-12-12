@@ -21,9 +21,10 @@ use serde_json::{Value, json};
 
 use super::issue::Person;
 use super::pictures;
+use super::pulls::PullRequest;
 use super::{
-    AzureMe, JSON, Kind, Source, Stored, azure_auth, azure_me, get, github_api, github_graphql,
-    post, send, string,
+    AzureMe, JSON, Kind, Relation, Source, Stored, azure_auth, azure_me, get, github_api,
+    github_graphql, post, send, string,
 };
 use crate::git::{Change, FileDiff};
 
@@ -79,6 +80,54 @@ pub struct PullDetail {
     /// two requests of their own, and a pull request without them is still
     /// worth showing.
     pub warnings: Vec<String>,
+}
+
+impl PullDetail {
+    /// The pull request as the sidebar's row has it, for one opened from
+    /// somewhere else -- a link -- and so perhaps on no row: what the view
+    /// is drawn from until this is, and what work on it starts from.
+    pub fn summary(&self) -> PullRequest {
+        let at = match self.kind {
+            Kind::AzureDevOps => "/pullrequest/",
+            _ => "/pull/",
+        };
+        let asked = self.reviewers.iter().any(|r| r.who.me);
+        PullRequest {
+            tracker: self.tracker.clone(),
+            kind: self.kind,
+            id: self.id.clone(),
+            key: self.key.clone(),
+            title: self.title.clone(),
+            url: self.url.clone(),
+            repo: self.repo.clone(),
+            repo_url: self
+                .url
+                .rsplit_once(at)
+                .map(|(repo, _)| repo.to_string())
+                .unwrap_or_default(),
+            relation: if self.mine {
+                Relation::Created
+            } else {
+                Relation::Assigned
+            },
+            review_requested: asked && !self.mine,
+            author: self
+                .author
+                .as_ref()
+                .map(|p| p.name.clone())
+                .unwrap_or_default(),
+            branch: self.branch.clone(),
+            base: self.base.clone(),
+            draft: self.draft,
+            fork: self.fork,
+            conflicts: self.conflicts,
+            checks: None,
+            review: None,
+            comments: None,
+            updated: self.updated.clone(),
+            ticket: None,
+        }
+    }
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -3246,6 +3295,25 @@ mod tests {
             azure_completion(PullMerge::RebaseMerge, false)["mergeStrategy"],
             "rebaseMerge"
         );
+    }
+
+    #[test]
+    fn a_pull_request_read_in_full_is_a_row_to_start_work_from() {
+        let row = azure_detail().summary();
+        assert_eq!(
+            (row.id.as_str(), row.repo.as_str()),
+            ("26051", "Inet.Server")
+        );
+        assert_eq!(
+            row.repo_url,
+            "https://dev.azure.com/contoso/tools/_git/Inet.Server"
+        );
+        assert_eq!(row.relation, Relation::Created);
+        assert_eq!(row.branch, "tobias/CODE-20391-grid");
+
+        let v: Value = serde_json::from_str(GITHUB_DETAIL).unwrap();
+        let row = parse_github(&v, &github_source()).unwrap().summary();
+        assert_eq!(row.repo_url, "https://github.com/o/r");
     }
 
     #[test]

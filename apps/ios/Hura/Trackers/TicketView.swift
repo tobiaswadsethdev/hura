@@ -9,7 +9,6 @@ struct TicketView: View {
     let task: TrackerTask
     @Binding var starting: WorkOrigin?
     @Environment(TrackersModel.self) private var trackers
-    @Environment(\.openURL) private var openURL
     @State private var issue: TrackerIssue?
     @State private var transitions: [IssueTransition] = []
     @State private var error: String?
@@ -33,7 +32,7 @@ struct TicketView: View {
                 CanvasForm {
                     header
                     Section {
-                        Button("Open in the Browser", systemImage: "safari") { openURL(URL(string: task.url)!) }
+                        Button("Open in the Browser", systemImage: "safari") { browse(task.url) }
                     } footer: {
                         Text("A \(TrackerSource(kind: task.kind).kindLabel) ticket is read in the browser, as on the desktop.")
                     }
@@ -51,7 +50,7 @@ struct TicketView: View {
                     if readsHere {
                         Button("Edit Fields", systemImage: "pencil") { editing = true }
                     }
-                    Button("Open in the Browser", systemImage: "safari") { openURL(URL(string: task.url)!) }
+                    Button("Open in the Browser", systemImage: "safari") { browse(task.url) }
                     Button("Copy Key", systemImage: "doc.on.doc") { UIPasteboard.general.string = task.key }
                     Button("Copy Link", systemImage: "link") { UIPasteboard.general.string = task.url }
                 } label: {
