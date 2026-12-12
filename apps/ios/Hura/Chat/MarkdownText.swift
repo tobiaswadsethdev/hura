@@ -7,6 +7,9 @@ import SwiftUI
 struct MarkdownText: View {
     let text: String
     @Environment(\.download) private var download
+    /// Whoever opens links above this, which may keep a tracker's in the
+    /// app: every link but a download goes on to it.
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -29,8 +32,11 @@ struct MarkdownText: View {
         }
         .textSelection(.enabled)
         .environment(\.openURL, OpenURLAction { url in
-            guard url.scheme == Self.downloadScheme, let download else { return .systemAction }
-            download(url.path)
+            if url.scheme == Self.downloadScheme, let download {
+                download(url.path)
+            } else {
+                openURL(url)
+            }
             return .handled
         })
     }

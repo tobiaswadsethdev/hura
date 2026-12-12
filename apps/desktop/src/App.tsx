@@ -71,6 +71,7 @@ import type { PullRequest } from "./gen/PullRequest";
 import type { Task } from "./gen/Task";
 import type { Poll } from "./gen/Poll";
 import { onSessions, reset as resetNotifications } from "./notify";
+import { openLinksWith } from "./open";
 import { onCloudChanges } from "./inboxNotify";
 import { close, nextChannelId, open } from "./stream";
 import { NewProjectDialog } from "./NewProject";
@@ -789,6 +790,45 @@ export default function App() {
         setInboxReading(false);
       });
   }, [server]);
+  // A link to a ticket or a pull request the trackers read opens here, beside
+  // the sidebar, rather than in the browser (see `open.ts`). Its row when the
+  // sidebar has one, so the row is marked; otherwise read first, so one the
+  // tracker cannot read still goes to the browser. Through a ref, so the one
+  // listener always sees this render's trackers and rows.
+  const openLink = useRef<(href: string) => Promise<boolean>>(async () => false);
+  openLink.current = async (href) => {
+    if (!trackers?.length) return false;
+    const link = await api.trackerLink(
+      href,
+      trackers.map((t) => t.source),
+    );
+    if (!link) return false;
+    if (link.to === "ticket") {
+      // A card's id is `{account}/{number}`, where its link says `#`.
+      const id = link.kind === "fizzy" ? link.key.replace("#", "/") : link.key;
+      const task =
+        inbox?.tasks.find((t) => t.tracker === link.tracker && t.id === id) ??
+        (await api.linkedTicket(server, link.tracker, link.key));
+      setShowingPull(null);
+      setShowing(task);
+    } else {
+      const pull =
+        inbox?.pulls.find(
+          (p) =>
+            p.tracker === link.tracker &&
+            p.id === link.id &&
+            p.repo.toLowerCase() === link.repo.toLowerCase(),
+        ) ?? (await api.linkedPull(link.tracker, link.repo, link.id));
+      setPrefs({ inboxView: "pulls" });
+      setShowing(null);
+      setShowingPull(pull);
+    }
+    return true;
+  };
+  useEffect(() => {
+    openLinksWith((href) => openLink.current(href));
+    return () => openLinksWith(null);
+  }, []);
   const ready = servers !== null;
   useEffect(() => {
     api.cloudStatus().then(

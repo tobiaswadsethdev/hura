@@ -37,6 +37,9 @@ import type { UserChoice } from "./gen/UserChoice";
 import type { Integrations } from "./gen/Integrations";
 import type { ConfiguredTracker } from "./gen/ConfiguredTracker";
 import type { Tracker } from "./gen/Tracker";
+import type { TrackerLink } from "./gen/TrackerLink";
+import type { PullRequest } from "./gen/PullRequest";
+import type { Task } from "./gen/Task";
 import type { McpOp } from "./gen/McpOp";
 import type { Dir } from "./gen/Dir";
 import type { FeedEvent } from "./gen/FeedEvent";
@@ -387,6 +390,15 @@ export const api = {
   tickets: (server: string | null) => invoke<Inbox>("tickets", { server }),
   // One of them in full, from the same place with the same token.
   ticket: (tracker: string, key: string) => invoke<Issue>("ticket", { tracker, key }),
+  // What a link opens in the window, matched against the trackers it has.
+  trackerLink: (url: string, trackers: Tracker[]) =>
+    invoke<TrackerLink | null>("tracker_link", { url, trackers }),
+  // A ticket a link opened, as its sidebar row would be.
+  linkedTicket: (server: string | null, tracker: string, key: string) =>
+    invoke<Task>("linked_ticket", { server, tracker, key }),
+  // A pull request a link opened, as its sidebar row would be.
+  linkedPull: (tracker: string, repo: string, id: string) =>
+    invoke<PullRequest>("linked_pull", { tracker, repo, id }),
   // One of its images, by the attachment id its document block carries.
   ticketImage: (tracker: string, id: string) => invoke<IssueImage>("ticket_image", { tracker, id }),
   // Changing a Jira ticket, with the same token: its fields, its status, its

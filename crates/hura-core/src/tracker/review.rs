@@ -318,7 +318,7 @@ pub(super) fn links(text: &str) -> Vec<Link> {
 /// One link, `https://{host}/{owner}/{repo}/pull/{number}`, and anything
 /// after the number (`/files`, `#discussion_r1`). Any host: which ones are
 /// GitHub is for the trackers to say.
-fn github_link(word: &str) -> Option<GitHubLink> {
+pub(super) fn github_link(word: &str) -> Option<GitHubLink> {
     let rest = word
         .strip_prefix("https://")
         .or_else(|| word.strip_prefix("http://"))?;
@@ -349,7 +349,7 @@ fn github_link(word: &str) -> Option<GitHubLink> {
 
 /// One link, `https://dev.azure.com/{org}/{project}/_git/{repo}/pullrequest/{n}`
 /// or the older `https://{org}.visualstudio.com/{project}/_git/...`.
-fn azure_link(word: &str) -> Option<AzureLink> {
+pub(super) fn azure_link(word: &str) -> Option<AzureLink> {
     let rest = word
         .strip_prefix("https://")
         .or_else(|| word.strip_prefix("http://"))?;

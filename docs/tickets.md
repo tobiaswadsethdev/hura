@@ -247,6 +247,30 @@ gets Fizzy's refusal, repeated.
 
 GitHub and Azure DevOps tickets are still changed in the browser.
 
+## A link to one
+
+**A link to a ticket or a pull request one of your trackers reads opens it
+here**, the same as clicking its row: in a chat, in a ticket's description, in
+a pull request's conversation. On the desktop it opens beside the sidebar; on
+the phone, over whatever it was tapped in. These are matched:
+
+| Tracker | Links |
+| --- | --- |
+| Jira | `{site}/browse/WEB-12`, a project's issue list at `…/issues/WEB-12`, and a board with one open, `…?selectedIssue=WEB-12` |
+| Fizzy | `{site}/{account}/cards/42` |
+| GitHub | `https://{host}/{owner}/{repo}/pull/58`, and anything after it (`/files`, a comment), on github.com or the server a tracker names |
+| Azure DevOps | `https://dev.azure.com/{org}/{project}/_git/{repo}/pullrequest/7`, and the older `{org}.visualstudio.com` form |
+
+The site, the server or the organisation has to be one a tracker is set up
+for. A GitHub issue or an Azure DevOps work item still opens in the browser,
+as its row does. One the sidebar has a row for opens as that row; one it does
+not is read first, and if the tracker cannot read it (a repository the token
+cannot see, a card since deleted) the link goes to the browser after all.
+
+On the desktop, **⌘-click or a middle click** opens any link in the browser,
+and so does the ↗ in an open ticket's or pull request's header. On the phone,
+*Open in the Browser* in the ⋯ menu does.
+
 ## Reading and reviewing a pull request
 
 **Click a pull request** and it opens beside the sidebar like a ticket, wider,
