@@ -132,7 +132,7 @@ export function NewWorktreeDraft({
   }, [server]);
 
   return (
-    <div className="draft">
+    <div className="draft-page">
       {/* Keyed by the project, so another one is a fresh draft with its own
           checkout's answers rather than the last one's. */}
       <Form
