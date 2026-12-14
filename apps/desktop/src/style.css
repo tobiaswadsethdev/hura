@@ -4683,7 +4683,7 @@ p.chat-quiet { margin: 0; font-size: 12px; }
 
 /* The composer in the middle of the workspace, the headline over it, and the
    page scrolling only when More makes it taller than the window. */
-.draft { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+.draft-page { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
 .draft-stage { display: flex; flex-direction: column; margin: auto 0; padding: 40px 0; }
 /* T3 Code's: 30 pixels, regular, drawn tight, the project in medium. */
 .draft-headline {
