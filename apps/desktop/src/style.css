@@ -2168,7 +2168,12 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 .dialog-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .dialog-head h2 { font-size: 15px; font-weight: 700; margin: 0; flex: 1; }
 :is(.dialog, .screen, .tabs-empty) .quiet {
-  /* T3 Code's outline button. */
+  /* T3 Code's outline button. A flex row as `.go` is, so an icon in it is
+     centred on the label rather than standing on its baseline. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   min-height: 30px;
   background: var(--control);
   border: none;
@@ -3445,9 +3450,23 @@ img.zoomable { cursor: zoom-in; }
 .procs .cmd { flex: 1; min-width: 0; font-family: var(--font-mono); color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .procs .hint { font-size: 11px; color: var(--dimmer); padding: 0 6px; }
 
-/* The status line, as the transitions out of it: the stage's colour on a
-   select, so it still reads as the status first and a control second. */
-.ticket-fields .stage-select { display: inline-flex; width: auto; max-width: 100%; height: 24px; padding: 1px 8px; font-family: var(--font-ui); font-size: 11.5px; }
+/* The status line, as the transitions out of it: the stage's pill on a
+   select, so it still reads as the status first and a control second. The
+   pill is the same size as the plain one and the chips beside it, without the
+   field's 30px height and inset ring. `display` has to be said again because
+   `.stage` comes after `.select-trigger` and makes it a block, which leaves
+   the chevron standing on the text's baseline. */
+.detail-status .stage-select {
+  display: inline-flex;
+  gap: 3px;
+  width: auto;
+  max-width: 100%;
+  min-height: 0;
+  padding: 1px 5px 1px 8px;
+  box-shadow: none;
+  font-family: var(--font-ui);
+  font-size: 11px;
+}
 .ticket-panel-tools .quiet-icon.on { background: var(--selected); color: var(--text); }
 
 /* A ticket's edit screen: a label over each control, read top to bottom
