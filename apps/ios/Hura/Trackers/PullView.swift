@@ -18,6 +18,14 @@ import SwiftUI
 /// other way round, without either reading it again for itself.
 @MainActor @Observable final class PullStore {
     var detail: PullDetail?
+    /// The files it changes, once read: by the files tab, or with the pull
+    /// request where the forge does not say how many there are.
+    var files: PullFiles?
+    /// How many files it changes: the forge's count, or the list's.
+    var fileCount: Int? { detail?.changedFiles ?? files?.files.count }
+    /// Its commits, oldest first, once read. `nil` until then, and where
+    /// they could not be: the row for them is left out rather than an error.
+    var commits: [PullCommit]?
     var error: String?
     /// Which change is in flight: `merge`, `vote`, `comment`, `line`, a
     /// thread's or a comment's id.
@@ -36,6 +44,17 @@ import SwiftUI
         } catch {
             self.error = error.userMessage
         }
+        // Azure DevOps does not count its files, so the list is read now for
+        // the count, and the files tab then has it at once. A failure is the
+        // tab's to say, when it is opened.
+        guard detail != nil else { return }
+        // Both at once, each the forge's request of its own.
+        let wantFiles = detail?.changedFiles == nil && files == nil
+        async let listed: PullFiles? = wantFiles
+            ? try? await TrackerCore.pullFiles(tracker, repo: pull.repo, id: pull.id) : nil
+        async let made = try? await TrackerCore.pullCommits(tracker, repo: pull.repo, id: pull.id)
+        if let f = await listed { files = f }
+        if let c = await made { commits = c }
     }
 
     /// One change, then the pull request read again: the answer to a change
@@ -131,17 +150,21 @@ struct PullView: View {
     @State private var drafts = DraftsStore()
     @State private var writing = PullWriting()
     @State private var failed: String?
-    @State private var tab = 0
-    @State private var draft = ""
-    @FocusState private var composing: Bool
+    /// A comment on the pull request being written, and what it starts with.
+    @State private var composing: CommentDraft?
     /// Settled threads are most of a long review; what is read for is what
     /// is still open.
     @AppStorage("pull.hideResolved") private var hideResolved = false
+    /// Whether the reviewers and the checks are listed under their summaries.
+    @AppStorage("pull.showReviewers") private var showReviewers = true
+    @AppStorage("pull.showChecks") private var showChecks = false
     /// A thread's file, pushed from the conversation.
     @State private var spot: FileSpot?
     @State private var voting = false
     @State private var merging: MergeSheet.Mode?
     @State private var cancelling = false
+    /// The way of merging the big button is about to merge with, asked about first.
+    @State private var confirming: String?
     /// What became of sending its reviewers' comments to the agent.
     @State private var told: String?
 
@@ -152,45 +175,14 @@ struct PullView: View {
     var body: some View {
         Loaded(value: store.detail, error: store.error) { d in
             CanvasForm {
-                DetailHeader(glyph: .pullRequest, overline: "\(d.key) · \(d.repo) · Pull request", title: d.title) {
-                    // Where it stands, in the pill a ticket's status is in.
-                    if d.draft, d.state == "open" {
-                        WordChip("Draft")
-                    } else {
-                        WordChip(d.state.prefix(1).uppercased() + d.state.dropFirst(),
-                                 color: d.state == "open" ? Color.ok : nil)
-                    }
-                    if d.conflicts { WordChip("Conflicts", color: Color.warn) }
-                    Spacer(minLength: 0)
-                    if let a = d.additions, let r = d.deletions {
-                        Text("+\(a)").foregroundStyle(Color.ok).monospacedDigit()
-                        Text("−\(r)").foregroundStyle(Color.bad).monospacedDigit()
-                    }
-                }
-                Section {
-                    LabeledContent("Author") { PersonValue(person: d.author, nobody: "Unknown") }
-                    LabeledContent("Branch") {
-                        Text("\(d.branch) → \(d.base)").font(.footnote.monospaced()).lineLimit(1).truncationMode(.middle)
-                    }
-                    if !ago(d.created).isEmpty { LabeledContent("Opened", value: ago(d.created)) }
-                    ForEach(d.warnings, id: \.self) { Label($0, glyph: .warning).font(.footnote).foregroundStyle(Color.warn) }
-                }
-                Picker("Show", selection: $tab) {
-                    Text("Conversation").tag(0)
-                    Text("Files\(d.changedFiles.map { " · \($0)" } ?? "")").tag(1)
-                    if drafts.review != nil { Text("Drafts · \(drafts.kept.count)").tag(2) }
-                }
-                .pickerStyle(.segmented)
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-                if tab == 0 {
-                    conversation(d)
-                } else if tab == 2 {
-                    DraftsSection(detail: d, pull: pull, tracker: stored, store: drafts, pullStore: store)
-                } else if let stored {
-                    PullFilesSection(tracker: stored, pull: pull, store: store)
-                }
+                header(d)
+                about(d)
+                changes(d)
+                status(d)
+                conversation(d)
             }
+            // Room for the last of the conversation past the comment button.
+            .contentMargins(.bottom, 72, for: .scrollContent)
         }
         // Its text's images are the forge's, read through the tracker.
         .environment(\.readForgePicture) { [stored] url in
@@ -205,6 +197,13 @@ struct PullView: View {
         .toolbar(.hidden, for: .tabBar)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            // Its title and where it is, as GitHub's app heads the screen.
+            ToolbarItem(placement: .principal) {
+                VStack(spacing: 1) {
+                    Text(detail?.title ?? pull.title).font(.headline).foregroundStyle(.ink).lineLimit(1)
+                    Text(detail?.repo ?? pull.repo).font(.caption).foregroundStyle(.dim).lineLimit(1)
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     if !pull.fork, detail?.state ?? "open" == "open" {
@@ -229,8 +228,29 @@ struct PullView: View {
                     Button("Copy Branch", systemImage: "doc.on.doc") { UIPasteboard.general.string = pull.branch }
                     Button("Copy Link", systemImage: "link") { UIPasteboard.general.string = pull.url }
                 } label: {
-                    Label("More", systemImage: "ellipsis.circle")
+                    Label("More", systemImage: "ellipsis")
                 }
+            }
+        }
+        // The way to say something, over the conversation wherever it is
+        // scrolled to.
+        .glassBar(edge: .bottom) {
+            if detail != nil {
+                HStack {
+                    Spacer()
+                    Button { composing = CommentDraft(text: "") } label: {
+                        Label("Comment", glyph: .comment)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.ink)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 12)
+                            .glass(interactive: true)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(busy == "comment")
+                }
+                .padding(.horizontal)
+                .padding(.bottom, 6)
             }
         }
         .task { await load() }
@@ -246,19 +266,17 @@ struct PullView: View {
             }
         }
         .pullWriting(writing, store: store)
+        .sheet(item: $composing) { c in
+            CommentEditor(title: "Comment", text: c.text, lost: []) { text in
+                change("comment") {
+                    try await TrackerCore.pullComment($0, repo: pull.repo, id: pull.id, body: text, thread: nil)
+                }
+            }
+        }
         .sheet(item: $merging) { mode in
             if let d = detail, let m = d.merging {
                 MergeSheet(mode: mode, kind: d.kind, base: d.base, merging: m) { how, deleteBranch in
-                    change("merge") {
-                        switch mode {
-                        case .now:
-                            try await TrackerCore.pullMerge($0, repo: pull.repo, id: pull.id, how: how, head: m.head,
-                                                            deleteBranch: deleteBranch)
-                        case .auto:
-                            try await TrackerCore.pullAutoMerge($0, repo: pull.repo, id: pull.id, how: how,
-                                                                deleteBranch: deleteBranch)
-                        }
-                    }
+                    merge(mode, how: how, deleteBranch: deleteBranch, m)
                 }
             }
         }
@@ -272,6 +290,18 @@ struct PullView: View {
         } message: {
             Text("It stays open, and merges only when someone merges it.")
         }
+        .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+                            titleVisibility: .visible, presenting: confirming) { how in
+            if let m = detail?.merging {
+                Button(detail.map { MergeWords(kind: $0.kind).method(how) } ?? "Merge") {
+                    merge(.now, how: how, deleteBranch: m.deletesBranch ?? true, m)
+                }
+            }
+        } message: { _ in
+            if let m = detail?.merging {
+                Text(m.deletesBranch == false ? "The branch is kept." : "The branch is deleted after merging.")
+            }
+        }
         .sheet(isPresented: $voting) {
             if let d = detail {
                 VoteSheet(offers: d.offers, mine: d.myVote) { verdict, body in
@@ -282,6 +312,310 @@ struct PullView: View {
         .failure($failed)
         .alert(told ?? "", isPresented: Binding(get: { told != nil }, set: { if !$0 { told = nil } })) {
             Button("OK") {}
+        }
+    }
+
+    private var confirmTitle: String {
+        guard let d = detail else { return "" }
+        return "\(MergeWords(kind: d.kind).now) into \(d.base)?"
+    }
+
+    // MARK: What it is
+
+    /// Where it is from, its title, where it stands, and which branch goes
+    /// into which, in the shape every ticket and pull request opens with.
+    private func header(_ d: PullDetail) -> some View {
+        DetailHeader(glyph: .pullRequest, overline: "\(d.key) · \(d.repo)", title: d.title) {
+            StatePill(detail: d)
+            if d.conflicts { WordChip("Conflicts", color: Color.warn) }
+            (Text(d.base) + Text(" ← ").foregroundStyle(.dimmer) + Text(d.branch))
+                .font(.footnote.monospaced())
+                .foregroundStyle(.dim)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
+        }
+    }
+
+    /// Who opened it, when, and what they said about it.
+    private func about(_ d: PullDetail) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 10) {
+                Byline(name: d.author?.name ?? "Someone", me: d.author?.me ?? false, when: ago(d.created))
+                if d.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text("No description provided.").foregroundStyle(.dim)
+                } else {
+                    MarkdownText(text: d.body)
+                }
+            }
+            .padding(.vertical, 4)
+            ForEach(d.warnings, id: \.self) { Label($0, glyph: .warning).font(.footnote).foregroundStyle(Color.warn) }
+        }
+    }
+
+    // MARK: Its changes
+
+    @ViewBuilder
+    private func changes(_ d: PullDetail) -> some View {
+        Section {
+            if let stored {
+                NavigationLink {
+                    PullChangesView(tracker: stored, pull: pull, store: store)
+                        .environment(drafts)
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Image(glyph: .diff).foregroundStyle(.dim)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(store.fileCount.map { $0 == 1 ? "1 file changed" : "\($0) files changed" } ?? "Files changed")
+                                .foregroundStyle(.ink)
+                            if let said = yourReview(d) {
+                                Text(said).font(.subheadline).foregroundStyle(.dim)
+                            }
+                        }
+                        Spacer(minLength: 8)
+                        if let a = d.additions, let r = d.deletions {
+                            (Text("+\(a)").foregroundStyle(Color.ok) + Text(" −\(r)").foregroundStyle(Color.bad))
+                                .font(.subheadline.monospacedDigit())
+                        }
+                    }
+                }
+            }
+            if let commits = store.commits, !commits.isEmpty {
+                NavigationLink {
+                    PullCommitsView(commits: commits)
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Image(glyph: .commit).foregroundStyle(.dim)
+                        Text(commits.count == 1 ? "1 commit" : "\(commits.count) commits").foregroundStyle(.ink)
+                        Spacer(minLength: 8)
+                        if let last = commits.last, !ago(last.at).isEmpty {
+                            Text(ago(last.at)).font(.subheadline).foregroundStyle(.dim)
+                        }
+                    }
+                }
+            }
+            if drafts.review != nil {
+                NavigationLink {
+                    CanvasForm {
+                        DraftsSection(detail: d, pull: pull, tracker: stored, store: drafts, pullStore: store)
+                    }
+                    .navigationTitle("Review Drafts")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar(.hidden, for: .tabBar)
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Image(glyph: .review).foregroundStyle(.dim)
+                        Text("Review drafts").foregroundStyle(.ink)
+                        Spacer(minLength: 8)
+                        Text("\(drafts.kept.count)").font(.subheadline.monospacedDigit()).foregroundStyle(.dim)
+                    }
+                }
+            }
+        } header: {
+            Text("Changes")
+        }
+    }
+
+    /// Where your own review stands, under the files, as GitHub's app says it.
+    private func yourReview(_ d: PullDetail) -> String? {
+        switch d.myVote {
+        case "approved": "You approved these changes"
+        case "suggestions": "You approved with suggestions"
+        case "changes-requested": "You asked for changes"
+        case "waiting": "You're waiting for the author"
+        case "rejected": "You rejected these changes"
+        default: nil
+        }
+    }
+
+    // MARK: Where it stands
+
+    @ViewBuilder
+    private func status(_ d: PullDetail) -> some View {
+        Section {
+            reviews(d)
+            if !d.checks.isEmpty { checks(d) }
+            if let m = d.merging { mergeRows(d, m) }
+        } header: {
+            Text("Status")
+        }
+    }
+
+    @ViewBuilder
+    private func reviews(_ d: PullDetail) -> some View {
+        let verdicts = d.reviewers.map(\.verdict)
+        let (glyph, color): (Glyph, Color) =
+            verdicts.contains { ["changes-requested", "rejected"].contains($0) } ? (.failing, Color.bad)
+            : !verdicts.isEmpty && verdicts.allSatisfy { ["approved", "suggestions"].contains($0) } ? (.passing, Color.ok)
+            : (.pending, Color.attention)
+        let approved = verdicts.filter { ["approved", "suggestions"].contains($0) }.count
+        StatusSummary(glyph: glyph, color: color, title: "Reviews",
+                      detail: d.reviewers.isEmpty ? "No reviewers" : "\(approved) of \(d.reviewers.count) approved",
+                      open: d.reviewers.isEmpty ? nil : $showReviewers)
+        if showReviewers {
+            ForEach(Array(d.reviewers.enumerated()), id: \.offset) { _, r in
+                HStack(spacing: 10) {
+                    Image(glyph: verdictGlyph(r.verdict))
+                        .foregroundStyle(verdictColor(r.verdict))
+                        .frame(width: 22)
+                    ProjectMonogram(name: r.who.name, size: 26)
+                    Text(r.who.me ? "\(r.who.name) (you)" : r.who.name).foregroundStyle(.ink).lineLimit(1)
+                    if r.required { WordChip("required") }
+                    Spacer(minLength: 8)
+                    Text(verdictSaid(r.verdict)).font(.footnote).foregroundStyle(verdictColor(r.verdict)).lineLimit(1)
+                }
+                .padding(.leading, 34)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        if !d.offers.isEmpty {
+            Button { voting = true } label: {
+                Text(d.myVote == nil ? "Review Changes" : "Change Your Review").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .padding(.leading, 34)
+            .disabled(busy != nil)
+        }
+    }
+
+    @ViewBuilder
+    private func checks(_ d: PullDetail) -> some View {
+        let failing = d.checks.filter { $0.state == "failing" }.count
+        let pending = d.checks.filter { $0.state == "pending" }.count
+        let passing = d.checks.filter { $0.state == "passing" }.count
+        StatusSummary(glyph: failing > 0 ? .failing : pending > 0 ? .pending : .passing,
+                      color: failing > 0 ? Color.bad : pending > 0 ? Color.working : Color.ok,
+                      title: "Checks",
+                      detail: failing > 0 ? "\(failing) failing" : pending > 0 ? "\(pending) in progress"
+                          : "\(passing) passed",
+                      open: $showChecks)
+        if showChecks {
+            // Failing first: what needs looking at.
+            let order = ["failing": 0, "pending": 1, "passing": 2]
+            ForEach(Array(d.checks.sorted { (order[$0.state] ?? 3) < (order[$1.state] ?? 3) }.enumerated()),
+                    id: \.offset) { _, c in
+                HStack(spacing: 10) {
+                    Image(glyph: checkIcon(c.state)).foregroundStyle(checkColor(c.state)).frame(width: 22)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(c.name).font(.callout).foregroundStyle(.ink).lineLimit(1)
+                        if let detail = c.detail, !detail.isEmpty {
+                            Text(detail).font(.caption).foregroundStyle(.dim).lineLimit(1)
+                        }
+                    }
+                    if c.required { WordChip("required") }
+                    Spacer()
+                    if let url = c.url.flatMap(URL.init(string:)) {
+                        Button { openURL(url) } label: { Image(systemName: "arrow.up.right.square") }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Open \(c.name)")
+                    }
+                }
+                .padding(.leading, 34)
+            }
+        }
+    }
+
+    /// Whether it can merge, and the button that merges it: the forge's
+    /// first way of merging on it, with the others behind the gear.
+    @ViewBuilder
+    private func mergeRows(_ d: PullDetail, _ m: PullMerging) -> some View {
+        let words = MergeWords(kind: d.kind)
+        let (glyph, color, title, said): (Glyph, Color, String, String) =
+            d.state != "open" ? (.merge, Color.dim, d.state == "merged" ? "Merged" : "Closed", "Nothing left to merge.")
+            : d.draft ? (.pending, Color.dim, "Draft", "A draft can't be merged until it's published.")
+            : d.conflicts ? (.failing, Color.warn, "This branch has conflicts", "It conflicts with \(d.base), so it can't merge as it stands.")
+            : m.auto != nil ? (.autoMerge, Color.ok, words.isSet, autoSaid(m, words))
+            : m.methods.isEmpty ? (.pending, Color.dim, "Can't be merged from here", "This account can't merge it.")
+            : (.passing, Color.ok, "Ready to merge", "This branch has no conflicts with \(d.base).")
+        StatusSummary(glyph: glyph, color: color, title: title, detail: nil, open: nil, busy: busy == "merge",
+                      subtitle: said)
+        if d.state == "open", !d.draft, let first = m.methods.first {
+            HStack(spacing: 10) {
+                Button { confirming = first } label: {
+                    // Text, not a Label: in a list row the label's icon is
+                    // laid out but not drawn, which pushes the title off centre.
+                    Text(words.method(first)).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                Button { merging = .now } label: {
+                    Image(systemName: "gearshape")
+                }
+                .buttonStyle(.bordered)
+                .accessibilityLabel("Merge Options")
+            }
+            .padding(.leading, 34)
+            .disabled(busy != nil)
+            .listRowSeparator(.hidden, edges: .top)
+            if m.auto != nil {
+                Button(words.cancel, systemImage: "xmark.circle", role: .destructive) { cancelling = true }
+                    .padding(.leading, 34)
+                    .disabled(busy != nil)
+            } else if m.canAuto {
+                Button(words.auto, glyph: .autoMerge) { merging = .auto }
+                    .padding(.leading, 34)
+                    .disabled(busy != nil)
+            }
+        }
+    }
+
+    private func autoSaid(_ m: PullMerging, _ words: MergeWords) -> String {
+        guard let auto = m.auto else { return "" }
+        let parts = [auto.by.map { "by \($0.me ? "you" : $0.name)" },
+                     auto.method.map(words.method),
+                     auto.deleteBranch ? "deletes the branch" : nil].compactMap { $0 }
+        return parts.isEmpty ? "It merges once it can." : parts.joined(separator: " · ")
+    }
+
+    /// Merging with the big button merges at once, the forge's first way,
+    /// with the head it was read at so a push since is refused; the gear
+    /// asks which way first.
+    private func merge(_ mode: MergeSheet.Mode, how: String, deleteBranch: Bool, _ m: PullMerging) {
+        change("merge") {
+            switch mode {
+            case .now:
+                try await TrackerCore.pullMerge($0, repo: pull.repo, id: pull.id, how: how, head: m.head,
+                                                deleteBranch: deleteBranch)
+            case .auto:
+                try await TrackerCore.pullAutoMerge($0, repo: pull.repo, id: pull.id, how: how,
+                                                    deleteBranch: deleteBranch)
+            }
+        }
+    }
+
+    // MARK: What was said
+
+    @ViewBuilder
+    private func conversation(_ d: PullDetail) -> some View {
+        let threads = d.conversation.filter(\.isThread)
+        let resolved = threads.filter(\.resolved).count
+        let shown = hideResolved ? d.conversation.filter { !$0.resolved } : d.conversation
+        Section {
+            if d.older > 0 {
+                Text("\(d.older) older thread\(d.older == 1 ? "" : "s") not shown").font(.caption).foregroundStyle(.dim)
+            }
+            if d.conversation.isEmpty {
+                Text("Nothing said yet").foregroundStyle(.dim)
+            } else if shown.isEmpty {
+                Text("Every thread is resolved").foregroundStyle(.dim)
+            }
+            ForEach(shown, id: \.rowKey) { t in
+                PullEntryRow(thread: t, store: store, writing: writing,
+                             quote: t.isThread ? nil : { quote($0) },
+                             show: t.path.map { path in { spot = FileSpot(path: path, line: t.line) } })
+            }
+        } header: {
+            HStack {
+                Text("Conversation")
+                if !threads.isEmpty {
+                    Text("· \(threads.count - resolved) open").foregroundStyle(.dim)
+                }
+                Spacer()
+                if resolved > 0 {
+                    Button(hideResolved ? "Show Resolved" : "Hide Resolved") { hideResolved.toggle() }
+                        .font(.caption)
+                        .textCase(nil)
+                }
+            }
         }
     }
 
@@ -301,86 +635,6 @@ struct PullView: View {
         }
     }
 
-    @ViewBuilder
-    private func conversation(_ d: PullDetail) -> some View {
-        Section("Description") {
-            if d.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Text("No description").foregroundStyle(.dim)
-            } else {
-                MarkdownText(text: d.body)
-            }
-        }
-        if !d.checks.isEmpty {
-            Section("Checks") {
-                ForEach(Array(d.checks.enumerated()), id: \.offset) { _, c in
-                    HStack {
-                        Image(glyph: checkIcon(c.state)).foregroundStyle(checkColor(c.state))
-                        Text(c.name).font(.callout).foregroundStyle(.ink)
-                        if c.required { WordChip("required") }
-                        Spacer()
-                        if let url = c.url.flatMap(URL.init(string:)) {
-                            Button { openURL(url) } label: { Image(systemName: "arrow.up.right.square") }.buttonStyle(.borderless)
-                        }
-                    }
-                }
-            }
-        }
-        if !d.reviewers.isEmpty {
-            Section("Reviewers") {
-                ForEach(Array(d.reviewers.enumerated()), id: \.offset) { _, r in
-                    HStack(spacing: 8) {
-                        ProjectMonogram(name: r.who.name, size: 22)
-                        Text(r.who.me ? "\(r.who.name) (you)" : r.who.name).foregroundStyle(.ink).lineLimit(1)
-                        if r.required { WordChip("required") }
-                        Spacer(minLength: 8)
-                        Text(verdictSaid(r.verdict))
-                            .font(.footnote)
-                            .foregroundStyle(verdictColor(r.verdict))
-                    }
-                }
-            }
-        }
-        if let m = d.merging { mergeSection(d, m) }
-        let threads = d.conversation.filter(\.isThread)
-        let resolved = threads.filter(\.resolved).count
-        let shown = hideResolved ? d.conversation.filter { !$0.resolved } : d.conversation
-        Section {
-            if d.older > 0 {
-                Text("\(d.older) older thread\(d.older == 1 ? "" : "s") not shown").font(.caption).foregroundStyle(.dim)
-            }
-            if d.conversation.isEmpty {
-                Text("Nothing said yet").foregroundStyle(.dim)
-            } else if shown.isEmpty {
-                Text("Every thread is resolved").foregroundStyle(.dim)
-            }
-            ForEach(shown, id: \.rowKey) { t in
-                PullEntryRow(thread: t, store: store, writing: writing,
-                             quote: t.isThread ? nil : { quote($0) },
-                             show: t.path.map { path in { spot = FileSpot(path: path, line: t.line) } })
-            }
-            CommentBox(prompt: "Comment (Markdown)", text: $draft, busy: busy == "comment", focus: $composing) {
-                let body = draft
-                change("comment") {
-                    try await TrackerCore.pullComment($0, repo: pull.repo, id: pull.id, body: body, thread: nil)
-                    await MainActor.run { draft = "" }
-                }
-            }
-        } header: {
-            HStack {
-                Text("Conversation")
-                if !threads.isEmpty {
-                    Text("· \(threads.count - resolved) open").foregroundStyle(.dim)
-                }
-                Spacer()
-                if resolved > 0 {
-                    Button(hideResolved ? "Show Resolved" : "Hide Resolved") { hideResolved.toggle() }
-                        .font(.caption)
-                        .textCase(nil)
-                }
-            }
-        }
-    }
-
     /// GitHub has no replies to a comment on the pull request itself, so the
     /// way to answer one is the forge's own: quote it in a new one.
     private func quote(_ c: PullComment) {
@@ -388,60 +642,7 @@ struct PullView: View {
             .split(separator: "\n", omittingEmptySubsequences: false)
             .map { $0.isEmpty ? ">" : "> \($0)" }
             .joined(separator: "\n")
-        let now = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        draft = (now.isEmpty ? "" : now + "\n\n") + quoted + "\n\n"
-        composing = true
-    }
-
-    @ViewBuilder
-    private func mergeSection(_ d: PullDetail, _ m: PullMerging) -> some View {
-        let words = MergeWords(kind: d.kind)
-        Section {
-            if let auto = m.auto {
-                VStack(alignment: .leading, spacing: 3) {
-                    Label(words.isSet, glyph: .autoMerge).foregroundStyle(Color.ok)
-                    let parts = [auto.by.map { "by \($0.me ? "you" : $0.name)" },
-                                 auto.method.map(words.method),
-                                 auto.deleteBranch ? "deletes the branch" : nil].compactMap { $0 }
-                    if !parts.isEmpty {
-                        Text(parts.joined(separator: " · ")).font(.caption).foregroundStyle(.dim)
-                    }
-                }
-                Button(words.cancel, systemImage: "xmark.circle", role: .destructive) { cancelling = true }
-                    .disabled(busy != nil)
-            }
-            if d.draft {
-                Text("A draft can't be merged until it's published.").font(.callout).foregroundStyle(.dim)
-            } else if m.methods.isEmpty {
-                Text("This account can't merge it.").font(.callout).foregroundStyle(.dim)
-            } else {
-                if d.conflicts {
-                    Label("It conflicts with \(d.base), so it can't merge as it stands.", glyph: .warning)
-                        .font(.callout).foregroundStyle(Color.warn)
-                }
-                HStack {
-                    // Text, not a Label: in a list row the label's icon is
-                    // laid out but not drawn, which pushes the title off centre.
-                    Button { merging = .now } label: {
-                        Text(words.now).frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    if m.auto == nil, m.canAuto {
-                        Button { merging = .auto } label: {
-                            Text(words.autoShort).frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                }
-                .disabled(busy != nil)
-            }
-        } header: {
-            HStack {
-                Text(words.section)
-                Spacer()
-                if busy == "merge" { Spinner().foregroundStyle(Color.dim) }
-            }
-        }
+        composing = CommentDraft(text: quoted + "\n\n")
     }
 
     private func checkIcon(_ s: String) -> Glyph {
@@ -470,6 +671,78 @@ struct PullView: View {
         Task {
             do { try await store.act(key) { t, _ in try await work(t) } } catch { failed = error.userMessage }
         }
+    }
+}
+
+/// A comment being written on the pull request, and what it starts with: a
+/// quote of another, or nothing.
+private struct CommentDraft: Identifiable {
+    let id = UUID()
+    let text: String
+}
+
+/// One line of where it stands: a mark in the state's colour, what it is, a
+/// word on it, and, where there is more, folding it open.
+private struct StatusSummary: View {
+    let glyph: Glyph
+    let color: Color
+    let title: String
+    let detail: String?
+    /// Whether what is under it is shown; `nil` when there is nothing under it.
+    let open: Binding<Bool>?
+    var busy = false
+    /// A sentence under the title, as the merge's state has.
+    var subtitle: String?
+
+    var body: some View {
+        HStack(alignment: subtitle == nil ? .center : .firstTextBaseline, spacing: 12) {
+            Image(glyph: glyph).font(.title3).foregroundStyle(color).frame(width: 22)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.body.weight(.semibold)).foregroundStyle(.ink)
+                if let subtitle { Text(subtitle).font(.subheadline).foregroundStyle(.dim) }
+            }
+            Spacer(minLength: 8)
+            if busy { Spinner().foregroundStyle(Color.dim) }
+            if let detail { Text(detail).font(.subheadline).foregroundStyle(.dim).lineLimit(1) }
+            if let open {
+                Image(systemName: "chevron.down")
+                    .font(.footnote.weight(.semibold))
+                    .rotationEffect(.degrees(open.wrappedValue ? 180 : 0))
+                    .foregroundStyle(.dim)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { if let open { withAnimation { open.wrappedValue.toggle() } } }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(open == nil ? [] : .isButton)
+        .accessibilityValue(open.map { $0.wrappedValue ? "Expanded" : "Collapsed" } ?? "")
+    }
+}
+
+/// Where a pull request stands, in the pill a ticket's status is in: open in
+/// green, and a draft, a merged one or a closed one grey.
+private struct StatePill: View {
+    let detail: PullDetail
+
+    var body: some View {
+        let d = detail
+        if d.state != "open" {
+            WordChip(d.state.prefix(1).uppercased() + d.state.dropFirst())
+        } else if d.draft {
+            WordChip("Draft")
+        } else {
+            WordChip("Open", color: Color.ok)
+        }
+    }
+}
+
+/// A reviewer's verdict as a mark.
+private func verdictGlyph(_ v: String) -> Glyph {
+    switch v {
+    case "approved", "suggestions": .passing
+    case "changes-requested", "rejected": .failing
+    case "commented": .comment
+    default: .pending
     }
 }
 
@@ -521,7 +794,7 @@ struct PullEntryRow: View {
                     if t.resolved { WordChip("resolved", color: Color.ok) }
                     if t.outdated { WordChip("outdated") }
                     Spacer()
-                    if [t.id, t.resolve].contains(store.busy) { Spinner().foregroundStyle(Color.dim) }
+                    if let b = store.busy, [t.id, t.resolve].contains(b) { Spinner().foregroundStyle(Color.dim) }
                     if t.resolved {
                         Image(systemName: folded ? "chevron.right" : "chevron.down")
                             .font(.caption2.weight(.semibold))
@@ -632,7 +905,7 @@ func verdictGive(_ v: String) -> String {
 
 /// What each forge calls merging: GitHub merges and auto-merges, Azure DevOps
 /// completes and auto-completes.
-private struct MergeWords {
+struct MergeWords {
     let azure: Bool
 
     init(kind: String) { azure = kind == "azure-dev-ops" }
@@ -656,7 +929,7 @@ private struct MergeWords {
 }
 
 /// Merging now, or once it can: which way, and whether the branch goes.
-private struct MergeSheet: View {
+struct MergeSheet: View {
     enum Mode: String, Identifiable {
         case now, auto
         var id: String { rawValue }
@@ -713,7 +986,7 @@ private struct MergeSheet: View {
 }
 
 /// A review: a verdict from what the tracker offers, and what to say with it.
-private struct VoteSheet: View {
+struct VoteSheet: View {
     let offers: [String]
     let mine: String?
     let give: (String, String) -> Void
@@ -750,93 +1023,6 @@ private struct VoteSheet: View {
     }
 }
 
-/// A pull request's files, as a tree of their folders as on the desktop, each
-/// opening its diff, with how many threads are on it. A folder folds shut
-/// when tapped.
-private struct PullFilesSection: View {
-    let tracker: StoredTracker
-    let pull: PullRequestSummary
-    let store: PullStore
-    @State private var files: PullFiles?
-    @State private var error: String?
-    /// The folders folded shut, by path. Everything starts open: a pull
-    /// request's files are a short list, read top to bottom.
-    @State private var closed: Set<String> = []
-
-    var body: some View {
-        Section {
-            if let files {
-                ForEach(pullFileRows(pullFileTree(files.files), closed: closed)) { row in
-                    if let f = row.node.file {
-                        fileRow(f, files: files).padding(.leading, indent(row.depth))
-                    } else {
-                        folderRow(row.node).padding(.leading, indent(row.depth))
-                    }
-                }
-                if files.truncated { Text("Only the first files are listed.").font(.caption).foregroundStyle(.dim) }
-            } else if let error {
-                Text(error).foregroundStyle(Color.bad).font(.callout)
-            } else {
-                WaitingRow()
-            }
-        }
-        .task {
-            do { files = try await TrackerCore.pullFiles(tracker, repo: pull.repo, id: pull.id) } catch {
-                self.error = error.userMessage
-            }
-        }
-    }
-
-    private func indent(_ depth: Int) -> CGFloat { CGFloat(depth) * 14 }
-
-    private func folderRow(_ node: PullFileNode) -> some View {
-        let open = !closed.contains(node.path)
-        return Button {
-            if open { closed.insert(node.path) } else { closed.remove(node.path) }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.semibold))
-                    .rotationEffect(.degrees(open ? 90 : 0))
-                    .foregroundStyle(.dim)
-                    .frame(width: 16)
-                Image(glyph: .folder).foregroundStyle(.dim)
-                Text(node.name).font(.callout).foregroundStyle(.ink).lineLimit(1).truncationMode(.head)
-                Spacer()
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Folder \(node.name)")
-        .accessibilityValue(open ? "Expanded" : "Collapsed")
-    }
-
-    private func fileRow(_ f: PullFile, files: PullFiles) -> some View {
-        let threads = store.threads(on: f.path)
-        let open = threads.filter { !$0.resolved }.count
-        return NavigationLink {
-            PullFileDiffView(tracker: tracker, pull: pull, store: store, files: files, file: f)
-                .toolbar(.hidden, for: .tabBar)
-        } label: {
-            HStack {
-                ChangeRow(file: ChangedFile(path: f.path, change: f.change), showsFolder: false)
-                Spacer()
-                if !threads.isEmpty {
-                    Label("\(open > 0 ? open : threads.count)", glyph: .reviewComment)
-                        .labelStyle(.titleAndIcon)
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(open > 0 ? Color.warn : Color.dim)
-                        .accessibilityLabel("\(threads.count) threads, \(open) open")
-                }
-                if let a = f.additions, let d = f.deletions {
-                    (Text("+\(a)").foregroundStyle(Color.ok) + Text(" −\(d)").foregroundStyle(Color.bad))
-                        .font(.caption.monospacedDigit())
-                }
-            }
-        }
-    }
-}
-
 /// The file a thread is on, opened from the conversation: its files read to
 /// find it, then its diff at the thread's line.
 private struct PullFileAtPath: View {
@@ -867,7 +1053,7 @@ private struct PullFileAtPath: View {
 /// One file of a pull request, both sides as one column, drawn as the
 /// session's diff is: its threads under the lines they are on, and a tap on
 /// a line to start one there.
-private struct PullFileDiffView: View {
+struct PullFileDiffView: View {
     let tracker: StoredTracker
     let pull: PullRequestSummary
     let store: PullStore
@@ -882,10 +1068,8 @@ private struct PullFileDiffView: View {
     @State private var writing = PullWriting()
     /// The threads' sheet's own: its replies are presented from it.
     @State private var listed = PullWriting()
-    @State private var commenting: UnifiedDiff.Line?
-    @State private var draft = ""
+    @State private var commenting: LineTarget?
     @State private var listing = false
-    @FocusState private var typing: Bool
     @AppStorage(DiffModel.hideWhitespaceKey) private var hideWhitespace = true
     @AppStorage("diff.wrap") private var wrap = false
 
@@ -908,10 +1092,11 @@ private struct PullFileDiffView: View {
                         .padding(6)
                         .background(.bar)
                     DiffLines(model: model, jump: $jump, tap: { line in
-                        draft = ""
-                        commenting = line
+                        commenting = LineTarget(file: file, line: line)
                     }) { line, layout in
-                        remarks(line, layout)
+                        PullRemarks(line: line, layout: layout, path: file.path, threads: threads, drafts: drafts) {
+                            listing = true
+                        }
                     }
                     // Compared again, its folds are in other places.
                     .id(hideWhitespace)
@@ -937,57 +1122,15 @@ private struct PullFileDiffView: View {
                 }
             }
         }
-        .sheet(item: $commenting) { line in
-            NavigationStack {
-                Form {
-                    Section {
-                        Text(line.text).font(.caption.monospaced())
-                    } header: {
-                        Text("\(barePath(file.path)):\(line.new ?? line.old ?? 0)\(line.new == nil ? " (as it was)" : "")")
-                    }
-                    Section {
-                        TextField("Comment (Markdown)", text: $draft, axis: .vertical)
-                            .lineLimit(3...10)
-                            .focused($typing)
-                            .onAppear { typing = true }
-                    } footer: {
-                        Text("Starts a thread on this line of the pull request, for everybody on it.")
-                    }
-                    if let drafts, drafts.review != nil {
-                        Section {
-                            Button("Add to the Review", systemImage: "text.badge.plus") { keep(line, in: drafts) }
-                                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        } footer: {
-                            Text("Kept with the review's drafts instead, and published with them.")
-                        }
-                    }
-                }
-                .navigationTitle("Comment")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { commenting = nil } }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Comment") { send(line) }
-                            .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
-                }
+        .sheet(item: $commenting) { target in
+            LineCommentSheet(target: target, drafts: drafts) { body in
+                writing.comment(body, on: target, store: store)
+            } keep: { body in
+                if let drafts { keepDraft(body, on: target, in: drafts) }
             }
-            .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $listing) {
-            NavigationStack {
-                List {
-                    ForEach(threads, id: \.rowKey) { t in
-                        PullEntryRow(thread: t, store: store, writing: listed)
-                    }
-                }
-                .navigationTitle("Threads on \((file.path as NSString).lastPathComponent)")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) { Button("Done") { listing = false } }
-                }
-                .pullWriting(listed, store: store)
-            }
+            PullThreadsSheet(file: file, store: store, writing: listed)
         }
         .pullWriting(writing, store: store)
         .task {
@@ -1005,72 +1148,6 @@ private struct PullFileDiffView: View {
             guard let diff else { return }
             model = DiffModel(original: diff.original, modified: diff.modified, hideWhitespace: hideWhitespace)
             jump = nil
-        }
-    }
-
-    /// The line written about, as a draft of your own in the review.
-    private func keep(_ line: UnifiedDiff.Line, in drafts: DraftsStore) {
-        let body = draft
-        commenting = nil
-        Task {
-            await drafts.change(.add(path: barePath(file.path), line: line.new ?? line.old ?? 0,
-                                     side: line.new == nil ? "old" : "new", body: body))
-        }
-    }
-
-    private func send(_ line: UnifiedDiff.Line) {
-        let body = draft
-        // A line the pull request removes is only on the side it was.
-        let on = PullLine(path: file.path, line: line.new ?? line.old ?? 0, old: line.new == nil)
-        commenting = nil
-        writing.run(store, "line") { t, pull in
-            try await TrackerCore.pullLineComment(t, repo: pull.repo, id: pull.id, body: body, on: on)
-        }
-    }
-
-    /// The threads on a line, under it: both forges count a thread's line on
-    /// the file as it is now, unless it is on one the pull request removes.
-    /// Tapped, they open in full, where they are replied to.
-    @ViewBuilder
-    private func remarks(_ line: UnifiedDiff.Line, _ layout: DiffLayout) -> some View {
-        let here = line.new.map { n in threads.filter { $0.line == n } } ?? []
-        // A draft under the last of its lines, on the side it is on.
-        let filed = (drafts?.drafts(on: file.path) ?? []).filter { d in
-            let at = d.endLine ?? d.line
-            return d.side == "old" ? (line.new == nil && line.old == at) : (line.new != nil && line.new == at)
-        }
-        ForEach(filed) { d in
-            DraftRemark(draft: d, store: drafts!, wide: wrap)
-                .padding(.leading, layout.indent)
-                .padding(.trailing, 8)
-                .padding(.vertical, 2)
-        }
-        ForEach(here, id: \.rowKey) { t in
-            Button { listing = true } label: {
-                HStack(alignment: .top, spacing: 6) {
-                    Image(glyph: .reviewComment).foregroundStyle(t.resolved ? Color.dim : Color.accentColor)
-                    VStack(alignment: .leading, spacing: 2) {
-                        if let first = t.comments.first {
-                            Text("\(first.author?.name ?? "Someone")\(t.comments.count > 1 ? " · \(t.comments.count) comments" : "")\(t.resolved ? " · resolved" : "")")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.dim)
-                            Text(first.body)
-                                .font(.caption)
-                                .lineLimit(t.resolved ? 1 : 4)
-                        }
-                    }
-                    // A width of its own when the diff scrolls sideways:
-                    // there is no edge for the text to wrap at.
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: wrap ? .infinity : 260, alignment: .leading)
-                }
-                .padding(6)
-                .background((t.resolved ? Color.dim : Color.accentColor).opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
-            }
-            .buttonStyle(.plain)
-            .padding(.leading, layout.indent)
-            .padding(.trailing, 8)
-            .padding(.vertical, 2)
         }
     }
 }

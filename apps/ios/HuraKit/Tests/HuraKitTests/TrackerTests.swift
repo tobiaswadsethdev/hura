@@ -73,6 +73,19 @@ struct TrackerCoreTests {
         #expect(sessionPull(elsewhere, in: pulls) == nil)
     }
 
+    /// A pull request's commits as hura-core writes them.
+    @Test func readsAPullRequestsCommits() throws {
+        let json = #"""
+        [{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","title":"Blocket as a channel","body":"DATA-482",
+          "author":"anton","at":"2026-12-15T10:00:00Z","url":"https://github.com/o/r/commit/a"},
+         {"sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","title":"Fix it","body":"","author":null,"at":null,"url":null}]
+        """#
+        let commits = try JSONDecoder().decode([PullCommit].self, from: Data(json.utf8))
+        #expect(commits.map(\.title) == ["Blocket as a channel", "Fix it"])
+        #expect(commits[0].id == commits[0].sha)
+        #expect(commits[1].author == nil)
+    }
+
     /// A pull request as hura-core writes one, yours unless `mine` says not,
     /// with `conversation` as its threads.
     private func pullDetail(_ conversation: String, mine: Bool = true, author: String = "Tobias") throws -> PullDetail {

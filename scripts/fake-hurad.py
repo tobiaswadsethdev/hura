@@ -994,7 +994,7 @@ def pull_detail(n):
             "url": p["url"], "state": "open", "draft": p["draft"], "conflicts": p["conflicts"], "fork": False,
             "author": me if mine else sam, "branch": p["branch"], "base": "main", "created": iso(40), "updated": p["updated"],
             "body": "Rounds the total once, after tax, instead of each line before it.\n\n- `cart.total()` sums unrounded lines\n- tests for 7 × $0.33 with 25% VAT",
-            "additions": 48, "deletions": 12, "changed_files": 3,
+            "additions": 48, "deletions": 12, "changed_files": 6,
             "checks": [{"name": "build", "state": "passing", "url": None, "detail": None, "required": True},
                        {"name": "test (ubuntu)", "state": p["checks"], "url": None, "detail": None, "required": True},
                        {"name": "lint", "state": "skipped", "url": None, "detail": None, "required": False}],
@@ -1017,6 +1017,26 @@ pull_files = {"repo": "acme/storefront", "base": "main", "head": "4f1c2ab9", "tr
                         {"path": "src/checkout/steps/payment.ts", "old_path": None, "change": "modified", "additions": 4, "deletions": 3},
                         {"path": "src/checkout/steps/receipt.ts", "old_path": "src/receipt.ts", "change": "renamed", "additions": 0, "deletions": 0},
                         {"path": "README.md", "old_path": None, "change": "modified", "additions": 1, "deletions": 0}]}
+pull_commits = [
+    {"sha": "1" * 40, "title": "Search: debounce the filter input", "body": "Rounds the total once, after tax.",
+     "author": "sam", "at": iso(30), "url": "https://github.com/acme/storefront/commit/" + "1" * 40},
+    {"sha": "2" * 40, "title": "Tests for 7 × $0.33 with 25% VAT", "body": "", "author": "sam", "at": iso(26),
+     "url": "https://github.com/acme/storefront/commit/" + "2" * 40},
+    {"sha": "3" * 40, "title": "Review: round with Math.round, not toFixed", "body": "", "author": "tobias", "at": iso(4),
+     "url": "https://github.com/acme/storefront/commit/" + "3" * 40}]
+def pull_file(f):
+    """Both sides of one of `pull_files`: a few lines changed in the middle
+    of each, nothing on one side of an added file."""
+    path = f.get("path", "")
+    lines = [f"// {path}", "import { round } from './money';", ""] + \
+        [f"export const step{i} = (total: number) => round(total * {i});" for i in range(1, 25)]
+    after = list(lines)
+    after[10] = "export const step8 = (total: number) => round(total * 8, 2); // rounds once, after tax"
+    after.insert(12, "// a line this pull request adds")
+    after[-3] = after[-3].replace("round(", "Math.round(")
+    added = f.get("change") == "added"
+    return {"path": path, "original": "" if added else "\n".join(lines) + "\n", "modified": "\n".join(after) + "\n",
+            "original_label": f.get("old_path") or path, "modified_label": path, "binary": False}
 def cloud(method, path, body):
     if path == "/v1/sign-in/email": return {}
     if path in ("/v1/sign-in/email/verify", "/v1/token"):
@@ -1037,6 +1057,8 @@ def cloud(method, path, body):
         if op == "transitions": return {"ok": transitions}
         if op == "pull": return {"ok": pull_detail(body.get("id"))}
         if op == "pull_files": return {"ok": pull_files}
+        if op == "pull_file": return {"ok": pull_file((body.get("file") or {}))}
+        if op == "pull_commits": return {"ok": pull_commits}
         return {"error": f"the fake cloud has no {body.get('op')}"}
     return {}
 

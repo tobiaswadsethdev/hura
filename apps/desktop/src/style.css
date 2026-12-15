@@ -2473,6 +2473,7 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 .pull-size { flex: none; font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; }
 .pull-size .added { color: var(--ok); }
 .pull-size .removed { color: var(--bad); }
+.pull-size .files { color: var(--dim); }
 
 /* The tabs, kept in view while the panel scrolls under them. */
 .pull-tabs {

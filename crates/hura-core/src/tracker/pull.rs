@@ -509,6 +509,132 @@ pub fn pull_files(stored: &Stored, repo: &str, id: &str) -> Result<PullFiles, St
     }
 }
 
+/// One commit on a pull request's branch.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullCommit {
+    pub sha: String,
+    /// The message's first line.
+    pub title: String,
+    /// The rest of it, trimmed: empty for a one-line message.
+    pub body: String,
+    /// Who wrote it: their login on GitHub where the forge knows the
+    /// account, and the name in the commit otherwise.
+    pub author: Option<String>,
+    /// When it was written, as the forge says it.
+    pub at: Option<String>,
+    /// The commit's page on the forge.
+    pub url: Option<String>,
+}
+
+/// How many commits are read: a pull request of more than this is rare, and
+/// the forge shows the rest.
+const COMMITS: u32 = 100;
+
+/// The commits a pull request is made of, oldest first.
+pub fn pull_commits(stored: &Stored, repo: &str, id: &str) -> Result<Vec<PullCommit>, String> {
+    let (source, token) = connect(stored, id)?;
+    match source.kind {
+        Kind::GitHub => {
+            let (owner, name) = github_repo(repo)?;
+            let list = get(
+                &format!(
+                    "{}/repos/{owner}/{name}/pulls/{}/commits?per_page={COMMITS}",
+                    github_api(source),
+                    number(id)?
+                ),
+                &format!("Bearer {token}"),
+                &[],
+            )?;
+            Ok(parse_github_commits(&list))
+        }
+        Kind::AzureDevOps => {
+            let auth = azure_auth(token);
+            let pr = azure_pull(source, &auth, id)?;
+            let at = AzureAt::of(source, &pr)?;
+            let list = get(
+                &at.pull_url(id, "commits", &format!("&$top={COMMITS}")),
+                &auth,
+                &[],
+            )?;
+            // A commit's page is under its repository's, which the pull
+            // request's own record gives.
+            let web = pr
+                .get("repository")
+                .map(|r| string(r, "webUrl"))
+                .filter(|w| w.starts_with("https://"));
+            Ok(parse_azure_commits(&list, web.as_deref()))
+        }
+        Kind::Jira | Kind::Fizzy => unreachable!("connect refuses trackers without pull requests"),
+    }
+}
+
+/// A message as a title and what is under it.
+fn split_message(message: &str) -> (String, String) {
+    let message = message.trim();
+    match message.split_once('\n') {
+        Some((title, body)) => (title.trim().to_string(), body.trim().to_string()),
+        None => (message.to_string(), String::new()),
+    }
+}
+
+/// `GET /repos/{repo}/pulls/{n}/commits`, which lists them oldest first.
+fn parse_github_commits(list: &Value) -> Vec<PullCommit> {
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| {
+            let sha = string(c, "sha");
+            if !is_sha(&sha) {
+                return None;
+            }
+            let commit = c.get("commit")?;
+            let (title, body) = split_message(&string(commit, "message"));
+            let written = commit.get("author");
+            Some(PullCommit {
+                author: c
+                    .get("author")
+                    .and_then(|a| text_of(a, "login"))
+                    .or_else(|| written.and_then(|a| text_of(a, "name"))),
+                at: written.and_then(|a| text_of(a, "date")),
+                url: text_of(c, "html_url"),
+                sha,
+                title,
+                body,
+            })
+        })
+        .collect()
+}
+
+/// `…/pullRequests/{id}/commits`, which lists them newest first. A long
+/// message comes cut short there (`commentTruncated`); the title is whole.
+fn parse_azure_commits(list: &Value, web: Option<&str>) -> Vec<PullCommit> {
+    let mut out: Vec<PullCommit> = list
+        .get("value")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|c| {
+            let sha = string(c, "commitId");
+            if !is_sha(&sha) {
+                return None;
+            }
+            let (title, body) = split_message(&string(c, "comment"));
+            let written = c.get("author");
+            Some(PullCommit {
+                author: written.and_then(|a| text_of(a, "name")),
+                at: written.and_then(|a| text_of(a, "date")),
+                url: web.map(|w| format!("{}/commit/{sha}", w.trim_end_matches('/'))),
+                sha,
+                title,
+                body,
+            })
+        })
+        .collect();
+    out.reverse();
+    out
+}
+
 /// Both sides of one file, for the diff editor.
 ///
 /// `repo`, `base` and `head` are what [`pull_files`] answered with. A side
@@ -3294,6 +3420,56 @@ mod tests {
         assert_eq!(
             azure_completion(PullMerge::RebaseMerge, false)["mergeStrategy"],
             "rebaseMerge"
+        );
+    }
+
+    #[test]
+    fn commits_read_oldest_first_with_a_title_and_the_rest() {
+        let sha = |c: char| c.to_string().repeat(40);
+        let github = json!([
+            { "sha": sha('a'), "html_url": "https://github.com/o/r/commit/a",
+              "author": { "login": "anton" },
+              "commit": { "message": "Blocket as a channel\n\nDATA-482\n", "author": { "name": "Anton N", "date": "2026-12-15T10:00:00Z" } } },
+            { "sha": sha('b'), "author": null,
+              "commit": { "message": "Fix it", "author": { "name": "Someone", "date": "2026-12-15T11:00:00Z" } } },
+            { "sha": "not a sha", "commit": { "message": "x" } }
+        ]);
+        let got = parse_github_commits(&github);
+        assert_eq!(got.len(), 2, "one that is not a commit is left out");
+        assert_eq!(
+            (got[0].title.as_str(), got[0].body.as_str()),
+            ("Blocket as a channel", "DATA-482")
+        );
+        assert_eq!(
+            got[0].author.as_deref(),
+            Some("anton"),
+            "the login, where GitHub knows the account"
+        );
+        assert_eq!(got[1].author.as_deref(), Some("Someone"));
+        assert_eq!(got[1].body, "");
+        assert_eq!(got[1].url, None);
+
+        let azure = json!({ "value": [
+            { "commitId": sha('d'), "comment": "Second", "author": { "name": "Ada", "date": "2026-12-15T11:00:00Z" } },
+            { "commitId": sha('c'), "comment": "First\nmore", "author": { "name": "Ada", "date": "2026-12-15T10:00:00Z" } }
+        ] });
+        let got = parse_azure_commits(
+            &azure,
+            Some("https://dev.azure.com/contoso/Shop/_git/Store/"),
+        );
+        assert_eq!(
+            got.iter().map(|c| c.title.as_str()).collect::<Vec<_>>(),
+            ["First", "Second"]
+        );
+        assert_eq!(
+            got[0].url.as_deref(),
+            Some(
+                format!(
+                    "https://dev.azure.com/contoso/Shop/_git/Store/commit/{}",
+                    sha('c')
+                )
+                .as_str()
+            )
         );
     }
 

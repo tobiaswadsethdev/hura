@@ -115,23 +115,7 @@ struct DiffLines<Below: View>: View {
             ScrollViewReader { reader in
                 ScrollView(wrap ? .vertical : [.vertical, .horizontal]) {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(model.pieces) { piece in
-                            switch piece {
-                            case let .lines(lines):
-                                ForEach(lines) { line in row(line, layout) }
-                            case let .folded(count, from):
-                                if unfolded.contains(from) {
-                                    ForEach(model.all[from..<(from + count)]) { line in row(line, layout) }
-                                } else {
-                                    Button("⋯ \(count) unchanged line\(count == 1 ? "" : "s")") { unfolded.insert(from) }
-                                        .font(.caption)
-                                        .padding(.vertical, 6)
-                                        .padding(.leading, 10)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .background(Color.secondary.opacity(0.08))
-                                }
-                            }
-                        }
+                        DiffRows(model: model, layout: layout, unfolded: $unfolded, tap: tap, below: below)
                     }
                     // A width the rows can fill: the longest line's when it
                     // scrolls sideways, the screen's when it wraps. Without
@@ -168,6 +152,38 @@ struct DiffLines<Below: View>: View {
             withAnimation { reader.scrollTo(target, anchor: UnitPoint(x: 0, y: 0.2)) }
         }
     }
+}
+
+/// A diff's rows, for a stack to hold: one file's own screen holds them in a
+/// scroll of its own, and a pull request's changes hold every file's in one.
+struct DiffRows<Below: View>: View {
+    let model: DiffModel
+    let layout: DiffLayout
+    /// The runs of unchanged lines opened, by where each starts.
+    @Binding var unfolded: Set<Int>
+    var tap: ((UnifiedDiff.Line) -> Void)?
+    @ViewBuilder var below: (UnifiedDiff.Line, DiffLayout) -> Below
+    @AppStorage("diff.wrap") private var wrap = false
+
+    var body: some View {
+        ForEach(model.pieces) { piece in
+            switch piece {
+            case let .lines(lines):
+                ForEach(lines) { line in row(line) }
+            case let .folded(count, from):
+                if unfolded.contains(from) {
+                    ForEach(model.all[from..<(from + count)]) { line in row(line) }
+                } else {
+                    Button("⋯ \(count) unchanged line\(count == 1 ? "" : "s")") { unfolded.insert(from) }
+                        .font(.caption)
+                        .padding(.vertical, 6)
+                        .padding(.leading, 10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.secondary.opacity(0.08))
+                }
+            }
+        }
+    }
 
     private func attributed(_ line: UnifiedDiff.Line) -> AttributedString {
         let text = DiffLayout.shown(line.text)
@@ -182,7 +198,7 @@ struct DiffLines<Below: View>: View {
     }
 
     @ViewBuilder
-    private func row(_ line: UnifiedDiff.Line, _ layout: DiffLayout) -> some View {
+    private func row(_ line: UnifiedDiff.Line) -> some View {
         HStack(alignment: .top, spacing: 0) {
             if layout.old {
                 Text(line.old.map(String.init) ?? "").frame(width: layout.gutter, alignment: .trailing).foregroundStyle(.tertiary)
