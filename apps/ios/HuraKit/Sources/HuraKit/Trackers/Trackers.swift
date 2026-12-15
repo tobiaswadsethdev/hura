@@ -690,6 +690,20 @@ public struct PullFiles: Codable, Equatable, Sendable {
     public var truncated: Bool
 }
 
+/// One commit on a pull request's branch (`PullCommit`).
+public struct PullCommit: Codable, Equatable, Identifiable, Sendable {
+    public var sha: String
+    /// The message's first line.
+    public var title: String
+    /// The rest of it: empty for a one-line message.
+    public var body: String
+    public var author: String?
+    public var at: String?
+    /// The commit's page on the forge.
+    public var url: String?
+    public var id: String { sha }
+}
+
 // MARK: Branches
 
 /// The branch a ticket's worktree gets under `prefix`: `prefix/KEY-the-title`,
@@ -805,6 +819,11 @@ extension TrackerCore {
 
     public static func pullFiles(_ t: StoredTracker, repo: String, id: String) async throws -> PullFiles {
         try decode(try await call("pull_files", ["tracker": .string(t.source.name), "repo": .string(repo), "id": .string(id)]), as: PullFiles.self)
+    }
+
+    /// Its commits, oldest first.
+    public static func pullCommits(_ t: StoredTracker, repo: String, id: String) async throws -> [PullCommit] {
+        try decode(try await call("pull_commits", ["tracker": .string(t.source.name), "repo": .string(repo), "id": .string(id)]), as: [PullCommit].self)
     }
 
     public static func pullFile(_ t: StoredTracker, files: PullFiles, file: PullFile) async throws -> FileDiff {

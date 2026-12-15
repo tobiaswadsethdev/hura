@@ -23,6 +23,9 @@ import SwiftUI
     var files: PullFiles?
     /// How many files it changes: the forge's count, or the list's.
     var fileCount: Int? { detail?.changedFiles ?? files?.files.count }
+    /// Its commits, oldest first, once read. `nil` until then, and where
+    /// they could not be: the row for them is left out rather than an error.
+    var commits: [PullCommit]?
     var error: String?
     /// Which change is in flight: `merge`, `vote`, `comment`, `line`, a
     /// thread's or a comment's id.
@@ -44,9 +47,14 @@ import SwiftUI
         // Azure DevOps does not count its files, so the list is read now for
         // the count, and the files tab then has it at once. A failure is the
         // tab's to say, when it is opened.
-        if detail != nil, detail?.changedFiles == nil, files == nil {
-            files = try? await TrackerCore.pullFiles(tracker, repo: pull.repo, id: pull.id)
-        }
+        guard detail != nil else { return }
+        // Both at once, each the forge's request of its own.
+        let wantFiles = detail?.changedFiles == nil && files == nil
+        async let listed: PullFiles? = wantFiles
+            ? try? await TrackerCore.pullFiles(tracker, repo: pull.repo, id: pull.id) : nil
+        async let made = try? await TrackerCore.pullCommits(tracker, repo: pull.repo, id: pull.id)
+        if let f = await listed { files = f }
+        if let c = await made { commits = c }
     }
 
     /// One change, then the pull request read again: the answer to a change
@@ -368,6 +376,20 @@ struct PullView: View {
                         if let a = d.additions, let r = d.deletions {
                             (Text("+\(a)").foregroundStyle(Color.ok) + Text(" −\(r)").foregroundStyle(Color.bad))
                                 .font(.subheadline.monospacedDigit())
+                        }
+                    }
+                }
+            }
+            if let commits = store.commits, !commits.isEmpty {
+                NavigationLink {
+                    PullCommitsView(commits: commits)
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Image(glyph: .commit).foregroundStyle(.dim)
+                        Text(commits.count == 1 ? "1 commit" : "\(commits.count) commits").foregroundStyle(.ink)
+                        Spacer(minLength: 8)
+                        if let last = commits.last, !ago(last.at).isEmpty {
+                            Text(ago(last.at)).font(.subheadline).foregroundStyle(.dim)
                         }
                     }
                 }

@@ -568,3 +568,53 @@ struct PullRemarks: View {
         }
     }
 }
+
+/// A pull request's commits, oldest first, as GitHub's app lists them: each
+/// one's title, then its short hash, who wrote it and when. A tap opens it on
+/// the forge, where its own diff is.
+struct PullCommitsView: View {
+    let commits: [PullCommit]
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        CanvasForm {
+            Section {
+                ForEach(commits) { c in
+                    Button {
+                        if let url = c.url.flatMap(URL.init(string:)) { openURL(url) }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(c.title).font(.body.weight(.medium)).foregroundStyle(.ink).lineLimit(2)
+                            if !c.body.isEmpty {
+                                Text(c.body).font(.footnote).foregroundStyle(.dim).lineLimit(3)
+                            }
+                            HStack(spacing: 6) {
+                                Text(c.sha.prefix(7)).font(.caption.monospaced()).foregroundStyle(.dim)
+                                if let author = c.author {
+                                    ProjectMonogram(name: author, size: 16)
+                                    Text(author).font(.caption.weight(.semibold)).foregroundStyle(.dim).lineLimit(1)
+                                }
+                                Spacer(minLength: 4)
+                                Text(ago(c.at)).font(.caption).foregroundStyle(.dimmer)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(c.url == nil)
+                    .contextMenu {
+                        Button("Copy Hash", systemImage: "doc.on.doc") { UIPasteboard.general.string = c.sha }
+                        Button("Copy Message", systemImage: "text.quote") {
+                            UIPasteboard.general.string = c.body.isEmpty ? c.title : "\(c.title)\n\n\(c.body)"
+                        }
+                        if let url = c.url { Button("Open in the Browser", systemImage: "safari") { browse(url) } }
+                    }
+                }
+            }
+        }
+        .navigationTitle(commits.count == 1 ? "1 Commit" : "\(commits.count) Commits")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
+    }
+}
