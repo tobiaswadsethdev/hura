@@ -18,6 +18,11 @@ import SwiftUI
 /// other way round, without either reading it again for itself.
 @MainActor @Observable final class PullStore {
     var detail: PullDetail?
+    /// The files it changes, once read: by the files tab, or with the pull
+    /// request where the forge does not say how many there are.
+    var files: PullFiles?
+    /// How many files it changes: the forge's count, or the list's.
+    var fileCount: Int? { detail?.changedFiles ?? files?.files.count }
     var error: String?
     /// Which change is in flight: `merge`, `vote`, `comment`, `line`, a
     /// thread's or a comment's id.
@@ -35,6 +40,12 @@ import SwiftUI
             error = nil
         } catch {
             self.error = error.userMessage
+        }
+        // Azure DevOps does not count its files, so the list is read now for
+        // the count, and the files tab then has it at once. A failure is the
+        // tab's to say, when it is opened.
+        if detail != nil, detail?.changedFiles == nil, files == nil {
+            files = try? await TrackerCore.pullFiles(tracker, repo: pull.repo, id: pull.id)
         }
     }
 
@@ -162,6 +173,9 @@ struct PullView: View {
                     }
                     if d.conflicts { WordChip("Conflicts", color: Color.warn) }
                     Spacer(minLength: 0)
+                    if let n = store.fileCount {
+                        Text(n == 1 ? "1 file" : "\(n) files").foregroundStyle(.dim).monospacedDigit()
+                    }
                     if let a = d.additions, let r = d.deletions {
                         Text("+\(a)").foregroundStyle(Color.ok).monospacedDigit()
                         Text("−\(r)").foregroundStyle(Color.bad).monospacedDigit()
@@ -177,7 +191,7 @@ struct PullView: View {
                 }
                 Picker("Show", selection: $tab) {
                     Text("Conversation").tag(0)
-                    Text("Files\(d.changedFiles.map { " · \($0)" } ?? "")").tag(1)
+                    Text("Files\(store.fileCount.map { " · \($0)" } ?? "")").tag(1)
                     if drafts.review != nil { Text("Drafts · \(drafts.kept.count)").tag(2) }
                 }
                 .pickerStyle(.segmented)
@@ -757,7 +771,6 @@ private struct PullFilesSection: View {
     let tracker: StoredTracker
     let pull: PullRequestSummary
     let store: PullStore
-    @State private var files: PullFiles?
     @State private var error: String?
     /// The folders folded shut, by path. Everything starts open: a pull
     /// request's files are a short list, read top to bottom.
@@ -765,7 +778,7 @@ private struct PullFilesSection: View {
 
     var body: some View {
         Section {
-            if let files {
+            if let files = store.files {
                 ForEach(pullFileRows(pullFileTree(files.files), closed: closed)) { row in
                     if let f = row.node.file {
                         fileRow(f, files: files).padding(.leading, indent(row.depth))
@@ -781,8 +794,9 @@ private struct PullFilesSection: View {
             }
         }
         .task {
-            do { files = try await TrackerCore.pullFiles(tracker, repo: pull.repo, id: pull.id) } catch {
-                self.error = error.userMessage
+            // Read again each time the tab is shown, over what was read before.
+            do { store.files = try await TrackerCore.pullFiles(tracker, repo: pull.repo, id: pull.id) } catch {
+                if store.files == nil { self.error = error.userMessage }
             }
         }
     }

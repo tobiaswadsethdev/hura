@@ -174,6 +174,33 @@ export function PullPanel({
     return read();
   }, [read]);
 
+  // How many files it changes. GitHub says so with the pull request and
+  // Azure DevOps does not, so there the list is read now rather than when
+  // the tab is first opened -- which then has it at once.
+  const [listed, setListed] = useState<number | null>(null);
+  const uncounted = detail !== null && detail.changed_files === null;
+  useEffect(() => {
+    if (!uncounted) return;
+    const seenAs = filesKey({ tracker: pull.tracker, repo: pull.repo, id: pull.id });
+    const seen = filesSeen.get(seenAs);
+    if (seen) {
+      setListed(seen.files.length);
+      return;
+    }
+    let live = true;
+    api.pullFiles(pull.tracker, pull.repo, pull.id).then(
+      (f) => {
+        filesSeen.set(seenAs, f);
+        if (live) setListed(f.files.length);
+      },
+      // The tab says why when it is opened; the count is only left out.
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [uncounted, pull.tracker, pull.repo, pull.id]);
+
   /// One change, then the pull request read again, here and in the sidebar.
   const change = async (what: string, run: () => Promise<void>): Promise<boolean> => {
     setWorking(what);
@@ -192,6 +219,7 @@ export function PullPanel({
   };
 
   const d = detail;
+  const fileCount = d?.changed_files ?? listed;
   const forge = pull.kind === "git-hub" ? "GitHub" : "Azure DevOps";
   const Mark = (d?.draft ?? pull.draft) ? PullDraft : PullRequest;
   const state = d?.state ?? "open";
@@ -368,9 +396,19 @@ export function PullPanel({
           <span className="hint">into</span>
           <code title="The branch it merges into">{d?.base ?? pull.base}</code>
         </span>
-        {d?.additions != null && d.deletions != null && (
-          <span className="pull-size" title={`${d.changed_files ?? "?"} files`}>
-            <span className="added">+{d.additions}</span> <span className="removed">−{d.deletions}</span>
+        {(fileCount != null || (d?.additions != null && d.deletions != null)) && (
+          <span className="pull-size">
+            {fileCount != null && (
+              <span className="files">
+                {fileCount} {fileCount === 1 ? "file" : "files"}
+              </span>
+            )}
+            {d?.additions != null && d.deletions != null && (
+              <>
+                {" "}
+                <span className="added">+{d.additions}</span> <span className="removed">−{d.deletions}</span>
+              </>
+            )}
           </span>
         )}
         {d?.created && (
@@ -400,7 +438,7 @@ export function PullPanel({
           [
             ["overview", "Overview", null],
             ["conversation", "Conversation", d ? d.conversation.filter((t) => !t.resolved).length : pull.comments],
-            ["files", "Files", d?.changed_files ?? null],
+            ["files", "Files", fileCount],
             ...(reviewing ? ([["agent", "Agent", null]] as const) : []),
           ] as const
         ).map(([key, label, count]) => (
@@ -1192,6 +1230,8 @@ function Said({
 /// The files each pull request changes, as last read: drawn at once when it
 /// is opened again, and read again behind that.
 const filesSeen = new Remembered<PullFiles>(20);
+/// Which pull request a list of files is remembered as.
+const filesKey = (pull: Pick<Pull, "tracker" | "repo" | "id">) => [pull.tracker, pull.repo, pull.id].join("\n");
 /// Each file's two sides, by the commits they were read at, which never
 /// change: a file read once is not read again.
 const sidesSeen = new Remembered<FileDiff>(200);
@@ -1228,7 +1268,7 @@ function Files({
   onPublished: () => void;
   onLineComment: (body: string, on: PullLine) => Promise<boolean>;
 }) {
-  const seenAs = [pull.tracker, pull.repo, pull.id].join("\n");
+  const seenAs = filesKey(pull);
   const [files, setFiles] = useState<PullFiles | null>(() => filesSeen.get(seenAs) ?? null);
   const [error, setError] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
