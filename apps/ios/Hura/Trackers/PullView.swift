@@ -166,21 +166,13 @@ struct PullView: View {
 
     var body: some View {
         Loaded(value: store.detail, error: store.error) { d in
-            List {
+            CanvasForm {
                 header(d)
                 about(d)
                 changes(d)
                 status(d)
                 conversation(d)
             }
-            .listStyle(.grouped)
-            .listSectionSpacing(.compact)
-            // The grouped style's room above the first section is for a
-            // heading this has none of.
-            .contentMargins(.top, 0, for: .scrollContent)
-            .scrollContentBackground(.hidden)
-            .background(Color.canvas.ignoresSafeArea())
-            .tint(.accentColor)
             // Room for the last of the conversation past the comment button.
             .contentMargins(.bottom, 72, for: .scrollContent)
         }
@@ -323,73 +315,33 @@ struct PullView: View {
     // MARK: What it is
 
     /// Where it is from, its title, where it stands, and which branch goes
-    /// into which: on the canvas, as GitHub's app opens a pull request.
+    /// into which, in the shape every ticket and pull request opens with.
     private func header(_ d: PullDetail) -> some View {
-        let parts = d.repo.split(separator: "/", maxSplits: 1).map(String.init)
-        let owner = parts.count == 2 ? parts[0] : nil
-        let name = parts.last ?? d.repo
-        return Section {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 8) {
-                    ProjectMonogram(name: owner ?? name, size: 22)
-                    (Text(owner.map { "\($0) / " } ?? "").foregroundStyle(.ink)
-                        + Text(name).foregroundStyle(.ink)
-                        + Text(" \(d.key)").foregroundStyle(.dim))
-                        .font(.subheadline)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                Text(d.title)
-                    .font(.title2.weight(.bold))
-                    .foregroundStyle(.ink)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        StatePill(detail: d)
-                        if d.conflicts { WordChip("Conflicts", color: Color.warn) }
-                        BranchChip(name: d.base)
-                        Image(systemName: "arrow.left")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.dim)
-                            .accessibilityLabel("from")
-                        BranchChip(name: d.branch)
-                    }
-                }
-            }
-            .padding(.vertical, 6)
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
+        DetailHeader(glyph: .pullRequest, overline: "\(d.key) · \(d.repo)", title: d.title) {
+            StatePill(detail: d)
+            if d.conflicts { WordChip("Conflicts", color: Color.warn) }
+            (Text(d.base) + Text(" ← ").foregroundStyle(.dimmer) + Text(d.branch))
+                .font(.footnote.monospaced())
+                .foregroundStyle(.dim)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
         }
     }
 
     /// Who opened it, when, and what they said about it.
     private func about(_ d: PullDetail) -> some View {
         Section {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 10) {
-                    ProjectMonogram(name: d.author?.name ?? "?", size: 40)
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 4) {
-                            Text(d.author?.name ?? "Someone").font(.body.weight(.semibold)).foregroundStyle(.ink)
-                            if !ago(d.created).isEmpty {
-                                Text("· \(ago(d.created))").foregroundStyle(.dim)
-                            }
-                        }
-                        .lineLimit(1)
-                        if d.author?.me == true || d.mine { WordChip("You") }
-                    }
-                }
+            VStack(alignment: .leading, spacing: 10) {
+                Byline(name: d.author?.name ?? "Someone", me: d.author?.me ?? false, when: ago(d.created))
                 if d.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Text("No description provided.").italic().foregroundStyle(.dim)
+                    Text("No description provided.").foregroundStyle(.dim)
                 } else {
                     MarkdownText(text: d.body)
                 }
-                ForEach(d.warnings, id: \.self) { Label($0, glyph: .warning).font(.footnote).foregroundStyle(Color.warn) }
             }
-            .padding(.vertical, 6)
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
+            .padding(.vertical, 4)
+            ForEach(d.warnings, id: \.self) { Label($0, glyph: .warning).font(.footnote).foregroundStyle(Color.warn) }
         }
     }
 
@@ -438,9 +390,8 @@ struct PullView: View {
                 }
             }
         } header: {
-            SectionTitle("Changes")
+            Text("Changes")
         }
-        .listRowBackground(Color.surface)
     }
 
     /// Where your own review stands, under the files, as GitHub's app says it.
@@ -464,9 +415,8 @@ struct PullView: View {
             if !d.checks.isEmpty { checks(d) }
             if let m = d.merging { mergeRows(d, m) }
         } header: {
-            SectionTitle("Status")
+            Text("Status")
         }
-        .listRowBackground(Color.surface)
     }
 
     @ViewBuilder
@@ -501,7 +451,6 @@ struct PullView: View {
                 Text(d.myVote == nil ? "Review Changes" : "Change Your Review").frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
-            .controlSize(.large)
             .padding(.leading, 34)
             .disabled(busy != nil)
         }
@@ -561,20 +510,17 @@ struct PullView: View {
         if d.state == "open", !d.draft, let first = m.methods.first {
             HStack(spacing: 10) {
                 Button { confirming = first } label: {
-                    // The canvas on the green: white on the dark theme's
-                    // mint is hard to read, black on the light theme's green.
-                    Text(words.method(first)).font(.body.weight(.semibold)).foregroundStyle(Color.canvas)
-                        .frame(maxWidth: .infinity)
+                    // Text, not a Label: in a list row the label's icon is
+                    // laid out but not drawn, which pushes the title off centre.
+                    Text(words.method(first)).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(Color.ok)
                 Button { merging = .now } label: {
                     Image(systemName: "gearshape")
                 }
                 .buttonStyle(.bordered)
                 .accessibilityLabel("Merge Options")
             }
-            .controlSize(.large)
             .padding(.leading, 34)
             .disabled(busy != nil)
             .listRowSeparator(.hidden, edges: .top)
@@ -636,10 +582,10 @@ struct PullView: View {
                              show: t.path.map { path in { spot = FileSpot(path: path, line: t.line) } })
             }
         } header: {
-            HStack(alignment: .firstTextBaseline) {
-                SectionTitle("Conversation")
+            HStack {
+                Text("Conversation")
                 if !threads.isEmpty {
-                    Text("\(threads.count - resolved) open").font(.subheadline).foregroundStyle(.dim).textCase(nil)
+                    Text("· \(threads.count - resolved) open").foregroundStyle(.dim)
                 }
                 Spacer()
                 if resolved > 0 {
@@ -649,7 +595,6 @@ struct PullView: View {
                 }
             }
         }
-        .listRowBackground(Color.surface)
     }
 
     /// Its open review comments, in one message, to the agent of the worktree
@@ -714,22 +659,6 @@ private struct CommentDraft: Identifiable {
     let text: String
 }
 
-/// A section's heading as GitHub's app has them: large, on the canvas.
-private struct SectionTitle: View {
-    let text: String
-
-    init(_ text: String) { self.text = text }
-
-    var body: some View {
-        Text(text)
-            .font(.title3.weight(.bold))
-            .foregroundStyle(.ink)
-            .textCase(nil)
-            .padding(.top, 12)
-            .padding(.bottom, 2)
-    }
-}
-
 /// One line of where it stands: a mark in the state's colour, what it is, a
 /// word on it, and, where there is more, folding it open.
 private struct StatusSummary: View {
@@ -768,45 +697,20 @@ private struct StatusSummary: View {
     }
 }
 
-/// Where a pull request stands, as the pill at its top: open, a draft,
-/// merged or closed, with its mark.
+/// Where a pull request stands, in the pill a ticket's status is in: open in
+/// green, and a draft, a merged one or a closed one grey.
 private struct StatePill: View {
     let detail: PullDetail
 
-    /// Merged, in the purple every forge gives it: a state of its own.
-    private static let merged = Color(dark: 0xC27AFF, light: 0x8200DB)
-
     var body: some View {
         let d = detail
-        let (glyph, word, color): (Glyph, String, Color) =
-            d.state == "merged" ? (.merge, "Merged", Self.merged)
-            : d.state == "closed" ? (.pullRequest, "Closed", Color.bad)
-            : d.draft ? (.pullRequest, "Draft", Color.dim)
-            : (.pullRequest, "Open", Color.ok)
-        Label(word, glyph: glyph)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(color)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(color.opacity(0.16), in: Capsule())
-            .fixedSize()
-    }
-}
-
-/// A branch's name, as a chip.
-private struct BranchChip: View {
-    let name: String
-
-    var body: some View {
-        Text(name)
-            .font(.subheadline.monospaced())
-            .foregroundStyle(Color.accentColor)
-            .lineLimit(1)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
-            .fixedSize()
-            .textSelection(.enabled)
+        if d.state != "open" {
+            WordChip(d.state.prefix(1).uppercased() + d.state.dropFirst())
+        } else if d.draft {
+            WordChip("Draft")
+        } else {
+            WordChip("Open", color: Color.ok)
+        }
     }
 }
 

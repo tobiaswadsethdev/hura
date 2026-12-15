@@ -108,14 +108,16 @@ struct PullChangesView: View {
             if let d = store.detail, !d.offers.isEmpty {
                 HStack {
                     Spacer()
+                    // Glass, as the comment button over the conversation is.
                     Button { voting = true } label: {
-                        Label("Finish Review", glyph: .reviewComment).font(.body.weight(.semibold))
-                            .foregroundStyle(Color.canvas)
+                        Label("Finish Review", glyph: .reviewComment)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.ink)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 12)
+                            .glass(interactive: true)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
-                    .controlSize(.large)
-                    .tint(Color.ok)
+                    .buttonStyle(.plain)
                     .disabled(store.busy != nil)
                 }
                 .padding(.horizontal)
