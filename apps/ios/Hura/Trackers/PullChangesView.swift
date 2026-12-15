@@ -295,7 +295,9 @@ private struct PullFileChanges: View {
         }
         .frame(width: layout.width, alignment: .leading)
         .font(.system(size: fontSize, design: .monospaced))
-        .padding(.vertical, 4)
+        // Straight under the header, and a little room under the last line
+        // before the next file's.
+        .padding(.bottom, 4)
         if wrap {
             rows
         } else {
