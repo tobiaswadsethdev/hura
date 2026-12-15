@@ -1017,6 +1017,19 @@ pull_files = {"repo": "acme/storefront", "base": "main", "head": "4f1c2ab9", "tr
                         {"path": "src/checkout/steps/payment.ts", "old_path": None, "change": "modified", "additions": 4, "deletions": 3},
                         {"path": "src/checkout/steps/receipt.ts", "old_path": "src/receipt.ts", "change": "renamed", "additions": 0, "deletions": 0},
                         {"path": "README.md", "old_path": None, "change": "modified", "additions": 1, "deletions": 0}]}
+def pull_file(f):
+    """Both sides of one of `pull_files`: a few lines changed in the middle
+    of each, nothing on one side of an added file."""
+    path = f.get("path", "")
+    lines = [f"// {path}", "import { round } from './money';", ""] + \
+        [f"export const step{i} = (total: number) => round(total * {i});" for i in range(1, 25)]
+    after = list(lines)
+    after[10] = "export const step8 = (total: number) => round(total * 8, 2); // rounds once, after tax"
+    after.insert(12, "// a line this pull request adds")
+    after[-3] = after[-3].replace("round(", "Math.round(")
+    added = f.get("change") == "added"
+    return {"path": path, "original": "" if added else "\n".join(lines) + "\n", "modified": "\n".join(after) + "\n",
+            "original_label": f.get("old_path") or path, "modified_label": path, "binary": False}
 def cloud(method, path, body):
     if path == "/v1/sign-in/email": return {}
     if path in ("/v1/sign-in/email/verify", "/v1/token"):
@@ -1037,6 +1050,7 @@ def cloud(method, path, body):
         if op == "transitions": return {"ok": transitions}
         if op == "pull": return {"ok": pull_detail(body.get("id"))}
         if op == "pull_files": return {"ok": pull_files}
+        if op == "pull_file": return {"ok": pull_file((body.get("file") or {}))}
         return {"error": f"the fake cloud has no {body.get('op')}"}
     return {}
 
