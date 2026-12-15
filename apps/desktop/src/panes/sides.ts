@@ -38,7 +38,10 @@ export type Shown = {
   dispose: () => void;
 };
 
-/// `diff`: the diff editor's own options, for a file that changed.
+/// `diff`: the diff editor's own options, for a file that changed. A file
+/// shown on its own takes the ones an editor has too -- the scrollbar's, the
+/// glyph margin -- so a pull request's file that is new still hands the wheel
+/// to the page, as one that changed does; the diff's own are ignored there.
 export function showSides(
   element: HTMLElement,
   sides: FileDiff,
@@ -52,7 +55,7 @@ export function showSides(
 
   if (added || removed) {
     const model = monaco.editor.createModel(added ? sides.modified : sides.original, language);
-    const editor = monaco.editor.create(element, { ...COMMON, ...fonts(), model });
+    const editor = monaco.editor.create(element, { ...COMMON, ...fonts(), ...diff, model });
     editor.createDecorationsCollection([
       {
         range: model.getFullModelRange(),
