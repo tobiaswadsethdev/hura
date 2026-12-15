@@ -239,6 +239,8 @@ struct GitPane: View {
 
 struct ChangeRow: View {
     let file: ChangedFile
+    /// The folder under the name; not in a tree, which says it above.
+    var showsFolder = true
 
     var body: some View {
         HStack(spacing: 10) {
@@ -249,7 +251,7 @@ struct ChangeRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text((file.path as NSString).lastPathComponent).font(.callout)
                 let dir = (file.path as NSString).deletingLastPathComponent
-                if !dir.isEmpty {
+                if showsFolder, !dir.isEmpty {
                     Text(dir).font(.caption2.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                 }
             }

@@ -750,40 +750,27 @@ private struct VoteSheet: View {
     }
 }
 
-/// A pull request's files, each opening its diff, with how many threads are
-/// on it.
+/// A pull request's files, as a tree of their folders as on the desktop, each
+/// opening its diff, with how many threads are on it. A folder folds shut
+/// when tapped.
 private struct PullFilesSection: View {
     let tracker: StoredTracker
     let pull: PullRequestSummary
     let store: PullStore
     @State private var files: PullFiles?
     @State private var error: String?
+    /// The folders folded shut, by path. Everything starts open: a pull
+    /// request's files are a short list, read top to bottom.
+    @State private var closed: Set<String> = []
 
     var body: some View {
         Section {
             if let files {
-                ForEach(files.files) { f in
-                    let threads = store.threads(on: f.path)
-                    let open = threads.filter { !$0.resolved }.count
-                    NavigationLink {
-                        PullFileDiffView(tracker: tracker, pull: pull, store: store, files: files, file: f)
-                            .toolbar(.hidden, for: .tabBar)
-                    } label: {
-                        HStack {
-                            ChangeRow(file: ChangedFile(path: f.path, change: f.change))
-                            Spacer()
-                            if !threads.isEmpty {
-                                Label("\(open > 0 ? open : threads.count)", glyph: .reviewComment)
-                                    .labelStyle(.titleAndIcon)
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundStyle(open > 0 ? Color.warn : Color.dim)
-                                    .accessibilityLabel("\(threads.count) threads, \(open) open")
-                            }
-                            if let a = f.additions, let d = f.deletions {
-                                (Text("+\(a)").foregroundStyle(Color.ok) + Text(" −\(d)").foregroundStyle(Color.bad))
-                                    .font(.caption.monospacedDigit())
-                            }
-                        }
+                ForEach(pullFileRows(pullFileTree(files.files), closed: closed)) { row in
+                    if let f = row.node.file {
+                        fileRow(f, files: files).padding(.leading, indent(row.depth))
+                    } else {
+                        folderRow(row.node).padding(.leading, indent(row.depth))
                     }
                 }
                 if files.truncated { Text("Only the first files are listed.").font(.caption).foregroundStyle(.dim) }
@@ -796,6 +783,55 @@ private struct PullFilesSection: View {
         .task {
             do { files = try await TrackerCore.pullFiles(tracker, repo: pull.repo, id: pull.id) } catch {
                 self.error = error.userMessage
+            }
+        }
+    }
+
+    private func indent(_ depth: Int) -> CGFloat { CGFloat(depth) * 14 }
+
+    private func folderRow(_ node: PullFileNode) -> some View {
+        let open = !closed.contains(node.path)
+        return Button {
+            if open { closed.insert(node.path) } else { closed.remove(node.path) }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .rotationEffect(.degrees(open ? 90 : 0))
+                    .foregroundStyle(.dim)
+                    .frame(width: 16)
+                Image(glyph: .folder).foregroundStyle(.dim)
+                Text(node.name).font(.callout).foregroundStyle(.ink).lineLimit(1).truncationMode(.head)
+                Spacer()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Folder \(node.name)")
+        .accessibilityValue(open ? "Expanded" : "Collapsed")
+    }
+
+    private func fileRow(_ f: PullFile, files: PullFiles) -> some View {
+        let threads = store.threads(on: f.path)
+        let open = threads.filter { !$0.resolved }.count
+        return NavigationLink {
+            PullFileDiffView(tracker: tracker, pull: pull, store: store, files: files, file: f)
+                .toolbar(.hidden, for: .tabBar)
+        } label: {
+            HStack {
+                ChangeRow(file: ChangedFile(path: f.path, change: f.change), showsFolder: false)
+                Spacer()
+                if !threads.isEmpty {
+                    Label("\(open > 0 ? open : threads.count)", glyph: .reviewComment)
+                        .labelStyle(.titleAndIcon)
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(open > 0 ? Color.warn : Color.dim)
+                        .accessibilityLabel("\(threads.count) threads, \(open) open")
+                }
+                if let a = f.additions, let d = f.deletions {
+                    (Text("+\(a)").foregroundStyle(Color.ok) + Text(" −\(d)").foregroundStyle(Color.bad))
+                        .font(.caption.monospacedDigit())
+                }
             }
         }
     }

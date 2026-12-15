@@ -1013,7 +1013,10 @@ def pull_detail(n):
 pull_files = {"repo": "acme/storefront", "base": "main", "head": "4f1c2ab9", "truncated": False,
               "files": [{"path": "src/cart.ts", "old_path": None, "change": "modified", "additions": 20, "deletions": 9},
                         {"path": "src/cart.test.ts", "old_path": None, "change": "modified", "additions": 26, "deletions": 1},
-                        {"path": "src/money.ts", "old_path": None, "change": "added", "additions": 2, "deletions": 2}]}
+                        {"path": "src/money.ts", "old_path": None, "change": "added", "additions": 2, "deletions": 2},
+                        {"path": "src/checkout/steps/payment.ts", "old_path": None, "change": "modified", "additions": 4, "deletions": 3},
+                        {"path": "src/checkout/steps/receipt.ts", "old_path": "src/receipt.ts", "change": "renamed", "additions": 0, "deletions": 0},
+                        {"path": "README.md", "old_path": None, "change": "modified", "additions": 1, "deletions": 0}]}
 def cloud(method, path, body):
     if path == "/v1/sign-in/email": return {}
     if path in ("/v1/sign-in/email/verify", "/v1/token"):
