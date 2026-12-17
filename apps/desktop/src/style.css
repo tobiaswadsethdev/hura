@@ -5102,6 +5102,50 @@ html.broken-font-metrics .page-screen { line-height: normal; }
 .page-bar-meter .rest { background: var(--line-strong); }
 .page-bar-meter.empty { background: repeating-linear-gradient(-45deg, var(--line-strong) 0 2px, transparent 2px 5px); }
 .merge-card-more { padding: 6px 16px 12px; border-top: 1px solid var(--line); }
+/* The conversations, open ones first: a line each, a click goes there. */
+.merge-threads { list-style: none; margin: 0; padding: 0; }
+.merge-threads li + li { border-top: 1px solid var(--line); }
+.merge-thread {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 4px;
+  background: none;
+  border: none;
+  border-radius: var(--r-sm);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.merge-thread:hover { background: rgb(var(--fg) / 0.04); }
+.merge-thread-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.merge-thread-at { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--dim); font-size: 11.5px; }
+.merge-thread-at code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; }
+.merge-thread-at .tag { flex: none; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 999px; font-size: 10px; line-height: 15px; }
+.merge-thread-said { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
+.merge-thread-said strong { color: var(--text); font-weight: 600; }
+.merge-thread.resolved .merge-thread-said { color: var(--dimmer); }
+.merge-thread-count { flex: none; display: inline-flex; align-items: center; gap: 3px; color: var(--dimmer); font-size: 11.5px; }
+.merge-thread-count .lucide { width: 12px; height: 12px; }
+.merge-card-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 6px 0 0 4px;
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--dim);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.merge-card-jump:hover { color: var(--text); text-decoration: underline; }
+.merge-card-jump .lucide { width: 12px; height: 12px; }
 
 /* Checks, grouped by how they came out. */
 .check-groups { display: flex; flex-direction: column; gap: 4px; }

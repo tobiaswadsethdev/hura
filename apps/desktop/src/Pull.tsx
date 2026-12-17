@@ -348,6 +348,23 @@ export function PullPanel({
     if (unresolved) setFilter("unresolved");
     requestAnimationFrame(() => commentsAt.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
   };
+  /// One thread, from the summary's list: on a line, that line in the files;
+  /// on the pull request, the thread in the conversation, with every thread
+  /// shown so a resolved one is there to scroll to.
+  const showThread = (t: PullThread) => {
+    if (t.path != null) {
+      setSpan(null);
+      setFocus({ path: t.path, line: t.line });
+      show("files");
+      return;
+    }
+    setFilter("all");
+    requestAnimationFrame(() =>
+      commentsAt.current
+        ?.querySelector(`[data-thread="${CSS.escape(t.id)}"]`)
+        ?.scrollIntoView({ block: "center", behavior: "smooth" }),
+    );
+  };
 
   const merge = (how: PullMerge, deleteBranch: boolean) => {
     if (!d) return;
@@ -597,6 +614,7 @@ export function PullPanel({
                     change("merge", () => api.pullAutoMerge(pull.tracker, pull.repo, pull.id, how, deleteBranch))
                   }
                   onComments={showComments}
+                  onThread={showThread}
                 />
                 <section className="page-card">
                   <header className="page-card-head">
@@ -947,6 +965,7 @@ function MergeCard({
   onMerge,
   onAutoMerge,
   onComments,
+  onThread,
 }: {
   detail: PullDetail;
   ready: Readiness;
@@ -955,8 +974,11 @@ function MergeCard({
   /// `how` null takes it back.
   onAutoMerge: (how: PullMerge | null, deleteBranch: boolean) => Promise<boolean>;
   onComments: (unresolved: boolean) => void;
+  /// One of its threads: its line in the files, or its place in the
+  /// conversation.
+  onThread: (thread: PullThread) => void;
 }) {
-  const [opened, setOpened] = useState<"checks" | "approvals" | null>(null);
+  const [opened, setOpened] = useState<"checks" | "comments" | "approvals" | null>(null);
   const m = d.merging;
   const words = mergeWords(d.kind);
   const [how, setHow] = useState<PullMerge>(m?.auto?.method ?? m?.methods[0] ?? "merge");
@@ -1087,10 +1109,14 @@ function MergeCard({
             ]}
           />
         </button>
-        <button className="merge-part" onClick={() => onComments(unresolved > 0)}>
+        <button
+          className="merge-part"
+          aria-expanded={opened === "comments"}
+          onClick={() => setOpened((o) => (o === "comments" ? null : "comments"))}
+        >
           <span className="merge-part-label">
             <strong>Comments</strong> <span className="hint">{commentsSaid}</span>
-            <JumpTo aria-hidden />
+            <Chevron open={opened === "comments"} />
           </span>
           <Bar
             parts={[
@@ -1124,6 +1150,17 @@ function MergeCard({
             <Nobody>{d.kind === "azure-dev-ops" ? "No policy or status says anything" : "None ran"}</Nobody>
           ) : (
             <CheckGroups checks={d.checks} />
+          )}
+        </div>
+      )}
+      {opened === "comments" && (
+        <div className="merge-card-more">
+          <ThreadList threads={threads} onThread={onThread} />
+          {d.conversation.length > 0 && (
+            <button className="merge-card-jump" onClick={() => onComments(unresolved > 0)}>
+              {unresolved > 0 ? "Show the Unresolved in the Conversation" : "Show the Conversation"}
+              <JumpTo aria-hidden />
+            </button>
           )}
         </div>
       )}
@@ -1208,6 +1245,58 @@ function CheckRow({ check: c }: { check: PullCheck }) {
 
 /// Who has been asked, and what each said: a mark at the line's end, as
 /// GitHub's sidebar has it.
+/// The threads that are resolved or still open, the open ones first, each a
+/// line: where it is, who started it and what they said. A click goes to it.
+function ThreadList({ threads, onThread }: { threads: PullThread[]; onThread: (thread: PullThread) => void }) {
+  if (threads.length === 0) return <Nobody>No conversations to resolve</Nobody>;
+  const sorted = [...threads.filter((t) => !t.resolved), ...threads.filter((t) => t.resolved)];
+  return (
+    <ul className="merge-threads">
+      {sorted.map((t) => {
+        const first = t.comments[0];
+        const who = first?.author ?? t.author;
+        const said = (first?.body ?? "").replace(/\s+/g, " ").trim();
+        return (
+          <li key={t.id}>
+            <button
+              className={`merge-thread${t.resolved ? " resolved" : ""}`}
+              title={t.path != null ? "Show It in the File" : "Show It in the Conversation"}
+              onClick={() => onThread(t)}
+            >
+              <span className={`verdict-mark ${t.resolved ? "ok" : "wait"}`}>
+                {t.resolved ? <Passing aria-label="Resolved" /> : <Pending aria-label="Unresolved" />}
+              </span>
+              {who && <Avatar className="small" name={who.name} url={who.avatar} />}
+              <span className="merge-thread-words">
+                <span className="merge-thread-at">
+                  {t.path != null ? (
+                    <code>
+                      {bare(t.path)}
+                      {t.line != null && `:${t.line}`}
+                    </code>
+                  ) : (
+                    "On the pull request"
+                  )}
+                  {t.outdated && <span className="tag">Outdated</span>}
+                </span>
+                <span className="merge-thread-said">
+                  {who && <strong>{who.me ? "You" : who.name}</strong>} {said || "said nothing"}
+                </span>
+              </span>
+              {t.comments.length > 1 && (
+                <span className="merge-thread-count">
+                  <Comments aria-hidden />
+                  {t.comments.length}
+                </span>
+              )}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function ReviewerList({ detail: d }: { detail: PullDetail }) {
   if (d.reviewers.length === 0) return <Nobody>Nobody has been asked</Nobody>;
   return (
@@ -1539,7 +1628,7 @@ function Entry({
   const resolving = t.resolve !== null && talk.working === t.resolve;
 
   return (
-    <li className={`timeline-card pull-thread${t.resolved ? " resolved" : ""}`}>
+    <li className={`timeline-card pull-thread${t.resolved ? " resolved" : ""}`} data-thread={t.id}>
       {head && (
         <div className="pull-thread-top">
           <button className="pull-thread-head" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
