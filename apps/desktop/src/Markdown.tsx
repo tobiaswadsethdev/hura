@@ -10,7 +10,7 @@
 // the forge's own images, read through the tracker: the window loads nothing
 // from the network on anybody's say-so.
 
-import { createContext, memo, useContext, useEffect, useRef, useState } from "react";
+import { createContext, isValidElement, memo, useContext, useEffect, useRef, useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -19,6 +19,7 @@ import { copy, useButtonMenu } from "./ContextMenu";
 import { Downloader, downloadItems, isPath } from "./Download";
 import { Chosen, Copy } from "./icons";
 import type { Picture } from "./gen/Picture";
+import { Highlighted } from "./highlight";
 import { Zoomable } from "./Picture";
 
 /// Reads a path in the sandbox as an image, for the session a reply is about:
@@ -102,9 +103,15 @@ function Code({ className, children }: { className?: string; children?: React.Re
 }
 
 /// A block of code, with a button in its corner that copies it whole: what
-/// the agent shows in one is usually something to paste somewhere.
+/// the agent shows in one is usually something to paste somewhere. Coloured
+/// when its fence names a language, as ```ts does.
 function CodeBlock({ children }: { children?: React.ReactNode }) {
   const pre = useRef<HTMLPreElement>(null);
+  // The fence's `<code>`, as Markdown parsed it: its tag as a class, and the
+  // lines as one string.
+  const code = isValidElement<{ className?: string; children?: React.ReactNode }>(children) ? children.props : null;
+  const language = /(?:^|\s)language-(\S+)/.exec(code?.className ?? "")?.[1] ?? null;
+  const text = typeof code?.children === "string" ? code.children.replace(/\n$/, "") : null;
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -114,14 +121,21 @@ function CodeBlock({ children }: { children?: React.ReactNode }) {
   return (
     <div className="doc-code-box">
       <pre ref={pre} className="doc-code">
-        {children}
+        {language && text !== null ? (
+          <code className={code?.className}>
+            <Highlighted text={text} language={language} />
+          </code>
+        ) : (
+          children
+        )}
       </pre>
       <button
         className="doc-code-copy"
         title={copied ? "Copied" : "Copy"}
         aria-label={copied ? "Copied" : "Copy the code"}
         onClick={() => {
-          copy((pre.current?.textContent ?? "").replace(/\n$/, ""));
+          // The lines as written: colouring spells a tab as spaces.
+          copy(text ?? (pre.current?.textContent ?? "").replace(/\n$/, ""));
           setCopied(true);
         }}
       >

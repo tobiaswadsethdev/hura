@@ -1,17 +1,18 @@
-// One ticket, read in full, beside the board it was picked from.
+// One ticket, read in full, in the middle of the window as a pull request is.
 //
 // The card says what a ticket is called and where it stands; this says what it
-// is. Description, conversation, who asked for it and who has it -- the reasons
+// is. Description, conversation, who asked for it and who has it: the reasons
 // to open a ticket at all, which used to mean leaving the window for a browser.
 // A Jira ticket or a Fizzy card is also changed here: its status from the
-// status line, which lists the workflow's ways out of it (a card's, every
-// place it can go), its fields behind the edit button, and
-// its comments where they are read -- a new one at the bottom, your own ones
-// edited or deleted in place. The browser is still one click away in the
-// header, for what only the tracker does: attach, link, log work.
+// pill under its title, which lists the workflow's ways out of it (a card's,
+// every place it can go), its fields behind Edit, and its comments where they
+// are read, a new one at the top, your own ones edited or deleted in place. The
+// browser is still one click away in the bar, for what only the tracker does:
+// attach, link, log work.
 //
-// Beside the board rather than over it, because the board is where you were:
-// picking the next card should not mean closing this one first.
+// Laid out as the pull request is (see `Page.tsx`): a bar naming it, a large
+// title with Start at its end, where it stands under that, then the
+// description and the comments, with its fields in the column beside them.
 
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 
@@ -21,10 +22,12 @@ import { Waiting } from "./Empty";
 import type { Issue } from "./gen/Issue";
 import type { IssuePerson } from "./gen/IssuePerson";
 import type { Project } from "./gen/Project";
+import type { Session } from "./gen/Session";
 import type { Task } from "./gen/Task";
 import type { Transition } from "./gen/Transition";
 import { useConfirm } from "./Confirm";
-import { Close, Edit, Elsewhere, Forget, Refresh, Start, Tracker } from "./icons";
+import { Close, Edit, Elsewhere, Forget, Refresh, SidebarToggle, Start, StateDot, Tracker } from "./icons";
+import { Composer, CopyButton, OrderButton, SideSection, SplitButton, useOrder } from "./Page";
 import { Select } from "./Select";
 import { MarkdownBox, TicketEditor } from "./TicketEdit";
 
@@ -32,18 +35,29 @@ export function TicketPanel({
   task,
   projects,
   currentProject,
+  session,
   onStart,
+  onSelect,
   onClose,
   onChanged,
+  sidebarOpen = true,
+  onSidebar,
 }: {
   task: Task;
   projects: Project[];
   currentProject: string | null;
+  /// The worktree started from it, or on a branch named after it.
+  session: Session | null;
   onStart: (project: Project, task: Task) => void;
+  onSelect: (session: string) => void;
   onClose: () => void;
   /// Something about the ticket was changed from here, so whatever the
   /// sidebar says about it is out of date.
   onChanged?: () => void;
+  /// Whether the projects sidebar is showing; when it is not, the bar offers
+  /// it back, as a worktree's does.
+  sidebarOpen?: boolean;
+  onSidebar?: () => void;
 }) {
   const [issue, setIssue] = useState<Issue | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -52,20 +66,22 @@ export function TicketPanel({
   const [editing, setEditing] = useState(false);
   // The ways out of the current status, read with the ticket.
   const [moves, setMoves] = useState<Transition[] | null>(null);
-  // Which change is in flight -- `status`, `comment`, or a comment's id --
-  // and what went wrong with the last one.
+  // Which change is in flight (`status`, `comment`, or a comment's id) and
+  // what went wrong with the last one.
   const [working, setWorking] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   // A comment of yours being rewritten: its id and the text so far.
   const [rewriting, setRewriting] = useState<{ id: string; text: string } | null>(null);
+  const [order, setOrder] = useOrder("ticket", "newest");
   const { ask, dialog } = useConfirm();
   const [where, setWhere] = useState(currentProject ?? projects[0]?.name ?? "");
-  const project = projects.find((p) => p.name === where);
+  const project = projects.find((p) => p.name === where) ?? projects[0];
   const panel = useRef<HTMLElement>(null);
+  const tracker = task.kind === "jira" ? "Jira" : task.kind === "fizzy" ? "Fizzy" : "the Browser";
 
   // Focused on opening, so the keyboard is where the eyes are: Escape closes
-  // it and the arrows scroll it, rather than either going to the card behind.
+  // it and the arrows scroll it, rather than either going to what is behind.
   useEffect(() => panel.current?.focus({ preventScroll: true }), []);
 
   const read = useCallback(() => {
@@ -76,8 +92,8 @@ export function TicketPanel({
       (e) => live && setError(messageOf(e)),
     );
     if (writable) {
-      // No transitions is a status line that cannot be changed, not an error
-      // worth a banner: a ticket you may read and not move is ordinary.
+      // No transitions is a status that cannot be changed, not an error worth
+      // a banner: a ticket you may read and not move is ordinary.
       api.transitions(task.tracker, task.key).then(
         (v) => live && setMoves(v),
         () => live && setMoves([]),
@@ -88,7 +104,7 @@ export function TicketPanel({
     };
   }, [task.tracker, task.key, writable]);
 
-  /// One change, then the ticket read again -- here and wherever it is on a
+  /// One change, then the ticket read again, here and wherever it is on a
   /// board.
   const change = async (what: string, run: () => Promise<void>): Promise<boolean> => {
     setWorking(what);
@@ -112,19 +128,77 @@ export function TicketPanel({
   }, [read]);
 
   const send = () =>
-    void change("comment", () => api.addComment(task.tracker, task.key, draft)).then(
-      (ok) => ok && setDraft(""),
-    );
+    void change("comment", () => api.addComment(task.tracker, task.key, draft)).then((ok) => ok && setDraft(""));
+
+  const title = issue?.title ?? task.title;
+  const others = projects.length > 1 ? projects : [];
+  /// Starting a worktree on it, at the title's end: the one thing a ticket
+  /// read is usually read for.
+  const start = session ? (
+    <SplitButton
+      label={
+        <>
+          <StateDot state={session.state} />
+          <span className="split-button-name">{session.title ?? session.name}</span>
+        </>
+      }
+      title={`Go to ${session.title ?? session.name}`}
+      onClick={() => onSelect(session.name)}
+      menuLabel="Start another worktree"
+      menu={() => [
+        ...(project ? [{ label: `Start Another in ${project.name}`, icon: Start, run: () => onStart(project, task) }] : []),
+        ...(others.length > 0
+          ? [
+              "separator" as const,
+              { heading: "Start in" },
+              ...others.map((p) => ({ label: p.name, checked: p.name === project?.name, run: () => setWhere(p.name) })),
+            ]
+          : []),
+      ]}
+    />
+  ) : !project ? (
+    <button className="go" disabled title="Make a project first">
+      <Start /> Start Work
+    </button>
+  ) : others.length > 0 ? (
+    <SplitButton
+      tone="go"
+      icon={Start}
+      label="Start Work"
+      title={`Start a Worktree in ${project.name}`}
+      onClick={() => onStart(project, task)}
+      menuLabel="Which project to start it in"
+      menu={() => [
+        { heading: "Start in" },
+        ...others.map((p) => ({ label: p.name, checked: p.name === project.name, run: () => setWhere(p.name) })),
+      ]}
+    />
+  ) : (
+    <button className="go" title={`Start a Worktree in ${project.name}`} onClick={() => onStart(project, task)}>
+      <Start /> Start Work
+    </button>
+  );
+
+  const composer = writable && (
+    <Composer
+      value={draft}
+      onChange={setDraft}
+      placeholder="Add a comment"
+      onSend={draft.trim() && !working ? send : null}
+    >
+      <button className="go" disabled={working !== null || draft.trim().length === 0} onClick={send}>
+        {working === "comment" ? "…" : "Comment"}
+      </button>
+    </Composer>
+  );
+  const comments = issue ? (order === "newest" ? [...issue.comments].reverse() : issue.comments) : [];
 
   return (
-    <aside
+    <section
       ref={panel}
-      // Focusable, so a click anywhere in it -- on the text being read --
-      // keeps Escape here rather than handing it to the screen.
       tabIndex={-1}
-      className="ticket-panel"
+      className="screen ticket-screen page-screen"
       aria-label={`${task.key} ${task.title}`}
-      // Escape closes this rather than the whole screen, while focus is in it.
       onKeyDown={(e) => {
         if (e.key === "Escape" && !e.defaultPrevented) {
           e.preventDefault();
@@ -132,35 +206,35 @@ export function TicketPanel({
         }
       }}
     >
-      <header className="ticket-panel-head">
-        <Tracker className="detail-mark" aria-hidden />
-        <span className="ticket-panel-key">{task.key}</span>
-        {(issue?.item_type || task.item_type) && (
-          <span className="ticket-type">{issue?.item_type || task.item_type}</span>
+      <header className="screen-head page-bar">
+        {!sidebarOpen && (
+          <button className="quiet-icon" title="Show the Sidebar" onClick={onSidebar}>
+            <SidebarToggle aria-label="Show the Sidebar" />
+          </button>
         )}
-        <span className="ticket-panel-tools">
+        <Tracker className="page-bar-mark" aria-hidden />
+        <span className="page-bar-key">{task.key}</span>
+        <span className="page-bar-title" title={title}>
+          {title}
+        </span>
+        <CopyButton text={task.url} title="Copy Its Link" />
+        <span className="page-bar-tools">
           {writable && (
             <button
-              className={editing ? "quiet-icon on" : "quiet-icon"}
-              title={editing ? "Stop Editing" : "Edit Its Fields"}
+              className={`page-pill-button${editing ? " on" : ""}`}
               aria-pressed={editing}
               onClick={() => setEditing((e) => !e)}
             >
-              <Edit aria-label="Edit" />
+              <Edit aria-hidden />
+              {editing ? "Stop Editing" : "Edit Fields"}
             </button>
           )}
+          <span className="page-bar-gap" />
           <button className="quiet-icon" title="Read It Again" onClick={() => void read()}>
             <Refresh aria-label="Refresh" />
           </button>
           {/* The window's one mark for "this leaves the window". */}
-          <a
-            className="quiet-icon"
-            href={task.url}
-            target="_blank"
-            rel="noreferrer"
-            data-browser
-            title={`Open in ${task.kind === "jira" ? "Jira" : task.kind === "fizzy" ? "Fizzy" : "the Browser"}`}
-          >
+          <a className="quiet-icon" href={task.url} target="_blank" rel="noreferrer" data-browser title={`Open in ${tracker}`}>
             <Elsewhere aria-label="Open in the Browser" />
           </a>
           <button className="quiet-icon" title="Close" onClick={onClose}>
@@ -169,41 +243,27 @@ export function TicketPanel({
         </span>
       </header>
 
-      <h2 className="ticket-panel-title">{issue?.title ?? task.title}</h2>
-
-      {error && <p className="error">{error}</p>}
-      {failed && <p className="error">{failed}</p>}
-      {!issue && !error && <Waiting />}
-      {dialog}
-
-      {issue && editing && (
-        <TicketEditor
-          task={task}
-          onCancel={() => setEditing(false)}
-          onSaved={() => {
-            setEditing(false);
-            read();
-            onChanged?.();
-          }}
-        />
-      )}
-
-      {issue && !editing && (
-        <>
-          {/* Where it stands, under its title, as a pull request's state is:
-              the one thing read first, and here the one thing changed most. */}
-          <div className="detail-status">
-              {/* A status is a transition out of this one, so the choices are
-                  the workflow's, named by where each lands. */}
-              {moves && moves.length > 0 ? (
+      <div className="page-body">
+        <div className="page-hero">
+          <div className="page-title-row">
+            <h1 className="page-title">
+              {title} <span className="page-title-key">{task.key}</span>
+            </h1>
+            <span className="page-title-actions">{start}</span>
+          </div>
+          <div className="page-meta">
+            {/* Where it stands, under its title, as a pull request's state
+                is: read first, and here the one thing changed most. A status
+                is a transition out of this one, so the choices are the
+                workflow's, named by where each lands. */}
+            {issue &&
+              (moves && moves.length > 0 ? (
                 <Select
-                  className={`stage-select stage ${issue.stage}`}
+                  className={`stage-select state-pill stage ${issue.stage}`}
                   aria-label="Move it to"
                   disabled={working !== null}
                   value=""
-                  onChange={(id) =>
-                    void change("status", () => api.transition(task.tracker, task.key, id))
-                  }
+                  onChange={(id) => void change("status", () => api.transition(task.tracker, task.key, id))}
                   options={[
                     { value: "", label: issue.status, hint: "now" },
                     ...moves.map((t) => ({
@@ -214,214 +274,245 @@ export function TicketPanel({
                   ]}
                 />
               ) : (
-                <span className={`stage ${issue.stage}`}>{issue.status}</span>
-              )}
-            {issue.priority && <span className="detail-chip">{issue.priority}</span>}
-            <span className="detail-when" title={issue.updated ?? undefined}>
-              {issue.updated && `updated ${ago(issue.updated)}`}
-            </span>
+                <span className={`state-pill stage ${issue.stage}`}>{issue.status}</span>
+              ))}
+            {(issue?.item_type || task.item_type) && <span className="detail-chip">{issue?.item_type || task.item_type}</span>}
+            {issue?.priority && <span className="detail-chip">{issue.priority}</span>}
+            {issue?.reporter && (
+              <span className="page-meta-who">
+                <Who person={issue.reporter} />
+                <span className="hint">reported {ago(issue.created) ?? ""}</span>
+              </span>
+            )}
+            {issue?.updated && (
+              <span className="hint" title={issue.updated}>
+                · updated {ago(issue.updated)}
+              </span>
+            )}
           </div>
-          <dl className="ticket-fields">
-            <dt>Assignee</dt>
-            <dd>{issue.assignee ? <Who person={issue.assignee} /> : <Nobody>Unassigned</Nobody>}</dd>
-            <dt>Reporter</dt>
-            <dd>{issue.reporter ? <Who person={issue.reporter} /> : <Nobody>Nobody</Nobody>}</dd>
-            {issue.parent && (
-              <>
-                <dt>Parent</dt>
-                <dd>
-                  <span className="ticket-panel-key">{issue.parent.key}</span> {issue.parent.title}
-                </dd>
-              </>
-            )}
-            {issue.labels.length > 0 && (
-              <>
-                <dt>Labels</dt>
-                <dd className="ticket-labels">
-                  {issue.labels.map((l) => (
-                    <span key={l} className="tag">
-                      {l}
-                    </span>
-                  ))}
-                </dd>
-              </>
-            )}
-            {issue.due && (
-              <>
-                <dt>Due</dt>
-                <dd>{issue.due}</dd>
-              </>
-            )}
-            {issue.custom.map((f) => (
-              <Fragment key={f.id}>
-                <dt className="ticket-custom" title={f.name}>
-                  {f.name}
-                </dt>
-                <dd className="ticket-custom">
-                  {f.doc.length > 0 ? <Doc blocks={f.doc} tracker={task.tracker} /> : f.value}
-                </dd>
-              </Fragment>
-            ))}
-            <dt>Created</dt>
-            <dd title={issue.created ?? undefined}>{ago(issue.created) ?? "Unknown"}</dd>
-          </dl>
+        </div>
+        <div className="page-rule" />
 
-          <section className="ticket-section">
-            <h3>Description</h3>
-            {issue.description.length > 0 ? (
-              <Doc blocks={issue.description} tracker={task.tracker} />
-            ) : (
-              <Nobody>No description</Nobody>
-            )}
-          </section>
+        {(error || failed) && (
+          <div className="page-notes">
+            {error && <p className="error">{error}</p>}
+            {failed && <p className="error">{failed}</p>}
+          </div>
+        )}
+        {!issue && !error && <Waiting />}
 
-          <section className="ticket-section">
-            <h3>
-              Comments <span className="count">{issue.comments_total}</span>
-            </h3>
-            {issue.comments_total > issue.comments.length && (
-              <p className="hint">
-                {issue.comments_total - issue.comments.length} older ones are only in the tracker.
-              </p>
-            )}
-            {issue.comments.length === 0 && <Nobody>No comments yet</Nobody>}
-            <ol className="ticket-comments-list">
-              {issue.comments.map((c, i) => (
-                <li key={c.id || i} className={c.author?.me ? "mine" : undefined}>
-                  <div className="comment-head">
-                    {c.author ? <Who person={c.author} /> : <Nobody>Someone</Nobody>}
-                    <span className="comment-when" title={c.created ?? undefined}>
-                      {ago(c.created)}
-                      {c.edited && <span title={`Edited ${c.edited}`}> · edited</span>}
-                    </span>
-                    {/* Yours to change, and only yours: Jira lets an admin
-                        edit anybody's, and this is not the place for that. */}
-                    {writable && c.markdown && c.id && rewriting?.id !== c.id && (
-                      <span className="comment-tools">
-                        <button
-                          className="quiet-icon"
-                          title="Edit Your Comment"
-                          disabled={working !== null}
-                          onClick={() => setRewriting({ id: c.id, text: c.markdown!.text })}
-                        >
+        {issue && (
+          <div className="page-wrap page-columns">
+            <div className="page-main">
+              {editing ? (
+                <section className="page-card">
+                  <header className="page-card-head">
+                    <strong>Edit Fields</strong>
+                  </header>
+                  <div className="page-card-body">
+                    <TicketEditor
+                      task={task}
+                      onCancel={() => setEditing(false)}
+                      onSaved={() => {
+                        setEditing(false);
+                        read();
+                        onChanged?.();
+                      }}
+                    />
+                  </div>
+                </section>
+              ) : (
+                <>
+                  <section className="page-card">
+                    <header className="page-card-head">
+                      {issue.reporter ? <Who person={issue.reporter} /> : <Nobody>Someone</Nobody>}
+                      <span className="hint">wrote {ago(issue.created) ?? ""}</span>
+                      {writable && (
+                        <button className="quiet-icon page-card-tool" title="Edit Fields" onClick={() => setEditing(true)}>
                           <Edit aria-label="Edit" />
                         </button>
-                        <button
-                          className="quiet-icon danger"
-                          title="Delete Your Comment"
-                          disabled={working !== null}
-                          onClick={() =>
-                            ask({
-                              title: "Delete this comment?",
-                              body: (
-                                <>
-                                  Your comment on <code>{task.key}</code> goes from Jira, for
-                                  everybody. There is no undo.
-                                </>
-                              ),
-                              confirm: "Delete",
-                              onConfirm: () =>
-                                void change(c.id, () =>
-                                  api.deleteComment(task.tracker, task.key, c.id),
-                                ),
-                            })
-                          }
-                        >
-                          <Forget aria-label="Delete" />
-                        </button>
-                      </span>
-                    )}
-                  </div>
-                  {rewriting?.id === c.id && c.markdown ? (
-                    <div className="comment-compose">
-                      <MarkdownBox
-                        rows={4}
-                        autoFocus
-                        value={{ text: rewriting.text, lost: c.markdown.lost }}
-                        onChange={(text) => setRewriting({ id: c.id, text })}
-                      />
-                      <div className="comment-compose-actions">
-                        <button
-                          className="quiet"
-                          disabled={working !== null}
-                          onClick={() => setRewriting(null)}
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          className="go"
-                          disabled={working !== null || rewriting.text.trim().length === 0}
-                          onClick={() =>
-                            void change(c.id, () =>
-                              api.editComment(task.tracker, task.key, c.id, rewriting.text),
-                            ).then((ok) => ok && setRewriting(null))
-                          }
-                        >
-                          Save
-                        </button>
-                      </div>
+                      )}
+                    </header>
+                    <div className="page-card-body">
+                      {issue.description.length > 0 ? (
+                        <Doc blocks={issue.description} tracker={task.tracker} />
+                      ) : (
+                        <Nobody>No description</Nobody>
+                      )}
                     </div>
-                  ) : (
-                    <Doc blocks={c.body} tracker={task.tracker} />
-                  )}
-                </li>
-              ))}
-            </ol>
-            {writable && (
-              <div
-                className="comment-compose"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && draft.trim() && !working) {
-                    e.preventDefault();
-                    send();
-                  }
-                }}
-              >
-                <MarkdownBox
-                  rows={3}
-                  placeholder="Add a comment in Markdown. Ctrl+Enter sends it."
-                  value={{ text: draft, lost: [] }}
-                  onChange={setDraft}
-                />
-                <div className="comment-compose-actions">
-                  <button
-                    className="go"
-                    disabled={working !== null || draft.trim().length === 0}
-                    onClick={send}
-                  >
-                    Comment
-                  </button>
-                </div>
-              </div>
-            )}
-          </section>
-        </>
-      )}
+                  </section>
 
-      {/* Where it ends up either way: a ticket read is usually a ticket about
-          to be started. */}
-      <footer className="ticket-panel-foot">
-        {projects.length > 1 ? (
-          <Select
-            className="ticket-project"
-            aria-label="Project to start it in"
-            value={where}
-            onChange={setWhere}
-            options={projects.map((p) => ({ value: p.name, label: p.name }))}
-          />
-        ) : (
-          <span className="hint">{projects[0]?.name ?? "No project yet"}</span>
+                  <section className="page-section" aria-label="Comments">
+                    <div className="page-section-head">
+                      <h2>
+                        Comments <span className="count">{issue.comments_total}</span>
+                      </h2>
+                      <OrderButton order={order} onOrder={setOrder} />
+                    </div>
+                    {issue.comments_total > issue.comments.length && (
+                      <p className="hint">
+                        {issue.comments_total - issue.comments.length} older ones are only in the tracker.
+                      </p>
+                    )}
+                    {order === "newest" && composer}
+                    {issue.comments.length === 0 && <p className="page-empty">No comments yet</p>}
+                    <ol className="timeline">
+                      {comments.map((c, i) => (
+                        <li key={c.id || i} className="timeline-card single">
+                          <div className={`pull-comment${c.author?.me ? " mine" : ""}`}>
+                            <div className="comment-head">
+                              {c.author ? <Who person={c.author} /> : <Nobody>Someone</Nobody>}
+                              <span className="comment-verb">commented</span>
+                              <span className="comment-when" title={c.created ?? undefined}>
+                                {working === c.id ? "…" : ago(c.created)}
+                                {c.edited && <span title={`Edited ${c.edited}`}> · edited</span>}
+                              </span>
+                              {/* Yours to change, and only yours: Jira lets an
+                                  admin edit anybody's, and this is not the
+                                  place for that. */}
+                              {writable && c.markdown && c.id && rewriting?.id !== c.id && (
+                                <span className="comment-tools">
+                                  <button
+                                    className="quiet-icon"
+                                    title="Edit Your Comment"
+                                    disabled={working !== null}
+                                    onClick={() => setRewriting({ id: c.id, text: c.markdown!.text })}
+                                  >
+                                    <Edit aria-label="Edit" />
+                                  </button>
+                                  <button
+                                    className="quiet-icon danger"
+                                    title="Delete Your Comment"
+                                    disabled={working !== null}
+                                    onClick={() =>
+                                      ask({
+                                        title: "Delete this comment?",
+                                        body: (
+                                          <>
+                                            Your comment on <code>{task.key}</code> goes from {tracker}, for everybody.
+                                            There is no undo.
+                                          </>
+                                        ),
+                                        confirm: "Delete",
+                                        onConfirm: () =>
+                                          void change(c.id, () => api.deleteComment(task.tracker, task.key, c.id)),
+                                      })
+                                    }
+                                  >
+                                    <Forget aria-label="Delete" />
+                                  </button>
+                                </span>
+                              )}
+                            </div>
+                            <div className="comment-body">
+                              {rewriting?.id === c.id && c.markdown ? (
+                                <div className="comment-compose">
+                                  <MarkdownBox
+                                    rows={4}
+                                    autoFocus
+                                    value={{ text: rewriting.text, lost: c.markdown.lost }}
+                                    onChange={(text) => setRewriting({ id: c.id, text })}
+                                  />
+                                  <div className="comment-compose-actions">
+                                    <button className="quiet" disabled={working !== null} onClick={() => setRewriting(null)}>
+                                      Cancel
+                                    </button>
+                                    <button
+                                      className="go"
+                                      disabled={working !== null || rewriting.text.trim().length === 0}
+                                      onClick={() =>
+                                        void change(c.id, () =>
+                                          api.editComment(task.tracker, task.key, c.id, rewriting.text),
+                                        ).then((ok) => ok && setRewriting(null))
+                                      }
+                                    >
+                                      Save
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <Doc blocks={c.body} tracker={task.tracker} />
+                              )}
+                            </div>
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                    {order === "oldest" && composer}
+                  </section>
+                </>
+              )}
+            </div>
+
+            <aside className="page-side" aria-label="Its fields">
+              <SideSection title="Worktree">
+                {session ? (
+                  <button className="side-row" title={`Go to ${session.title ?? session.name}`} onClick={() => onSelect(session.name)}>
+                    <StateDot state={session.state} />
+                    <span>{session.title ?? session.name}</span>
+                  </button>
+                ) : (
+                  <p className="side-none">
+                    {projects.length === 0 ? "None. Make a project to start one." : "None yet. Start Work starts one."}
+                  </p>
+                )}
+              </SideSection>
+              <SideSection title="Assignee">
+                {issue.assignee ? <Who person={issue.assignee} /> : <p className="side-none">Unassigned</p>}
+              </SideSection>
+              <SideSection title="Reporter">
+                {issue.reporter ? <Who person={issue.reporter} /> : <p className="side-none">Nobody</p>}
+              </SideSection>
+              {issue.parent && (
+                <SideSection title="Parent">
+                  <p className="side-text">
+                    <span className="ticket-panel-key">{issue.parent.key}</span> {issue.parent.title}
+                  </p>
+                </SideSection>
+              )}
+              {issue.labels.length > 0 && (
+                <SideSection title="Labels">
+                  <span className="ticket-labels">
+                    {issue.labels.map((l) => (
+                      <span key={l} className="tag">
+                        {l}
+                      </span>
+                    ))}
+                  </span>
+                </SideSection>
+              )}
+              {issue.due && (
+                <SideSection title="Due">
+                  <p className="side-text">{issue.due}</p>
+                </SideSection>
+              )}
+              {issue.custom.map((f) => (
+                <Fragment key={f.id}>
+                  <SideSection title={f.name}>
+                    <div className="side-text ticket-custom">
+                      {f.doc.length > 0 ? <Doc blocks={f.doc} tracker={task.tracker} /> : f.value}
+                    </div>
+                  </SideSection>
+                </Fragment>
+              ))}
+              <SideSection title="Dates">
+                <dl className="side-dates">
+                  <dt>Created</dt>
+                  <dd title={issue.created ?? undefined}>{ago(issue.created) ?? "Unknown"}</dd>
+                  {issue.updated && (
+                    <>
+                      <dt>Updated</dt>
+                      <dd title={issue.updated}>{ago(issue.updated)}</dd>
+                    </>
+                  )}
+                </dl>
+              </SideSection>
+            </aside>
+          </div>
         )}
-        <button
-          className="go"
-          disabled={!project}
-          title={project ? `Start a Worktree in ${project.name}` : "Make a project first"}
-          onClick={() => project && onStart(project, task)}
-        >
-          <Start /> Start
-        </button>
-      </footer>
-    </aside>
+      </div>
+      {dialog}
+    </section>
   );
 }
 

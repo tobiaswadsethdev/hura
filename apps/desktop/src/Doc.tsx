@@ -10,6 +10,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { api, messageOf } from "./api";
 import type { DocBlock } from "./gen/DocBlock";
 import type { DocInline } from "./gen/DocInline";
+import { Highlighted } from "./highlight";
 import { Zoomable } from "./Picture";
 
 // The tracker a document's images are attachments of. Without one, an image
@@ -73,7 +74,9 @@ function Block({ block: b }: { block: DocBlock }) {
     case "code":
       return (
         <pre className="doc-code" data-language={b.language ?? undefined}>
-          <code>{b.text}</code>
+          <code>
+            <Highlighted text={b.text} language={b.language} />
+          </code>
         </pre>
       );
     case "quote":

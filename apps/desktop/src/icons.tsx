@@ -49,6 +49,11 @@ import {
   ArrowLeft,
   ArrowUp,
   ArrowUpFromLine,
+  ArrowUpRight,
+  Clock,
+  GitMerge,
+  GitPullRequestClosed,
+  ListFilter,
   BadgeInfo,
   Binary,
   BookOpen,
@@ -322,6 +327,18 @@ export const Tracker = Tag;
 // A pull request, and one still a draft: the forge's own two marks for them.
 export const PullRequest = GitPullRequest;
 export const PullDraft = GitPullRequestDraft;
+/// A pull request that went in, and one closed without going in.
+export const PullMerged = GitMerge;
+export const PullClosed = GitPullRequestClosed;
+/// Waiting on something before it can merge: a review, a check.
+export const Blocked = Clock;
+/// Going to the part of the page a summary is about.
+export const JumpTo = ArrowUpRight;
+/// Narrowing a list to what matches.
+export const FilterList = ListFilter;
+/// A pull request's tabs: what it is, and the list of its checks.
+export const Overview = List;
+export const Checklist = ListChecks;
 /// Starting a session that reads a pull request and reports back, rather than
 /// one that works on it.
 export const Review = Eye;

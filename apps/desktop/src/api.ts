@@ -24,6 +24,7 @@ import type { IssueImage } from "./gen/IssueImage";
 import type { Picture } from "./gen/Picture";
 import type { PullDetail } from "./gen/PullDetail";
 import type { PullMerge } from "./gen/PullMerge";
+import type { PullCommit } from "./gen/PullCommit";
 import type { PullFile } from "./gen/PullFile";
 import type { PullFiles } from "./gen/PullFiles";
 import type { PullLine } from "./gen/PullLine";
@@ -432,6 +433,9 @@ export const api = {
   pullImage: (tracker: string, url: string) => invoke<IssueImage>("pull_image", { tracker, url }),
   pullFiles: (tracker: string, repo: string, id: string) =>
     invoke<PullFiles>("pull_files", { tracker, repo, id }),
+  /// The commits on its branch, oldest first.
+  pullCommits: (tracker: string, repo: string, id: string) =>
+    invoke<PullCommit[]>("pull_commits", { tracker, repo, id }),
   pullFile: (tracker: string, files: PullFiles, file: PullFile) =>
     invoke<FileDiff>("pull_file", {
       tracker,

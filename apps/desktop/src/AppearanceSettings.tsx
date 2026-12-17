@@ -6,7 +6,7 @@
 import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import { useEffect, useRef, useState } from "react";
 
-import { type Command, COMMANDS, comboFrom, comboOf, keysLabel, useKeys } from "./keys";
+import { type Command, COMMANDS, comboFrom, comboOf, keysLabel, MAC, useKeys } from "./keys";
 import { CODE_SIZE, readVsCodeTheme } from "./look";
 import { cn } from "./lib/cn";
 import type { Prefs } from "./prefs";
@@ -119,7 +119,8 @@ export function AppearancePage({ prefs, onPrefs }: Props) {
             <Input
               className="w-56"
               value={prefs.uiFont}
-              placeholder="Inter"
+              // What the window draws when this is empty: see `--font-ui`.
+              placeholder={MAC ? "SF Pro" : "Mona Sans"}
               spellCheck={false}
               onChange={(e) => onPrefs({ uiFont: e.target.value })}
             />

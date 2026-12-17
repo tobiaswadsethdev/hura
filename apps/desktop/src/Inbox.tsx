@@ -3,8 +3,8 @@
 // folded by its toggle in the header over the conversation, beside the
 // panel's (`shell/WorkspaceHeader.tsx`), by the sidebar's foot, where each has
 // its count, or by the shortcut; folded, it takes no room. A ticket or pull
-// request opened from here is read in a flyout beside it (`TicketPanel`,
-// `PullPanel` in App).
+// request opened from here is read in the middle of the window, where a
+// worktree would be (`TicketPanel`, `PullPanel` in App).
 //
 // Always there when open, whatever worktree is selected and whatever screen is
 // showing, because the question it answers ("what is mine right now?") is not

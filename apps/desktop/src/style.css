@@ -225,11 +225,12 @@
          AdwaitaMono-Regular.ttf: "Adwaita Mono" "Regular"
 
      Naming the faces instead costs one line and cannot go wrong that way.
-     T3 Code's order: the Apple faces on a Mac, and everywhere else Inter,
-     which is bundled (see `main.tsx`), so Windows and Linux draw the same
-     window. The rest only matter if the bundle fails to load. */
+     The Apple faces first, so a Mac draws SF and feels native; no other
+     engine knows those names, and everywhere else it is Mona Sans, which is
+     bundled (see `main.tsx`), so Windows and Linux draw the same window. The
+     rest only matter if the bundle fails to load. */
   --font-ui:
-    -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI",
+    -apple-system, BlinkMacSystemFont, "Mona Sans Variable", "Segoe UI",
     "Adwaita Sans", Cantarell, Ubuntu, "Noto Sans", Roboto, "Liberation Sans",
     "Helvetica Neue", Arial, sans-serif;
   /* Named for the same reason, though `ui-monospace` has never been the one
@@ -269,6 +270,24 @@ html.broken-font-metrics :is(
    by the padding they already have rather than shaved off, which is why the
    rule stops at controls and does not go back on the document. */
 html.broken-font-metrics :is(input, textarea, .select-trigger) { line-height: 1.5; }
+
+/* And Monaco's, which sets its row height as an explicit line-height on the
+   lines and their numbers: every line of code drew with its baseline about
+   four pixels too high in an 18px row, the text at the top and a gap under
+   it, and more of a gap the taller the row. Each row keeps the height Monaco
+   gives it (a line's is set on it, and its text is a span stretched over
+   it; a number's is its overlay's, which it is stretched to fill); the text
+   inside goes back to the font's own line box, where WebKit puts the
+   baseline right, and is centred in the row. */
+html.broken-font-metrics .monaco-editor .view-line,
+html.broken-font-metrics .monaco-editor .lines-content > .view-lines > .view-line > span { display: flex; align-items: center; }
+html.broken-font-metrics .monaco-editor .margin-view-overlays .line-numbers {
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+html.broken-font-metrics .monaco-editor :is(.view-line > span, .line-numbers) { line-height: normal; }
 
 body, html, #root {
   margin: 0;
@@ -1112,29 +1131,6 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 .inbox-review.bad { color: var(--bad); }
 
 
-/* A ticket read in full: over whatever is to the left of the tickets column,
-   the dock usually, and as tall as it. Right of it is the column, or with
-   the column folded, the window's edge (`right` is an inline style). */
-.inbox-flyout {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  right: 0;
-  z-index: 20;
-  display: flex;
-  /* The width and its cap are inline styles: the width is dragged by the
-     `.split` on the left edge (see `flyoutMax` in `prefs.ts`). T3 Code's
-     right panel: the canvas, a hairline down its edge, and only a soft drop
-     where it lies over something. */
-  border-left: 1px solid var(--line);
-  background: var(--bg);
-  box-shadow: -18px 0 44px -24px rgb(0 0 0 / 0.5);
-}
-.inbox-flyout > .ticket-panel { flex: 1; }
-/* At the window's edge, with the column folded, and where the page draws the
-   window's buttons: under the top bar, as T3 Code's panel is under the title
-   bar overlay there, so the buttons are not over the flyout's own. */
-.frameless main:not([data-inbox]) > .inbox-flyout { top: var(--topbar); }
 
 /* ------------------------------------------------------------------------- */
 /* the file tree, in the dock                                                */
@@ -2267,35 +2263,8 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 .device-text .row-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .device-text .hint { font-size: 11px; }
 
-/* A ticket's type, beside its key in the panel's header. */
-.ticket-type { font-size: 11px; color: var(--dimmer); }
-
-/* One ticket, read in full. A raised panel beside the sidebar, over whatever
-   is under it: see `.inbox-flyout`. */
-.ticket-panel {
-  flex: 0 0 min(560px, 46%);
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 14px 18px 0;
-  border-left: 1px solid var(--line);
-  background: var(--surface);
-  overflow-y: auto;
-  user-select: text;
-}
-.ticket-panel:focus { outline: none; }
-.ticket-panel-head { display: flex; align-items: center; gap: 8px; }
+/* A ticket's key, where it is named beside its title. */
 .ticket-panel-key { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--dim); }
-.ticket-panel-tools { margin-left: auto; display: inline-flex; gap: 2px; }
-.ticket-panel-tools a.quiet-icon { text-decoration: none; }
-.ticket-panel-title { margin: -6px 0 0; font-size: 16px; font-weight: 600; line-height: 1.35; color: var(--text); }
-
-/* A ticket and a pull request are read in one shape: a mark, the key and
-   what it is, and the tools; the title; where it stands, as a pill with what
-   matters beside it; then the facts in a card; then what there is to read. */
-.detail-mark { flex: none; width: 15px; height: 15px; color: var(--dim); }
-.detail-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: -4px; font-size: 12px; }
 .detail-chip {
   flex: none;
   padding: 1px 8px;
@@ -2305,27 +2274,6 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
   color: var(--dim);
 }
 .detail-chip.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
-.detail-when { margin-left: auto; font-size: 11px; color: var(--dimmer); }
-.detail-status .pull-size + .detail-when { margin-left: 8px; }
-.detail-status .pull-size { margin-left: auto; }
-
-/* The fields: a label column and a value column, in a card of their own. */
-.ticket-fields {
-  display: grid;
-  grid-template-columns: 78px 1fr;
-  gap: 7px 12px;
-  margin: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-  background: rgb(var(--fg) / 0.02);
-  font-size: 12px;
-  align-items: center;
-}
-.ticket-fields dt { color: var(--dim); }
-.ticket-fields dd { margin: 0; min-width: 0; color: var(--text); }
-/* A project's own fields: names and values of any length, and rich text. */
-.ticket-fields .ticket-custom { align-self: start; overflow-wrap: anywhere; }
 .ticket-labels { display: flex; flex-wrap: wrap; gap: 4px; }
 .ticket-labels .tag {
   padding: 0 7px;
@@ -2382,15 +2330,6 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
   font-size: 10px;
 }
 
-.ticket-section h3 {
-  margin: 0 0 8px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--dim);
-}
-.ticket-section h3 .count { color: var(--dimmer); font-variant-numeric: tabular-nums; }
-.ticket-section > .hint { margin: 0 0 8px; color: var(--dimmer); font-size: 11px; }
-.ticket-section { padding-top: 12px; border-top: 1px solid var(--line); }
 
 .ticket-comments-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .ticket-comments-list > li {
@@ -2402,129 +2341,36 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 .comment-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px; }
 .comment-when { margin-left: auto; flex: none; color: var(--dimmer); font-size: 11px; }
 
-/* Starting it, at the bottom and always there. */
-.ticket-panel-foot {
-  position: sticky;
-  bottom: 0;
-  margin: auto -18px 0;
-  padding: 10px 18px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: var(--surface);
-  border-top: 1px solid var(--line);
-}
-.ticket-panel-foot .ticket-project { flex: 1; min-width: 0; height: 28px; }
-.ticket-panel-foot > .hint { flex: 1; color: var(--dimmer); font-size: 12px; }
-.ticket-panel-foot .go .lucide { width: 12px; height: 12px; }
-/* The panels' second buttons: cancel, review it, previous and next. Outlined,
-   so they read as buttons beside a filled one without competing with it. */
-.ticket-panel .quiet {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: none;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-sm);
-  color: var(--dim);
-  font: inherit;
-  font-size: 12px;
-  padding: 5px 10px;
-  cursor: pointer;
-}
-.ticket-panel .quiet:hover:not(:disabled) { color: var(--text); border-color: var(--hover-line); }
-.ticket-panel .quiet:disabled { opacity: 0.5; cursor: default; }
-.ticket-panel .quiet .lucide { width: 12px; height: 12px; }
 
 /* ------------------------------------------------------------------------- */
 /* a pull request, read in full                                              */
 /* ------------------------------------------------------------------------- */
 
-/* Its mark: green while open, the way the forges colour one, dim once it is
-   a draft or over. */
-.pull-mark { flex: none; width: 15px; height: 15px; color: var(--ok); }
-.pull-mark.draft, .pull-mark.merged, .pull-mark.closed { color: var(--dimmer); }
-.pull-panel .tag, .pull-state {
-  flex: none;
-  padding: 0 6px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  font-size: 10.5px;
-  line-height: 16px;
-  color: var(--dim);
-}
-
-/* Who wants what merged where: the branches as the identifiers they are. */
-.pull-branches { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.pull-line .hint { color: var(--dimmer); }
-.pull-line code {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding: 0 6px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  background: var(--bg);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  line-height: 18px;
-}
-.pull-size { flex: none; font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; }
-.pull-size .added { color: var(--ok); }
-.pull-size .removed { color: var(--bad); }
-.pull-size .files { color: var(--dim); }
-
-/* The tabs, kept in view while the panel scrolls under them. */
-.pull-tabs {
-  position: sticky;
-  top: -14px;
-  z-index: 1;
-  display: flex;
-  gap: 2px;
-  margin: 0 -18px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
-}
-.pull-tabs button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: -1px;
-  padding: 8px 10px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
-  color: var(--dim);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.pull-tabs button:hover { color: var(--text); }
-.pull-tabs button.on { color: var(--text); border-bottom-color: var(--text); }
-.pull-tabs .count { font-variant-numeric: tabular-nums; font-size: 10.5px; color: var(--dimmer); }
-/* The tabs' own rule is the first section's top. */
-.pull-tabs + .ticket-section, .pull-tabs + .pull-file { padding-top: 0; border-top: 0; }
-
 /* Checks and reviewers: a line each. */
-.pull-checks, .pull-reviewers, .pull-files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.pull-checks li, .pull-reviewers li { display: flex; align-items: center; gap: 8px; min-height: 26px; min-width: 0; font-size: 12px; }
+.pull-checks, .pull-reviewers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.pull-checks li, .pull-reviewers li { display: flex; align-items: center; gap: 8px; min-height: 28px; min-width: 0; font-size: 12.5px; }
 .pull-check-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pull-check-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--dimmer); }
-.pull-checks li .quiet-icon { margin-left: auto; }
+.pull-check-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--dimmer); }
+.pull-check-end { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 6px; }
 .pull-verdict { flex: none; font-size: 11.5px; color: var(--dim); }
 .pull-verdict.ok { color: var(--ok); }
 .pull-verdict.bad { color: var(--bad); }
-.pull-reviewers .pull-verdict { margin-left: auto; }
-.pull-review > .hint { display: flex; gap: 4px; align-items: baseline; }
+.pull-reviewers .tag, .pull-checks .tag {
+  flex: none;
+  padding: 0 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: 10.5px;
+  line-height: 17px;
+  color: var(--dim);
+}
+.pull-reviewers .verdict-mark { margin-left: auto; }
+.verdict-mark { flex: none; display: inline-flex; color: var(--dimmer); }
+.verdict-mark .lucide { width: 14px; height: 14px; }
+.verdict-mark.ok { color: var(--ok); }
+.verdict-mark.bad { color: var(--bad); }
+.verdict-mark.wait { color: var(--attention); }
 
-/* The conversation. A verdict is an event rather than something written, so
-   it is a line without a card unless words came with it. */
-.pull-conversation > li.pull-verdict-entry:not(:has(.doc)) { padding: 2px 11px; border-color: transparent; background: none; }
-.pull-verdict-entry .comment-head { margin-bottom: 0; }
-.pull-verdict-entry .doc { margin-top: 6px; }
-.pull-comment + .pull-comment { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .pull-thread-head {
   display: flex;
   align-items: center;
@@ -2540,53 +2386,20 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
   text-align: left;
   cursor: pointer;
 }
-.pull-thread-head[aria-expanded="true"] { margin-bottom: 8px; }
 .pull-thread-at { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-family: var(--font-mono); font-size: 11.5px; }
 .pull-thread-head .hint { margin-left: auto; flex: none; color: var(--dimmer); font-size: 11px; }
 .pull-thread.resolved .pull-thread-at { color: var(--dimmer); }
-.pull-reply { margin-top: 8px; padding: 0; border: 0; background: none; color: var(--dim); font: inherit; font-size: 12px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-.pull-reply:hover { color: var(--text); }
-.pull-reply:disabled { opacity: 0.5; cursor: default; }
 .pull-thread-top { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .pull-thread-top .pull-thread-head { flex: 1; }
-.pull-thread-top:has(.pull-thread-head[aria-expanded="true"]) { margin-bottom: 8px; }
-.pull-thread-top .pull-thread-head[aria-expanded="true"] { margin-bottom: 0; }
-.pull-thread-actions { display: flex; gap: 14px; margin-top: 8px; }
-.pull-thread-actions .pull-reply { margin-top: 0; }
-/* A thread's tools are one comment's, not the whole thread's. */
-.ticket-comments-list .pull-comment:not(:hover):not(:focus-within) .comment-tools { opacity: 0; }
-/* After the time rather than splitting the row's room with it. */
-.pull-comment .comment-tools { margin-left: 0; }
-.pull-conversation-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; font-size: 12px; }
 
-/* The files: a line each, and then one of them, both sides. */
-.pull-files li button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-  padding: 4px 6px;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: none;
-  color: var(--text);
-  font: inherit;
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-}
-.pull-files li button:hover { background: var(--hover); }
-.pull-files .pull-file-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 11.5px; }
+/* A file: how it changed, its head, and both sides. */
 .pull-file-change { flex: none; width: 14px; font-family: var(--font-mono); font-size: 11px; font-weight: 600; text-align: center; color: var(--dim); }
 .pull-file-change.added { color: var(--ok); }
 .pull-file-change.deleted { color: var(--bad); }
 .pull-file-change.renamed { color: var(--attention); }
-.pull-file { display: flex; flex-direction: column; gap: 8px; }
 .pull-file-head { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .pull-file-head .pull-file-path { flex: 1; min-width: 0; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 12px; }
 .pull-file-head .hint { flex: none; color: var(--dimmer); font-size: 11px; }
-.pull-file-sides { margin: 0; color: var(--dimmer); font-size: 11px; }
 .pull-monaco { height: max(320px, calc(100vh - 340px)); overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-md); }
 .pull-file-talk { flex: none; display: inline-flex; align-items: center; gap: 3px; color: var(--dimmer); font-size: 11px; font-variant-numeric: tabular-nums; }
 .pull-file-talk.open { color: var(--attention); }
@@ -2595,7 +2408,6 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 .pull-line-at { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin: 0; font-size: 12px; }
 .pull-line-at code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 11.5px; color: var(--dim); }
 .pull-file-threads { margin-top: 4px; }
-.pull-go { max-width: 100%; }
 
 /* A tracker's rich text. Prose in the UI font at a reading size; code in the
    mono one, sunken, as everywhere else in the window. */
@@ -2686,6 +2498,10 @@ img.zoomable { cursor: zoom-in; }
   white-space: pre;
 }
 .doc .doc-code code { padding: 0; border: none; background: none; }
+/* Coloured code (see highlight.tsx) keeps the block's own colour for what
+   is not a keyword, a string or a comment: Monaco's default foreground is
+   its editor's, a shade off this window's text. */
+.doc .doc-code .mtk1 { color: inherit; }
 /* A block's copy button, in its top corner: there under the pointer, and
    always for the keyboard and a touch screen. */
 .doc-code-box { position: relative; }
@@ -3457,7 +3273,7 @@ img.zoomable { cursor: zoom-in; }
    field's 30px height and inset ring. `display` has to be said again because
    `.stage` comes after `.select-trigger` and makes it a block, which leaves
    the chevron standing on the text's baseline. */
-.detail-status .stage-select {
+.page-meta .stage-select {
   display: inline-flex;
   gap: 3px;
   width: auto;
@@ -3468,7 +3284,6 @@ img.zoomable { cursor: zoom-in; }
   font-family: var(--font-ui);
   font-size: 11px;
 }
-.ticket-panel-tools .quiet-icon.on { background: var(--selected); color: var(--text); }
 
 /* A ticket's edit screen: a label over each control, read top to bottom
    like the panel it replaces. */
@@ -4500,12 +4315,6 @@ p.chat-quiet { margin: 0; font-size: 12px; }
 .chat-stash-drop:hover { color: var(--text); background: var(--hover); }
 .chat-stash-drop svg { width: 12px; height: 12px; }
 
-/* Merging: a way, whether the branch goes, and the buttons at the end. */
-.pull-merge-auto { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin: 0 0 8px; font-size: 12px; }
-.pull-merge-auto .ok { color: var(--ok); }
-.pull-merge-auto button { margin-left: auto; }
-.pull-merge-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 12px; }
-.pull-merge-go { display: flex; gap: 8px; margin-left: auto; }
 
 /* The pull request a chat's worktree is on, over the composer as Claude
    Code's desktop app has it. As wide as the box under it; a click opens it
@@ -4871,87 +4680,691 @@ button.draft-severity, .draft-severity button { background: none; font: inherit;
 .drafted-glyph { background: var(--dim); width: 3px !important; margin-left: 3px; }
 
 /* ------------------------------------------------------------------------- */
-/* a pull request, full screen: where a worktree would be                    */
+/* a ticket and a pull request, read in full: where a worktree would be      */
 /* ------------------------------------------------------------------------- */
 
-.pull-screen { min-height: 0; overflow: hidden; outline: none; }
-.pull-screen-head { gap: 8px; }
-.pull-screen-head .detail-mark { flex: none; width: 15px; height: 15px; }
-.pull-screen-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pull-screen-facts {
-  flex: none;
+/* GitHub's new pull request page, in this window's parts (`Page.tsx`): a bar
+   that stays, then one scroll of a large title, where it stands, the tabs,
+   and a reading column with a narrow one beside it. */
+.page-screen { min-height: 0; overflow: hidden; outline: none; }
+/* GitHub's body text: 14px on a 21px line, measured off its pull request
+   page. Everything on these two pages that does not ask for less. Where the
+   engine cannot measure a font, the font's own line box instead, as for the
+   rest of the window (see the top of this file). */
+.page-screen { font-size: 14px; line-height: 21px; }
+html.broken-font-metrics .page-screen { line-height: normal; }
+/* Text to read, so text to select and copy, which the window's own chrome is
+   not: the buttons and tabs in it stay out of a drag. */
+.page-screen .page-body { user-select: text; }
+.page-screen :is(button, .page-tabs, .segmented, .select-trigger, .pull-file-tree) { user-select: none; }
+
+/* The bar: its key, its title, copy its link, and what is done to it. */
+.page-bar { gap: 6px; border-bottom: 1px solid var(--line); }
+.page-bar-mark { flex: none; width: 14px; height: 14px; color: var(--dim); }
+.page-bar-key { flex: none; color: var(--dim); font-variant-numeric: tabular-nums; }
+.page-bar-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.page-bar-tools { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 6px; }
+.page-bar-tools a.quiet-icon { text-decoration: none; }
+.page-bar-gap { width: 1px; height: 18px; margin: 0 4px; background: var(--line-strong); }
+.page-copy .lucide { width: 13px; height: 13px; }
+/* A small outlined button in the bar: Merge Status, Edit Fields. */
+.page-pill-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--r-sm);
+  background: var(--control);
+  box-shadow: var(--control-shadow);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.page-pill-button:hover { background: var(--control-hover); }
+.page-pill-button.on { background: var(--selected); }
+.page-pill-button .lucide { width: 13px; height: 13px; }
+.merge-status.ok .lucide { color: var(--ok); }
+.merge-status.bad .lucide { color: var(--bad); }
+.merge-status.wait .lucide { color: var(--attention); }
+.page-bar .go.page-bar-review { min-height: 26px; padding: 0 8px 0 10px; font-size: 12px; gap: 4px; }
+.page-bar-review .lucide { width: 13px; height: 13px; }
+
+/* The page's one scroll. */
+.page-body { flex: 1; min-height: 0; overflow-y: auto; }
+.page-hero, .page-wrap, .page-tabs-inner, .page-notes { max-width: 1280px; margin: 0 auto; padding-left: 24px; padding-right: 24px; }
+.page-hero { padding-top: 22px; padding-bottom: 14px; }
+.page-title-row { display: flex; align-items: flex-start; gap: 16px; }
+.page-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 26px;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.page-title-key { color: var(--dimmer); font-weight: 300; font-variant-numeric: tabular-nums; }
+.page-title-actions { flex: none; display: inline-flex; align-items: center; gap: 8px; margin-top: 3px; }
+.page-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 12px; font-size: 14px; color: var(--dim); }
+.page-meta-who { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.page-meta-who .who-name { color: var(--text); font-weight: 500; }
+.page-meta .hint { color: var(--dim); font-size: 14px; }
+.page-meta .detail-chip { font-size: 12px; padding: 2px 9px; }
+
+/* Where it stands: a pill with its mark, tinted the forges' way. */
+.state-pill,
+.page-meta .state-pill.stage {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.state-pill .lucide { width: 14px; height: 14px; }
+.state-pill.open, .state-pill.stage.done {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+  border-color: color-mix(in srgb, var(--ok) 35%, transparent);
+}
+.state-pill.merged, .state-pill.stage.doing {
+  color: var(--working);
+  background: color-mix(in srgb, var(--working) 14%, transparent);
+  border-color: color-mix(in srgb, var(--working) 35%, transparent);
+}
+.state-pill.closed {
+  color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 12%, transparent);
+  border-color: color-mix(in srgb, var(--bad) 35%, transparent);
+}
+.state-pill.draft, .state-pill.stage.todo { color: var(--dim); background: var(--selected); border-color: var(--line-strong); }
+.page-meta .stage-select.state-pill { padding: 0 8px 0 11px; gap: 4px; font-family: var(--font-ui); box-shadow: none; min-height: 0; width: auto; }
+
+/* Its branches, as the identifiers they are, base first as GitHub has it. */
+.page-branches { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.page-branches-arrow { color: var(--dimmer); }
+.branch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+  padding: 0 2px 0 7px;
+  border-radius: var(--r-sm);
+  background: rgb(var(--fg) / 0.07);
+}
+.branch-chip:not(:has(.page-copy)) { padding-right: 7px; }
+.branch-chip code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 22px;
+  color: var(--text);
+}
+.branch-chip .quiet-icon { width: 20px; height: 20px; }
+.branch-chip .lucide { width: 12px; height: 12px; }
+
+/* Added and removed, and the five blocks. */
+.diffstat { flex: none; display: inline-flex; align-items: center; gap: 5px; font-family: var(--font-mono); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.diffstat .added { color: var(--ok); }
+.diffstat .removed { color: var(--bad); }
+.diffstat-blocks { display: inline-flex; gap: 1px; }
+.diffstat-blocks > span { flex: none; width: 8px; height: 8px; padding: 0; border-radius: 2px; background: var(--line-strong); }
+.diffstat-blocks > .added { background: var(--ok); }
+.diffstat-blocks > .removed { background: var(--bad); }
+
+/* The tabs, along a rule the width of the page. */
+.page-tabs { border-bottom: 1px solid var(--line); }
+.page-tabs-inner { display: flex; gap: 4px; }
+.page-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: -1px;
+  padding: 10px 10px 11px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.page-tabs button .lucide { width: 14px; height: 14px; color: var(--dimmer); }
+.page-tabs button:hover { color: var(--text); }
+.page-tabs button.on { color: var(--text); font-weight: 600; border-bottom-color: var(--text); }
+.page-tabs button.on .lucide { color: var(--text); }
+.page-tabs .count {
+  min-width: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--selected);
+  color: var(--dim);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.page-tabs .count.drafts { color: var(--accent); }
+/* A ticket has no tabs; the rule is where they would be. */
+.page-rule { border-bottom: 1px solid var(--line); }
+
+.page-notes { padding-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+.page-notes p { margin: 0; }
+.page-body > .waiting, .page-body > .empty { margin-top: 48px; }
+
+/* The reading column and the one beside it. */
+.page-wrap { padding-top: 22px; padding-bottom: 72px; }
+.page-columns { display: flex; align-items: flex-start; gap: 32px; }
+.page-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 22px; }
+.page-side { flex: 0 0 256px; min-width: 0; display: flex; flex-direction: column; }
+.page-single { max-width: 1040px; }
+.page-body { container-type: inline-size; }
+@container (max-width: 760px) {
+  .page-columns { flex-direction: column; align-items: stretch; }
+  .page-side { flex: none; }
+}
+/* Too narrow for every tab: they scroll sideways on their own, without
+   their icons, rather than pushing the page wider than the window. */
+@container (max-width: 560px) {
+  .page-tabs-inner { overflow-x: auto; scrollbar-width: none; }
+  .page-tabs button { margin-bottom: 0; }
+  .page-tabs button .lucide { display: none; }
+}
+
+/* A card on the page: the description, the merge summary, a commit list. */
+.page-card {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--card-rest);
+  overflow: hidden;
+}
+.page-card-head {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  padding: 0 20px 10px;
-  font-size: 12px;
+  gap: 8px;
+  min-height: 40px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--line);
+  background: rgb(var(--fg) / 0.025);
+  font-size: 14px;
+}
+.page-card-head .who-name { font-weight: 600; }
+.page-card-head .hint { color: var(--dim); font-size: 14px; }
+.page-card-tool { margin-left: auto; }
+.page-card-body { padding: 14px 16px 16px; }
+/* Prose at the size it is read at, as the agent's replies are. */
+:is(.page-card-body, .timeline-card .comment-body, .page-composer-preview) > .doc { font-size: 14px; line-height: 1.5; }
+.page-card-body .ticket-edit-foot { background: var(--card-rest); }
+
+/* A section of the reading column: a heading with its filters. */
+.page-section { display: flex; flex-direction: column; gap: 12px; }
+.page-section-head { display: flex; align-items: center; gap: 10px; }
+.page-section-head h2 { flex: 1; margin: 0; font-size: 18px; font-weight: 600; }
+.page-section-head h2 .count { color: var(--dimmer); font-weight: 400; font-variant-numeric: tabular-nums; }
+.page-section > .hint { margin: 0; color: var(--dimmer); font-size: 12px; }
+.page-empty { margin: 4px 0; color: var(--dimmer); font-size: 14px; }
+.page-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: var(--r-sm);
+  background: var(--control);
+  box-shadow: var(--control-shadow);
+  color: var(--dim);
+  cursor: pointer;
+}
+.page-icon-button:hover { background: var(--control-hover); color: var(--text); }
+.page-icon-button.on { color: var(--text); }
+.page-icon-button .lucide { width: 14px; height: 14px; }
+
+/* All, Unresolved, Mine. */
+.segmented {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--r-sm);
+  background: var(--control);
+  box-shadow: var(--control-shadow);
+}
+.segmented button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px;
+  border: none;
+  border-radius: calc(var(--r-sm) - 2px);
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.segmented button:hover { color: var(--text); }
+.segmented button.on { background: var(--segment-on); box-shadow: var(--segment-shadow); color: var(--text); font-weight: 500; }
+.segmented .count { padding: 0 5px; border-radius: 999px; background: var(--selected); font-size: 10.5px; line-height: 16px; color: var(--dim); }
+
+/* Writing: Write and Preview over the box, as GitHub's comment box has it. */
+.page-composer { display: flex; flex-direction: column; gap: 8px; }
+.page-composer-card { border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--card-rest); overflow: hidden; }
+.page-composer-card:focus-within { border-color: var(--ring); }
+.page-composer-tabs { display: flex; align-items: flex-end; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid var(--line); background: rgb(var(--fg) / 0.025); }
+.page-composer-tabs button {
+  margin-bottom: -1px;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: var(--r-sm) var(--r-sm) 0 0;
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.page-composer-tabs button.on { border-color: var(--line); background: var(--bg); color: var(--text); font-weight: 500; }
+.page-composer-hint { margin-left: auto; padding-bottom: 6px; color: var(--dimmer); font-size: 11px; }
+.page-composer .markdown-box { padding: 8px; }
+.screen .page-composer .markdown-box textarea { border: none; background: none; padding: 4px; min-height: 84px; box-shadow: none; font-family: var(--font-ui); font-size: 14px; }
+.page-composer-preview { min-height: 100px; padding: 12px 14px; }
+.page-composer .comment-compose-actions { margin: 0; }
+
+/* The merge summary: a headline and the ways to merge, then three bars. */
+.merge-card { scroll-margin-top: 16px; }
+.merge-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 14px 16px; }
+.merge-card-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--selected);
   color: var(--dim);
 }
-.pull-screen-facts .pull-branches { display: inline-flex; align-items: center; gap: 6px; }
-.pull-screen-facts .pull-branches code { font-family: var(--font-mono); font-size: 11.5px; color: var(--text); }
-.pull-screen-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
-.pull-screen-note { margin: 0 20px 8px; }
-.pull-screen .pull-tabs { position: static; flex: none; margin: 0; padding: 0 14px; background: none; }
-.pull-tabs .count.drafts { color: var(--accent); }
-.pull-screen-body { flex: 1; min-height: 0; overflow-y: auto; }
-.pull-screen-body.files { overflow: hidden; display: flex; }
-/* Reading: the overview and the conversation at a width text reads at. */
-.pull-reading { max-width: 880px; margin: 0 auto; padding: 4px 24px 40px; }
-/* The tabs' own rule is the line over the first section. */
-.pull-reading > :first-child > .ticket-section:first-child,
-.pull-reading > .ticket-section:first-child { border-top: 0; }
-/* The review session's conversation, as a worktree's chat fills its column. */
-.pull-screen-body.agent { overflow: hidden; display: flex; flex-direction: column; }
-.pull-screen-body.agent > * { flex: 1; min-height: 0; }
-
-/* The files: their tree, and every diff in one scroll beside it. */
-.pull-files-host { flex: 1; min-width: 0; display: flex; }
-.pull-files-host[hidden] { display: none; }
-.pull-files-view { flex: 1; min-width: 0; display: flex; }
-/* Waiting for the list, or nothing in it: in the middle of the room. */
-.pull-files-alone { flex: 1; display: flex; align-items: center; justify-content: center; }
-.pull-file-tree {
-  flex: 0 0 260px;
+.merge-card-mark .lucide { width: 17px; height: 17px; }
+.merge-card-mark.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 16%, transparent); }
+.merge-card-mark.bad, .merge-card-mark.closed { color: var(--bad); background: color-mix(in srgb, var(--bad) 16%, transparent); }
+.merge-card-mark.wait { color: var(--attention); background: color-mix(in srgb, var(--attention) 16%, transparent); }
+.merge-card-mark.merged { color: var(--working); background: color-mix(in srgb, var(--working) 16%, transparent); }
+.merge-card-words { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.merge-card-words strong { font-size: 16px; font-weight: 600; color: var(--text); }
+.merge-card-words > span { font-size: 14px; color: var(--dim); }
+.merge-card-auto .ok { color: var(--ok); }
+.merge-card-actions { flex: 0 1 auto; min-width: 0; margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
+.merge-card-actions .hint { font-size: 12px; }
+.merge-card-parts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--line); }
+.merge-part {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 9px;
   min-width: 0;
+  padding: 11px 16px 13px;
+  border: none;
+  border-left: 1px solid var(--line);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.merge-part:first-child { border-left: none; }
+.merge-part:hover, .merge-part[aria-expanded="true"] { background: rgb(var(--fg) / 0.03); }
+.merge-part-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; min-width: 0; padding-right: 16px; font-size: 12px; }
+.merge-part-label strong { font-weight: 600; }
+.merge-part-label .hint { min-width: 0; color: var(--dim); font-size: 12px; }
+.merge-part-label .lucide { position: absolute; top: 13px; right: 14px; width: 13px; height: 13px; color: var(--dim); }
+.page-bar-meter { display: flex; gap: 2px; height: 6px; border-radius: 999px; overflow: hidden; background: var(--track); }
+.page-bar-meter > span { min-width: 4px; padding: 0; }
+.page-bar-meter .ok { background: var(--ok); }
+.page-bar-meter .bad { background: var(--bad); }
+.page-bar-meter .wait { background: var(--attention); }
+.page-bar-meter .rest { background: var(--line-strong); }
+.page-bar-meter.empty { background: repeating-linear-gradient(-45deg, var(--line-strong) 0 2px, transparent 2px 5px); }
+.merge-card-more { padding: 6px 16px 12px; border-top: 1px solid var(--line); }
+
+/* Checks, grouped by how they came out. */
+.check-groups { display: flex; flex-direction: column; gap: 4px; }
+.page-card > .check-groups { padding: 8px 16px 12px; }
+.check-group-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 0 2px;
+  padding: 2px 0;
+  border: none;
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.check-group-head:hover { color: var(--text); }
+.check-group-head .lucide { width: 12px; height: 12px; }
+.check-group .pull-checks li + li { border-top: 1px solid var(--line); }
+
+/* The column beside: a small heading over each, a hairline between. */
+.side-section { padding: 14px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.side-section:first-child { padding-top: 2px; }
+.side-section h3 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; font-weight: 600; color: var(--dim); }
+.side-none, .side-text { margin: 0; font-size: 12px; color: var(--dim); overflow-wrap: anywhere; }
+.side-text { color: var(--text); }
+.side-section .who { font-size: 12px; }
+.side-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  margin: 0 -6px;
+  padding: 4px 6px;
+  border: none;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.side-row:hover { background: var(--hover); }
+.side-row > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-row .lucide { flex: none; width: 13px; height: 13px; color: var(--dim); }
+.side-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.side-link:hover:not(:disabled) { color: var(--text); }
+.side-link:disabled { opacity: 0.5; cursor: default; }
+.side-link .lucide { width: 12px; height: 12px; }
+.side-people { display: flex; flex-wrap: wrap; gap: 4px; }
+.side-people .avatar { width: 24px; height: 24px; font-size: 10px; }
+.side-dates { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 12px; }
+.side-dates dt { color: var(--dim); }
+.side-dates dd { margin: 0; color: var(--text); }
+.side-section .ticket-custom .doc { font-size: 12px; }
+
+/* The timeline: cards for what was said, quiet lines for what happened. */
+.timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.timeline-card { border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--card-rest); overflow: hidden; }
+.timeline-card .comment-head { margin: 0; padding: 0 12px 0 14px; min-height: 40px; font-size: 14px; }
+.timeline-card.single .comment-head { border-bottom: 1px solid var(--line); background: rgb(var(--fg) / 0.025); }
+.timeline-card .comment-head .who-name { font-weight: 600; }
+.comment-verb { color: var(--dim); }
+.comment-verb.ok { color: var(--ok); }
+.comment-verb.bad { color: var(--bad); }
+.timeline-card .comment-when { margin-left: 0; color: var(--dim); font-size: 14px; }
+.timeline-card .comment-tools { margin-left: auto; }
+.timeline-card .pull-comment:not(:hover):not(:focus-within) .comment-tools { opacity: 0; }
+.timeline-card .pull-comment:is(:hover, :focus-within) .comment-tools { opacity: 1; }
+.timeline-card .comment-body { padding: 4px 14px 14px; }
+.timeline-card.single .comment-body { padding-top: 12px; }
+.timeline-card .comment-compose { margin: 0; }
+.pull-thread .pull-thread-top { padding: 8px 12px 8px 10px; border-bottom: 1px solid var(--line); background: rgb(var(--fg) / 0.025); }
+.pull-thread:not(:has(.pull-thread-body)) .pull-thread-top { border-bottom: none; }
+.pull-thread-head .lucide { flex: none; width: 13px; height: 13px; color: var(--dim); }
+.pull-thread-body .pull-comment + .pull-comment { border-top: 1px solid var(--line); }
+.pull-thread-body .pull-comment .comment-head { min-height: 36px; }
+.pull-thread-actions { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); }
+.pull-reply-box {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--field);
+  color: var(--dimmer);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: text;
+}
+.pull-reply-box:hover { border-color: var(--hover-line); }
+.pull-thread-reply { padding: 10px 14px; border-top: 1px solid var(--line); }
+.timeline-event {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 14px;
+  font-size: 14px;
+  color: var(--dim);
+}
+.timeline-event .who-name { color: var(--text); font-weight: 500; }
+.timeline-glyph { flex: none; width: 14px; height: 14px; color: var(--dimmer); }
+.timeline-event.ok .timeline-glyph { color: var(--ok); }
+.timeline-event.bad .timeline-glyph { color: var(--bad); }
+.timeline-commit-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
+.timeline-commit .hint { flex: none; color: var(--dimmer); font-size: 12px; }
+.timeline-sha { margin-left: auto; flex: none; font-family: var(--font-mono); font-size: 11.5px; color: var(--dim); }
+.avatar.small { width: 18px; height: 18px; font-size: 8.5px; }
+
+/* Commits, by day, on a line down the left as GitHub draws them. */
+.commit-days { list-style: none; margin: 0; padding: 0 0 0 9px; display: flex; flex-direction: column; gap: 6px; }
+.commit-day { position: relative; padding: 0 0 14px 22px; border-left: 1px solid var(--line-strong); }
+.commit-day-head { display: flex; align-items: center; gap: 8px; margin: 0 0 10px -30px; color: var(--dim); font-size: 14px; }
+.commit-day-head .lucide { width: 16px; height: 16px; padding: 2px 0; background: var(--bg); color: var(--dimmer); }
+.commit-list { list-style: none; margin: 0; padding: 0; }
+.commit-row { display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 16px; }
+.commit-row + .commit-row { border-top: 1px solid var(--line); }
+.commit-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.commit-title { font-size: 14px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.commit-more { margin-left: 6px; padding: 0 5px; border: none; border-radius: 4px; background: var(--selected); color: var(--dim); font: inherit; font-size: 11px; line-height: 15px; cursor: pointer; }
+.commit-more:hover { color: var(--text); }
+.commit-by { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text); }
+.commit-by .hint { color: var(--dim); font-size: 12px; }
+.commit-body { margin: 4px 0 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--sunken); font-family: var(--font-mono); font-size: 11.5px; white-space: pre-wrap; color: var(--dim); }
+.commit-sha { flex: none; font-family: var(--font-mono); font-size: 11.5px; color: var(--dim); }
+.commit-row a.quiet-icon { text-decoration: none; }
+
+/* A button with its menu welded on: Work on It, Merge. */
+.split-button { display: inline-flex; align-items: stretch; }
+.split-button > button:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; min-width: 0; }
+.split-button > .split-button-more { min-width: 0; padding: 0 7px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.split-button.split-go > .split-button-more { box-shadow: inset 1px 0 0 rgb(0 0 0 / 0.25), inset 0 1px 0 rgb(255 255 255 / 0.16); }
+.split-button.split-quiet > .split-button-more { margin-left: 1px; }
+.split-button .lucide { width: 13px; height: 13px; }
+.split-button-name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.split-button .state-dot { flex: none; }
+
+/* Your review, from the bar. */
+.popover-anchor { position: relative; display: inline-flex; }
+.popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  width: 400px;
+  max-width: calc(100vw - 40px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r);
+  background: var(--surface);
+  box-shadow: var(--float-shadow);
+  user-select: text;
+}
+.popover h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.popover > .hint { margin: 0; display: flex; gap: 4px; align-items: baseline; }
+.popover .markdown-box textarea { min-height: 88px; font-family: var(--font-ui); font-size: 14px; }
+.review-choices { display: flex; flex-direction: column; gap: 2px; }
+.review-choice { display: flex; align-items: flex-start; gap: 9px; padding: 6px 8px; border-radius: var(--r-sm); cursor: pointer; }
+.review-choice:hover { background: var(--hover); }
+.review-choice.on { background: var(--selected); }
+.screen .review-choice input { flex: none; width: auto; margin: 2px 0 0; padding: 0; accent-color: var(--primary); }
+.review-choice > span { display: flex; flex-direction: column; gap: 1px; font-size: 14px; }
+.review-choice .hint { font-size: 12px; }
+
+/* The review session's conversation, as a worktree's chat fills its column:
+   the page stops scrolling and the chat takes the room under the tabs. */
+.page-body.agent { overflow: hidden; display: flex; flex-direction: column; }
+.page-body.agent > * { flex: none; }
+.page-body.agent > .pull-agent { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.pull-agent > * { flex: 1; min-height: 0; }
+
+/* The files: their tree, sticking while the diffs go by in the page's
+   scroll, and every diff in a card under a head that sticks. */
+.pull-files-host { display: flex; min-width: 0; }
+.pull-files-host[hidden] { display: none; }
+.pull-files-view { flex: 1; min-width: 0; display: flex; align-items: flex-start; }
+/* Waiting for the list, or nothing in it: in the middle of the room. */
+.pull-files-alone { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 40vh; }
+.pull-file-tree {
+  position: sticky;
+  top: 0;
+  flex: 0 0 280px;
+  min-width: 0;
+  max-height: calc(100vh - var(--topbar));
   overflow-y: auto;
-  padding: 10px 6px 24px;
+  padding: 14px 10px 24px 16px;
   border-right: 1px solid var(--line);
 }
+.pull-tree-filter { position: relative; display: block; margin-bottom: 10px; }
+.pull-tree-filter .lucide { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); width: 13px; height: 13px; color: var(--dimmer); pointer-events: none; }
+.screen .pull-tree-filter input { height: 32px; padding-left: 28px; font-size: 14px; border-radius: var(--r-sm); }
 .pull-tree-row {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   width: 100%;
-  padding: 3px 6px;
+  min-height: 32px;
+  padding: 0 6px;
   border: 0;
   border-radius: var(--r-sm);
   background: none;
   color: var(--text);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 14px;
+  line-height: 21px;
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
 }
+html.broken-font-metrics .pull-tree-row { line-height: normal; }
 .pull-tree-row:hover { background: var(--hover); }
 .pull-tree-row.on { background: var(--selected); }
 .pull-tree-row .twist { width: 14px; flex: none; display: inline-flex; color: var(--dimmer); }
 .pull-tree-row .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pull-tree-row.deleted .label { text-decoration: line-through; color: var(--dim); }
 .pull-tree-row.added .label { color: var(--ok); }
-.pull-tree-row .pull-size { flex: none; font-size: 10.5px; }
-.pull-diffs { flex: 1; min-width: 0; overflow-y: auto; padding: 12px 20px 60vh; }
-.pull-file-section { margin-bottom: 18px; }
+.pull-tree-row.viewed .label { color: var(--dim); }
+.pull-tree-viewed { flex: none; width: 13px; height: 13px; color: var(--ok); }
+.pull-diffs { flex: 1; min-width: 0; padding: 12px 24px 40vh; }
+.pull-files-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 12px; }
+.pull-files-bar .hint { color: var(--dim); }
+.pull-files-viewed { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.viewed-ring { width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid var(--dimmer); }
+.viewed-ring.done { border-color: var(--ok); background: var(--ok); }
+.pull-file-section {
+  margin-bottom: 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--bg);
+  scroll-margin-top: 0;
+}
 .pull-file-section > .pull-file-head {
   position: sticky;
-  top: -12px;
+  top: 0;
   z-index: 2;
-  padding: 8px 0;
-  background: var(--bg);
+  min-height: 42px;
+  padding: 4px 10px 4px 6px;
+  border-radius: var(--r-md) var(--r-md) 0 0;
+  background: var(--surface);
 }
-.pull-file-section .pull-monaco { height: auto; min-height: 40px; }
-.pull-file-waiting { border: 1px dashed var(--line); border-radius: var(--r-md); }
+.pull-file-section:has(> .monaco, > .empty, > .pull-file-waiting, > .waiting) > .pull-file-head { border-bottom: 1px solid var(--line); }
+.pull-file-section.viewed > .pull-file-head { border-radius: var(--r-md); }
+.pull-file-section .pull-file-head .pull-file-path { flex: 0 1 auto; font-size: 12px; }
+.pull-file-head .page-copy { margin-right: auto; }
+.pull-file-section .pull-monaco { height: auto; min-height: 40px; border: none; border-radius: 0 0 var(--r-md) var(--r-md); }
+/* The diff in a file's card, as GitHub draws one: on the card's own ground
+   rather than the editor's sunken one, quiet line numbers, this window's
+   green and red with the gutter a step stronger, nothing opposite a line
+   only one side has, and a fold that reads as a hunk's header. Monaco takes
+   every colour from these variables, so they are set here and not in its
+   theme, which is global: the worktree's diff pane keeps the editor's look. */
+.pull-file-section :is(.monaco-editor, .monaco-diff-editor) {
+  --vscode-editor-background: var(--bg);
+  --vscode-editorGutter-background: var(--bg);
+  --vscode-editorLineNumber-foreground: var(--dimmer);
+  --vscode-editorLineNumber-activeForeground: var(--dimmer);
+  --vscode-diffEditor-insertedLineBackground: color-mix(in srgb, var(--ok) 12%, transparent);
+  --vscode-diffEditor-insertedTextBackground: color-mix(in srgb, var(--ok) 32%, transparent);
+  --vscode-diffEditorGutter-insertedLineBackground: color-mix(in srgb, var(--ok) 24%, transparent);
+  --vscode-diffEditor-removedLineBackground: color-mix(in srgb, var(--bad) 12%, transparent);
+  --vscode-diffEditor-removedTextBackground: color-mix(in srgb, var(--bad) 32%, transparent);
+  --vscode-diffEditorGutter-removedLineBackground: color-mix(in srgb, var(--bad) 24%, transparent);
+  --vscode-diffEditor-diagonalFill: transparent;
+  --vscode-diffEditor-unchangedCodeBackground: transparent;
+  --vscode-diffEditor-border: var(--line);
+  --vscode-scrollbar-shadow: transparent;
+  --vscode-diffEditor-unchangedRegionBackground: color-mix(in srgb, var(--accent) 9%, var(--bg));
+  --vscode-diffEditor-unchangedRegionForeground: var(--dim);
+  --vscode-diffEditor-unchangedRegionShadow: transparent;
+}
+.pull-file-section .diff-hidden-lines .center { font-size: 12px; }
+/* Its button to open the fold is a glyph of Monaco's icon font, which comes
+   out as an empty box; the same two chevrons, drawn. */
+.pull-file-section .diff-hidden-lines .center a { display: inline-flex; color: var(--dim); }
+.pull-file-section .diff-hidden-lines .center .codicon-unfold {
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E") center / 14px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E") center / 14px no-repeat;
+}
+.pull-file-section .diff-hidden-lines .center .codicon-unfold::before { content: none; }
+.pull-file-section > :is(.pull-line-compose, .pull-file-threads, .error, .empty, .draft-zone) { margin: 10px 12px; }
+.pull-file-waiting { border-radius: 0 0 var(--r-md) var(--r-md); }
+.viewed-tick {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--r-sm);
+  background: var(--control);
+  box-shadow: var(--control-shadow);
+  color: var(--dim);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+.viewed-tick:hover { color: var(--text); }
+.viewed-tick.on { color: var(--text); background: var(--selected); }
+.screen .viewed-tick input { width: auto; margin: 0; padding: 0; accent-color: var(--primary); }
 
 /* The review as a whole, over the files. */
 .review-bar {
