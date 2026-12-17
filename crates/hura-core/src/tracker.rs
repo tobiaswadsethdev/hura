@@ -66,8 +66,8 @@ pub use pull::{
     PullAutoMerge, PullCheck, PullCheckState, PullComment, PullCommit, PullDetail, PullFile,
     PullFiles, PullLine, PullMerge, PullMerging, PullPublished, PullReviewComment, PullReviewer,
     PullState, PullSubmission, PullThread, PullVerdict, pull, pull_auto_merge, pull_comment,
-    pull_commits, pull_delete_comment, pull_edit_comment, pull_file, pull_files, pull_line_comment,
-    pull_merge, pull_resolve, pull_review, pull_vote,
+    pull_commit_files, pull_commits, pull_delete_comment, pull_edit_comment, pull_file, pull_files,
+    pull_line_comment, pull_merge, pull_resolve, pull_review, pull_vote,
 };
 pub use pulls::{Checks, PullRequest, Review};
 pub use review::review_pick;
@@ -494,8 +494,12 @@ pub enum Relation {
     /// you opened.
     Created,
     /// A ticket that is not yours, read because one of the tracker's JQL
-    /// filters matched it. Never a pull request.
+    /// filters matched it. A pull request waiting in a Jira review queue for
+    /// anybody to pick.
     Matched,
+    /// A pull request that is neither yours nor waiting on you, read because
+    /// it is open where the tracker reads. Only ever in [`Inbox::others`].
+    Other,
 }
 
 /// What a session remembers about the ticket it was started from.
@@ -578,6 +582,14 @@ pub struct Inbox {
     /// has none to give.
     #[serde(default)]
     pub pulls: Vec<PullRequest>,
+    /// Everybody else's open pull requests, where a tracker's reach has an
+    /// edge to it: its repository, or its own GitHub host, or its Azure
+    /// DevOps project. Never one in `pulls`. Kept apart from them because
+    /// those are what is yours: these are not counted, and nothing about
+    /// them is a notification. A client from before this ignores them, and
+    /// one after it finds none in an answer from a hura cloud before it.
+    #[serde(default)]
+    pub others: Vec<PullRequest>,
     /// One per tracker, or half of one, that failed, in words. A tracker that
     /// cannot be read is a row missing from a list, which is invisible, so it
     /// is said out loud rather than left as an empty sidebar.
@@ -704,6 +716,7 @@ pub fn inbox(trackers: &[Stored], branch_prefix: &str) -> Inbox {
                 Ok(mine) => {
                     out.tasks.extend(mine.tasks);
                     out.pulls.extend(mine.pulls);
+                    out.others.extend(mine.others);
                     out.warnings
                         .extend(mine.warnings.into_iter().map(|w| format!("{name}: {w}")));
                     out.read.push(name.clone());
@@ -742,8 +755,13 @@ pub fn inbox(trackers: &[Stored], branch_prefix: &str) -> Inbox {
                     Err(e) => out.warnings.push(format!("{name} · work items: {e}")),
                 }
                 match pulls::azure(source, token, &me) {
-                    Ok(pulls) => {
-                        out.pulls.extend(pulls);
+                    Ok(read) => {
+                        out.pulls.extend(read.mine);
+                        out.others.extend(read.others);
+                        if let Some(e) = read.others_failed {
+                            out.warnings
+                                .push(format!("{name} · everybody's pull requests: {e}"));
+                        }
                         out.pulls_read.push(name.clone());
                     }
                     Err(e) => out.warnings.push(format!(
@@ -764,6 +782,14 @@ pub fn inbox(trackers: &[Stored], branch_prefix: &str) -> Inbox {
         }
     }
     review::read(trackers, &mut out);
+    // A review queue can bring one in as yours that was read as somebody
+    // else's.
+    let Inbox { pulls, others, .. } = &mut out;
+    others.retain(|o| {
+        !pulls
+            .iter()
+            .any(|p| p.tracker == o.tracker && p.repo == o.repo && p.id == o.id)
+    });
     out
 }
 
@@ -773,6 +799,8 @@ pub fn inbox(trackers: &[Stored], branch_prefix: &str) -> Inbox {
 struct GitHubMine {
     tasks: Vec<Task>,
     pulls: Vec<PullRequest>,
+    /// Everybody else's, when the tracker's reach has an edge.
+    others: Vec<PullRequest>,
     /// What GitHub said went wrong beside an answer: an organisation behind
     /// SAML the token is not authorised for, say. The rest still counts.
     warnings: Vec<String>,
@@ -798,13 +826,14 @@ macro_rules! github_pull_fragment {
 /// answer whether a pull request's checks pass and whether it is approved.
 /// REST would be a request per pull request for each of those.
 const GITHUB_QUERY: &str = concat!(
-    r#"query($assigned: String!, $created: String!, $mine: String!, $review: String!, $assignee: String!) {
+    r#"query($assigned: String!, $created: String!, $mine: String!, $review: String!, $assignee: String!, $others: String!, $wide: Boolean!) {
   viewer { login }
   assigned: search(type: ISSUE, first: 50, query: $assigned) { nodes { ...issue } }
   created: search(type: ISSUE, first: 50, query: $created) { nodes { ...issue } }
   mine: search(type: ISSUE, first: 50, query: $mine) { nodes { ...pull } }
   review: search(type: ISSUE, first: 50, query: $review) { nodes { ...pull } }
   assignee: search(type: ISSUE, first: 50, query: $assignee) { nodes { ...pull } }
+  others: search(type: ISSUE, first: 50, query: $others) @include(if: $wide) { nodes { ...pull } }
 }
 fragment issue on Issue {
   number title url state updatedAt
@@ -820,11 +849,16 @@ fragment issue on Issue {
 /// searches above, and by the review queue's lookups of linked ones.
 const GITHUB_PULL_FRAGMENT: &str = github_pull_fragment!();
 
-/// The five searches, scoped to the tracker's repository when it names one.
+/// The searches, scoped to the tracker's repository when it names one.
 ///
 /// `review-requested` rather than `user-review-requested`, so a review asked
 /// of a team you are on counts: that is how most reviews are asked for.
-fn github_searches(repo: Option<&str>) -> serde_json::Value {
+///
+/// Everybody's open pull requests (`others`) are asked for only where that
+/// has an edge: one repository, or a host of one's own (GitHub Enterprise
+/// Server, GHE.com), which holds one company's. On github.com without a
+/// repository it would be every open pull request in the world.
+fn github_searches(repo: Option<&str>, own_host: bool) -> serde_json::Value {
     let open = "is:open archived:false sort:updated-desc";
     let scoped = |q: &str| match repo {
         Some(repo) => format!("{q} {open} repo:{repo}"),
@@ -836,13 +870,15 @@ fn github_searches(repo: Option<&str>) -> serde_json::Value {
         "mine": scoped("is:pr author:@me"),
         "review": scoped("is:pr review-requested:@me"),
         "assignee": scoped("is:pr assignee:@me"),
+        "others": scoped("is:pr"),
+        "wide": repo.is_some() || own_host,
     })
 }
 
 fn github(source: &Source, token: &str, prefix: &str) -> Result<GitHubMine, String> {
     let body = serde_json::json!({
         "query": GITHUB_QUERY,
-        "variables": github_searches(source.repo.as_deref()),
+        "variables": github_searches(source.repo.as_deref(), source.site.is_some()),
     });
     let answer = post(
         &github_graphql(source),
@@ -926,10 +962,21 @@ fn parse_github(
             }
         }
     }
+    let mut others: Vec<PullRequest> = Vec::new();
+    for node in nodes("others") {
+        let Some(pull) = pulls::github(&node, source, Relation::Other, false) else {
+            continue;
+        };
+        let had = |p: &PullRequest| p.repo == pull.repo && p.id == pull.id;
+        if !pulls.iter().any(had) && !others.iter().any(had) {
+            others.push(pull);
+        }
+    }
 
     Ok(GitHubMine {
         tasks,
         pulls,
+        others,
         warnings: errors,
     })
 }
@@ -1897,9 +1944,34 @@ mod tests {
         "assignee": { "nodes": [
           { "number": 46, "title": "Bump the lockfile", "url": "https://github.com/o/r/pull/46",
             "headRefName": "me/bump", "baseRefName": "main", "repository": { "nameWithOwner": "o/r" } }
+        ] },
+        "others": { "nodes": [
+          { "number": 50, "title": "Cache the dashboard", "url": "https://github.com/o/r/pull/50",
+            "headRefName": "sam/cache", "baseRefName": "main", "repository": { "nameWithOwner": "o/r" } },
+          { "number": 51, "title": "Fix the footer", "url": "https://github.com/o/r/pull/51",
+            "author": { "login": "alex" },
+            "headRefName": "alex/footer", "baseRefName": "main", "repository": { "nameWithOwner": "o/r" } },
+          { "number": 46, "title": "Bump the lockfile", "url": "https://github.com/o/r/pull/46",
+            "headRefName": "me/bump", "baseRefName": "main", "repository": { "nameWithOwner": "o/r" } }
         ] }
       }
     }"#;
+
+    #[test]
+    fn everybody_elses_github_pull_requests_are_the_ones_not_yours() {
+        let mine = parse_github(
+            &serde_json::from_str(GITHUB).unwrap(),
+            &source(Kind::GitHub),
+            "tobias",
+        )
+        .unwrap();
+        let others: Vec<(&str, Relation, &str)> = mine
+            .others
+            .iter()
+            .map(|p| (p.id.as_str(), p.relation, p.author.as_str()))
+            .collect();
+        assert_eq!(others, [("51", Relation::Other, "alex")]);
+    }
 
     #[test]
     fn github_issues_and_pull_requests_come_back_once_each() {
@@ -1975,17 +2047,32 @@ mod tests {
     /// tracker names one.
     #[test]
     fn the_github_searches_are_mine_and_open() {
-        let all = github_searches(None);
+        let all = github_searches(None, false);
         assert_eq!(
             all["review"],
             "is:pr review-requested:@me is:open archived:false sort:updated-desc"
         );
-        let one = github_searches(Some("o/r"));
-        for alias in ["assigned", "created", "mine", "review", "assignee"] {
+        let one = github_searches(Some("o/r"), false);
+        for alias in [
+            "assigned", "created", "mine", "review", "assignee", "others",
+        ] {
             let q = one[alias].as_str().unwrap();
             assert!(q.ends_with(" repo:o/r"), "{alias}: {q}");
             assert!(q.contains("is:open"), "{alias}: {q}");
         }
+    }
+
+    /// Everybody's pull requests only where that has an edge: not every open
+    /// one on github.com.
+    #[test]
+    fn everybodys_github_pull_requests_are_read_only_within_an_edge() {
+        assert_eq!(github_searches(None, false)["wide"], false);
+        assert_eq!(github_searches(Some("o/r"), false)["wide"], true);
+        assert_eq!(github_searches(None, true)["wide"], true);
+        assert_eq!(
+            github_searches(None, true)["others"],
+            "is:pr is:open archived:false sort:updated-desc"
+        );
     }
 
     /// Two requests, because WIQL answers with ids only.

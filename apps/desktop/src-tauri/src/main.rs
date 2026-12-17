@@ -1614,8 +1614,26 @@ fn pull_commits(
     on_tracker("pull_commits", &tracker, json!({ "repo": repo, "id": id }))
 }
 
+/// What a run of its commits changes, `from` to `to` (the same one for a
+/// single commit), from the commit before `from`: the files tab narrowed to
+/// those commits. Answered as `pull_files` is.
+#[tauri::command(async)]
+fn pull_commit_files(
+    tracker: String,
+    repo: String,
+    id: String,
+    from: String,
+    to: String,
+) -> Result<hura_core::tracker::PullFiles, Failed> {
+    on_tracker(
+        "pull_commit_files",
+        &tracker,
+        json!({ "repo": repo, "id": id, "from": from, "to": to }),
+    )
+}
+
 /// Both sides of one of its files, for the diff editor. `repo`, `base` and
-/// `head` are what `pull_files` answered with.
+/// `head` are what `pull_files` or `pull_commit_files` answered with.
 #[tauri::command(async)]
 fn pull_file(
     tracker: String,
@@ -2359,6 +2377,7 @@ fn main() {
             pull,
             pull_files,
             pull_commits,
+            pull_commit_files,
             pull_file,
             pull_comment,
             pull_line_comment,

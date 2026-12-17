@@ -7,4 +7,4 @@
  * is read off the ticket, the same way on every tracker. A ticket that is
  * there only because a filter matched it is neither, and says so.
  */
-export type Relation = "assigned" | "created" | "matched";
+export type Relation = "assigned" | "created" | "matched" | "other";

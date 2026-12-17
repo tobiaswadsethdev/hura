@@ -13,6 +13,15 @@ export type Inbox = { tasks: Array<Task>,
  */
 pulls: Array<PullRequest>, 
 /**
+ * Everybody else's open pull requests, where a tracker's reach has an
+ * edge to it: its repository, or its own GitHub host, or its Azure
+ * DevOps project. Never one in `pulls`. Kept apart from them because
+ * those are what is yours: these are not counted, and nothing about
+ * them is a notification. A client from before this ignores them, and
+ * one after it finds none in an answer from a hura cloud before it.
+ */
+others: Array<PullRequest>, 
+/**
  * One per tracker, or half of one, that failed, in words. A tracker that
  * cannot be read is a row missing from a list, which is invisible, so it
  * is said out loud rather than left as an empty sidebar.
