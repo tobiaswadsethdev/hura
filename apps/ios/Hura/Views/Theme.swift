@@ -194,7 +194,9 @@ struct DetailHeader<Chips: View>: View {
     @ViewBuilder var chips: Chips
 
     var body: some View {
-        Section {
+        // The section's header rather than a row of it: a row's cell clips
+        // to its rounded corners, which cut into the glyph and the first chip.
+        Section {} header: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
                     Image(glyph: glyph)
@@ -211,8 +213,8 @@ struct DetailHeader<Chips: View>: View {
                     .font(.footnote)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .textCase(nil)
             .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
-            .listRowBackground(Color.clear)
         }
     }
 }
