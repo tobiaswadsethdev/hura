@@ -109,7 +109,18 @@ private struct PullWritingSheets: ViewModifier {
     func body(content: Content) -> some View {
         content
             .sheet(item: $writing.replying) { t in
-                CommentEditor(title: "Reply", text: "", lost: []) { text in
+                // Reply and Resolve, as the desktop has it, on an open thread
+                // this account can resolve: the last word and the settling
+                // of it at once.
+                let resolve = t.resolved ? nil : t.resolve
+                CommentEditor(title: "Reply", text: "", lost: [], also: resolve.map { r in
+                    ("Reply and Resolve", { text in
+                        writing.run(store, t.id) {
+                            try await TrackerCore.pullComment($0, repo: $1.repo, id: $1.id, body: text, thread: t.id)
+                            try await TrackerCore.pullResolve($0, id: $1.id, thread: r, resolved: true)
+                        }
+                    })
+                }) { text in
                     writing.run(store, t.id) {
                         try await TrackerCore.pullComment($0, repo: $1.repo, id: $1.id, body: text, thread: t.id)
                     }
@@ -194,20 +205,20 @@ struct PullView: View {
         }
         // And its people's pictures, through the same tracker.
         .environment(\.peopleTracker, stored)
-        .navigationTitle(pullName(pull))
         // A pull request has the whole screen; back is the way to the tabs.
         .toolbar(.hidden, for: .tabBar)
         .navigationBarTitleDisplayMode(.inline)
+        .pullTitle(detail?.title ?? pull.title, repo: detail?.repo ?? pull.repo)
         .toolbar {
-            // Its title and where it is, as GitHub's app heads the screen.
-            ToolbarItem(placement: .principal) {
-                VStack(spacing: 1) {
-                    Text(detail?.title ?? pull.title).font(.headline).foregroundStyle(.ink).lineLimit(1)
-                    Text(detail?.repo ?? pull.repo).font(.caption).foregroundStyle(.dim).lineLimit(1)
-                }
-            }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
+                    // The worktree already on it first, as the desktop's
+                    // title button has it, by the inbox's route to a session.
+                    if let on = model.pullSession(pull) {
+                        Button("Go to \(on.name)", glyph: .goTo) {
+                            model.pendingRoute = [.server(on.server.id), .session(serverID: on.server.id, name: on.name)]
+                        }
+                    }
                     if !pull.fork, detail?.state ?? "open" == "open" {
                         Button("Work on It", glyph: .workOn) { starting = .pull(pull, review: false) }
                         Button("Review It", glyph: .review) { starting = .pull(pull, review: true) }
@@ -235,22 +246,20 @@ struct PullView: View {
             }
         }
         // The way to say something, over the conversation wherever it is
-        // scrolled to.
-        .glassBar(edge: .bottom) {
+        // scrolled to. Floating on its own, not a bar: a bar's scroll edge
+        // dimmed the whole width of the screen under one button.
+        .overlay(alignment: .bottomTrailing) {
             if detail != nil {
-                HStack {
-                    Spacer()
-                    Button { composing = CommentDraft(text: "") } label: {
-                        Label("Comment", glyph: .comment)
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(.ink)
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 12)
-                            .glass(interactive: true)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(busy == "comment")
+                Button { composing = CommentDraft(text: "") } label: {
+                    Label("Comment", glyph: .comment)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.ink)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 12)
+                        .glass(interactive: true)
                 }
+                .buttonStyle(.plain)
+                .disabled(busy == "comment")
                 .padding(.horizontal)
                 .padding(.bottom, 6)
             }
@@ -384,7 +393,8 @@ struct PullView: View {
             }
             if let commits = store.commits, !commits.isEmpty {
                 NavigationLink {
-                    PullCommitsView(commits: commits)
+                    PullCommitsView(commits: commits, tracker: stored, pull: pull, store: store)
+                        .environment(drafts)
                         .environment(\.peopleTracker, stored)
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -523,13 +533,16 @@ struct PullView: View {
     @ViewBuilder
     private func mergeRows(_ d: PullDetail, _ m: PullMerging) -> some View {
         let words = MergeWords(kind: d.kind)
+        let held = holding(d)
         let (glyph, color, title, said): (Glyph, Color, String, String) =
             d.state != "open" ? (.merge, Color.dim, d.state == "merged" ? "Merged" : "Closed", "Nothing left to merge.")
             : d.draft ? (.pending, Color.dim, "Draft", "A draft can't be merged until it's published.")
             : d.conflicts ? (.failing, Color.warn, "This branch has conflicts", "It conflicts with \(d.base), so it can't merge as it stands.")
             : m.auto != nil ? (.autoMerge, Color.ok, words.isSet, autoSaid(m, words))
-            : m.methods.isEmpty ? (.pending, Color.dim, "Can't be merged from here", "This account can't merge it.")
-            : (.passing, Color.ok, "Ready to merge", "This branch has no conflicts with \(d.base).")
+            : held.map { ($0.bad ? .failing : .pending, $0.bad ? Color.bad : Color.attention, $0.title, $0.said) }
+            ?? (m.methods.isEmpty ? (.pending, Color.dim, "Can't be merged from here", "This account can't merge it.")
+                : (.passing, Color.ok, "Ready to merge",
+                   d.checks.contains { $0.state == "failing" } ? "Only optional checks are failing." : "Its checks and reviews let it merge."))
         StatusSummary(glyph: glyph, color: color, title: title, detail: nil, open: nil, busy: busy == "merge",
                       subtitle: said)
         if d.state == "open", !d.draft, let first = m.methods.first {
@@ -559,6 +572,34 @@ struct PullView: View {
                     .disabled(busy != nil)
             }
         }
+    }
+
+    /// The first thing holding an open pull request back, as the desktop's
+    /// merge card says it: whether it is a no (`bad`) or still to come.
+    private func holding(_ d: PullDetail) -> (bad: Bool, title: String, said: String)? {
+        let plural = { (n: Int, one: String, many: String) in n == 1 ? one : many }
+        let failing = d.checks.filter { $0.state == "failing" && $0.required }.count
+        if failing > 0 {
+            return (true, "Checks failing", "\(failing) required \(plural(failing, "check is", "checks are")) failing.")
+        }
+        let asking = d.reviewers.filter { ["changes-requested", "waiting", "rejected"].contains($0.verdict) }
+        if !asking.isEmpty {
+            let who = asking.map { $0.who.me ? "You" : $0.who.name }.joined(separator: ", ")
+            return (true, "Changes requested", "\(who) \(plural(asking.count, "has", "have")) asked for changes.")
+        }
+        let approving = ["approved", "suggestions"]
+        let required = d.reviewers.filter { $0.required && !approving.contains($0.verdict) }.count
+        if required > 0 {
+            return (false, "Approval required", "\(required) required \(plural(required, "review is", "reviews are")) still to come.")
+        }
+        let running = d.checks.filter { $0.state == "pending" && $0.required }.count
+        if running > 0 {
+            return (false, "Checks running", "Waiting for \(running) required \(plural(running, "check", "checks")).")
+        }
+        if !d.reviewers.contains(where: { approving.contains($0.verdict) }), d.reviewers.contains(where: { !$0.group }) {
+            return (false, "Review required", "Nobody has approved it yet.")
+        }
+        return nil
     }
 
     private func autoSaid(_ m: PullMerging, _ words: MergeWords) -> String {
@@ -1142,6 +1183,7 @@ struct PullFileDiffView: View {
                 model = DiffModel(original: d.original, modified: d.modified, hideWhitespace: hideWhitespace)
                 diff = d
                 if let line { jump = model?.all.first { $0.new == line }?.id }
+                model?.syntax = await DiffSyntax.of(original: d.original, modified: d.modified, path: file.path)
             } catch {
                 self.error = error.userMessage
             }
@@ -1149,7 +1191,8 @@ struct PullFileDiffView: View {
         // The same two sides, compared again: there is nothing to fetch.
         .onChange(of: hideWhitespace) {
             guard let diff else { return }
-            model = DiffModel(original: diff.original, modified: diff.modified, hideWhitespace: hideWhitespace)
+            model = DiffModel(original: diff.original, modified: diff.modified, hideWhitespace: hideWhitespace,
+                              syntax: model?.syntax)
             jump = nil
         }
     }
@@ -1157,6 +1200,28 @@ struct PullFileDiffView: View {
 
 /// A pull request opened from a worktree that is on it rather than from the
 /// inbox: the same screen, starting its own work where the inbox would.
+extension View {
+    /// Its title and where it is, as GitHub's app heads the screen. On iOS 26
+    /// the bar's own title and subtitle, which it truncates short of its
+    /// buttons; a title view there took the width of its whole title, running
+    /// under the menu button and off the screen.
+    @ViewBuilder
+    func pullTitle(_ title: String, repo: String) -> some View {
+        if #available(iOS 26, *) {
+            navigationTitle(title).navigationSubtitle(repo)
+        } else {
+            navigationTitle(title).toolbar {
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 1) {
+                        Text(title).font(.headline).foregroundStyle(.ink).lineLimit(1)
+                        Text(repo).font(.caption).foregroundStyle(.dim).lineLimit(1)
+                    }
+                }
+            }
+        }
+    }
+}
+
 struct LinkedPullView: View {
     let pull: PullRequestSummary
     @State private var starting: WorkOrigin?

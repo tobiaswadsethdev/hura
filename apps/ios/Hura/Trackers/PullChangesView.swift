@@ -7,10 +7,18 @@ import SwiftUI
 /// starts a thread there, as on a file's own screen; the threads and the
 /// review's drafts are under the lines they are on. The review is finished
 /// from the button over the diffs.
+///
+/// Narrowed to one commit, as GitHub's commit picker does, it shows what
+/// that commit changes; threads, drafts and commenting on a line are the
+/// whole pull request's, so they stay with All Commits.
 struct PullChangesView: View {
     let tracker: StoredTracker
     let pull: PullRequestSummary
     let store: PullStore
+    /// The commit the files are narrowed to; `nil` for all of them.
+    @State var commit: PullCommit? = nil
+    /// Each commit's files, by its hash, once read.
+    @State private var commitFiles: [String: PullFiles] = [:]
     @Environment(DraftsStore.self) private var drafts: DraftsStore?
     @State private var error: String?
     /// The files folded shut, by path.
@@ -29,9 +37,12 @@ struct PullChangesView: View {
     @State private var failed: String?
     @AppStorage(DiffModel.hideWhitespaceKey) private var hideWhitespace = true
 
+    /// The files on screen: the whole pull request's, or the commit's.
+    private var shown: PullFiles? { commit.map { commitFiles[$0.sha] } ?? store.files }
+
     var body: some View {
         Group {
-            if let files = store.files {
+            if let files = shown {
                 GeometryReader { box in
                     ScrollViewReader { reader in
                         ScrollView {
@@ -41,7 +52,8 @@ struct PullChangesView: View {
                                         if !collapsed.contains(f.path) {
                                             PullFileChanges(tracker: tracker, files: files, file: f, store: store,
                                                             width: box.size.width, hideWhitespace: hideWhitespace,
-                                                            comment: { commenting = LineTarget(file: f, line: $0) },
+                                                            whole: commit == nil,
+                                                            comment: { if commit == nil { commenting = LineTarget(file: f, line: $0) } },
                                                             open: { listing = f })
                                         }
                                     } header: {
@@ -79,7 +91,9 @@ struct PullChangesView: View {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 1) {
                     Text("Files Changed").font(.headline).foregroundStyle(.ink)
-                    if let d = store.detail, let a = d.additions, let r = d.deletions {
+                    if let commit {
+                        Text(commit.sha.prefix(7)).font(.caption.monospaced()).foregroundStyle(.dim)
+                    } else if let d = store.detail, let a = d.additions, let r = d.deletions {
                         (Text("+\(a)").foregroundStyle(Color.ok) + Text(" −\(r)").foregroundStyle(Color.bad))
                             .font(.caption.monospacedDigit())
                     } else if let n = store.fileCount {
@@ -88,15 +102,16 @@ struct PullChangesView: View {
                 }
             }
             ToolbarItemGroup(placement: .primaryAction) {
+                if let commits = store.commits, commits.count > 1 { commitMenu(commits) }
                 Button("Files", glyph: .files) { choosing = true }
-                    .disabled(store.files == nil)
+                    .disabled(shown == nil)
                 Menu {
                     DiffStyleMenu()
                     Toggle("Hide Whitespace Changes", isOn: $hideWhitespace)
                     Section {
                         Button(collapsed.isEmpty ? "Collapse All" : "Expand All",
                                systemImage: collapsed.isEmpty ? "rectangle.compress.vertical" : "rectangle.expand.vertical") {
-                            collapsed = collapsed.isEmpty ? Set(store.files?.files.map(\.path) ?? []) : []
+                            collapsed = collapsed.isEmpty ? Set(shown?.files.map(\.path) ?? []) : []
                         }
                     }
                 } label: {
@@ -104,22 +119,20 @@ struct PullChangesView: View {
                 }
             }
         }
-        .glassBar(edge: .bottom) {
+        // Floating on its own, as the comment button over the conversation
+        // is: a bar's scroll edge dimmed the screen's whole width under it.
+        .overlay(alignment: .bottomTrailing) {
             if let d = store.detail, !d.offers.isEmpty {
-                HStack {
-                    Spacer()
-                    // Glass, as the comment button over the conversation is.
-                    Button { voting = true } label: {
-                        Label("Finish Review", glyph: .reviewComment)
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(.ink)
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 12)
-                            .glass(interactive: true)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(store.busy != nil)
+                Button { voting = true } label: {
+                    Label("Finish Review", glyph: .reviewComment)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.ink)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 12)
+                        .glass(interactive: true)
                 }
+                .buttonStyle(.plain)
+                .disabled(store.busy != nil)
                 .padding(.horizontal)
                 .padding(.bottom, 6)
             }
@@ -130,8 +143,8 @@ struct PullChangesView: View {
             }
         }
         .sheet(isPresented: $choosing) {
-            if let files = store.files {
-                PullFileList(files: files, store: store) { path in
+            if let files = shown {
+                PullFileList(files: files, count: commit == nil ? store.fileCount : files.files.count) { path in
                     choosing = false
                     jump = path
                 }
@@ -164,7 +177,18 @@ struct PullChangesView: View {
         }
         .pullWriting(writing, store: store)
         .failure($failed)
-        .task {
+        .task(id: commit?.sha) {
+            error = nil
+            if let commit {
+                if commitFiles[commit.sha] != nil { return }
+                do {
+                    commitFiles[commit.sha] = try await TrackerCore.pullCommitFiles(tracker, repo: pull.repo, id: pull.id,
+                                                                                    from: commit.sha, to: commit.sha)
+                } catch {
+                    self.error = error.userMessage
+                }
+                return
+            }
             if store.files != nil { return }
             do { store.files = try await TrackerCore.pullFiles(tracker, repo: pull.repo, id: pull.id) } catch {
                 self.error = error.userMessage
@@ -172,11 +196,35 @@ struct PullChangesView: View {
         }
     }
 
+    /// All Commits or one of them, as GitHub's commit picker has it, with
+    /// the one before and after a step away.
+    private func commitMenu(_ commits: [PullCommit]) -> some View {
+        let at = commit.flatMap { c in commits.firstIndex { $0.sha == c.sha } }
+        return Menu {
+            if let at {
+                Section {
+                    Button("Previous Commit", systemImage: "chevron.up") { commit = commits[at - 1] }
+                        .disabled(at == 0)
+                    Button("Next Commit", systemImage: "chevron.down") { commit = commits[at + 1] }
+                        .disabled(at == commits.count - 1)
+                }
+            }
+            Picker("Commits", selection: $commit) {
+                Text("All Commits").tag(PullCommit?.none)
+                ForEach(commits) { c in
+                    Text(c.title).tag(Optional(c))
+                }
+            }
+        } label: {
+            Label("Commits", glyph: .commit)
+        }
+    }
+
     /// A file's header: folds it, says how much it changes and how many
     /// threads are on it, and has the rest in its menu.
     private func header(_ f: PullFile) -> some View {
         let shut = collapsed.contains(f.path)
-        let threads = store.threads(on: f.path)
+        let threads = commit == nil ? store.threads(on: f.path) : []
         let open = threads.filter { !$0.resolved }.count
         return HStack(spacing: 10) {
             Image(systemName: "chevron.down")
@@ -206,7 +254,7 @@ struct PullChangesView: View {
                     .font(.caption.monospacedDigit())
             }
             Menu {
-                Button("Open File", glyph: .diff) { opened = f }
+                if commit == nil { Button("Open File", glyph: .diff) { opened = f } }
                 if !threads.isEmpty { Button("Threads", glyph: .reviewComment) { listing = f } }
                 Button("Copy Path", systemImage: "doc.on.doc") { UIPasteboard.general.string = barePath(f.path) }
             } label: {
@@ -253,6 +301,9 @@ private struct PullFileChanges: View {
     /// The screen's width, which a wrapped diff is as wide as.
     let width: CGFloat
     let hideWhitespace: Bool
+    /// The whole pull request's files, rather than a commit's: only those
+    /// have its threads and drafts at their lines.
+    let whole: Bool
     let comment: (UnifiedDiff.Line) -> Void
     /// Its threads, listed in full.
     let open: () -> Void
@@ -289,8 +340,10 @@ private struct PullFileChanges: View {
         let layout = DiffLayout(diff: model.all, size: fontSize, wrap: wrap, viewport: width)
         let rows = VStack(alignment: .leading, spacing: 0) {
             DiffRows(model: model, layout: layout, unfolded: $unfolded, tap: comment) { line, layout in
-                PullRemarks(line: line, layout: layout, path: file.path, threads: store.threads(on: file.path),
-                            drafts: drafts, open: open)
+                if whole {
+                    PullRemarks(line: line, layout: layout, path: file.path, threads: store.threads(on: file.path),
+                                drafts: drafts, open: open)
+                }
             }
         }
         .frame(width: layout.width, alignment: .leading)
@@ -323,9 +376,13 @@ private struct PullFileChanges: View {
                 d = try await TrackerCore.pullFile(tracker, files: files, file: file)
                 PullSides.cache[key] = d
             }
-            model = DiffModel(original: d.original, modified: d.modified, hideWhitespace: hideWhitespace)
+            model = DiffModel(original: d.original, modified: d.modified, hideWhitespace: hideWhitespace,
+                              syntax: model?.syntax)
             sides = d
             unfolded = []
+            if model?.syntax == nil {
+                model?.syntax = await DiffSyntax.of(original: d.original, modified: d.modified, path: file.path)
+            }
         } catch {
             self.error = error.userMessage
         }
@@ -335,7 +392,8 @@ private struct PullFileChanges: View {
 /// The files as a tree of their folders, to go to one of them.
 private struct PullFileList: View {
     let files: PullFiles
-    let store: PullStore
+    /// How many files there are: the forge's count where it has one.
+    let count: Int?
     let go: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var closed: Set<String> = []
@@ -367,7 +425,7 @@ private struct PullFileList: View {
                 }
             }
             .canvasBackground()
-            .navigationTitle(store.fileCount.map { $0 == 1 ? "1 File" : "\($0) Files" } ?? "Files")
+            .navigationTitle(count.map { $0 == 1 ? "1 File" : "\($0) Files" } ?? "Files")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
@@ -570,18 +628,22 @@ struct PullRemarks: View {
 }
 
 /// A pull request's commits, oldest first, as GitHub's app lists them: each
-/// one's title, then its short hash, who wrote it and when. A tap opens it on
-/// the forge, where its own diff is.
+/// one's title, then its short hash, who wrote it and when. A tap opens the
+/// files narrowed to it.
 struct PullCommitsView: View {
     let commits: [PullCommit]
-    @Environment(\.openURL) private var openURL
+    let tracker: StoredTracker?
+    let pull: PullRequestSummary
+    let store: PullStore
+    @Environment(DraftsStore.self) private var drafts: DraftsStore?
+    @State private var opened: PullCommit?
 
     var body: some View {
         CanvasForm {
             Section {
                 ForEach(commits) { c in
                     Button {
-                        if let url = c.url.flatMap(URL.init(string:)) { openURL(url) }
+                        opened = c
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(c.title).font(.body.weight(.medium)).foregroundStyle(.ink).lineLimit(2)
@@ -602,7 +664,7 @@ struct PullCommitsView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(c.url == nil)
+                    .disabled(tracker == nil)
                     .contextMenu {
                         Button("Copy Hash", systemImage: "doc.on.doc") { UIPasteboard.general.string = c.sha }
                         Button("Copy Message", systemImage: "text.quote") {
@@ -616,5 +678,11 @@ struct PullCommitsView: View {
         .navigationTitle(commits.count == 1 ? "1 Commit" : "\(commits.count) Commits")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
+        .navigationDestination(item: $opened) { c in
+            if let tracker {
+                PullChangesView(tracker: tracker, pull: pull, store: store, commit: c)
+                    .environment(drafts)
+            }
+        }
     }
 }

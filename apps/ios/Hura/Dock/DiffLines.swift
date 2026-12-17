@@ -13,12 +13,16 @@ struct DiffModel {
     let all: [UnifiedDiff.Line]
     let pieces: [UnifiedDiff.Piece]
     let spans: [String: Range<Int>]
+    /// Its code's colours, once highlight.js has them: drawn plain until then.
+    var syntax: DiffSyntax?
 
-    /// `hideWhitespace` is Settings' Hide Whitespace Changes.
-    init(original: String, modified: String, hideWhitespace: Bool) {
+    /// `hideWhitespace` is Settings' Hide Whitespace Changes. `syntax` is the
+    /// same two sides' colours, when they are compared again.
+    init(original: String, modified: String, hideWhitespace: Bool, syntax: DiffSyntax? = nil) {
         all = UnifiedDiff.lines(original: original, modified: modified, hideWhitespace: hideWhitespace)
         pieces = UnifiedDiff.pieces(all)
         spans = UnifiedDiff.changedSpans(all)
+        self.syntax = syntax
     }
 
     /// The first line of each run of changes on screen, to step between.
@@ -187,7 +191,8 @@ struct DiffRows<Below: View>: View {
 
     private func attributed(_ line: UnifiedDiff.Line) -> AttributedString {
         let text = DiffLayout.shown(line.text)
-        var out = AttributedString(text.isEmpty ? " " : text)
+        var out = text.isEmpty ? AttributedString(" ")
+            : model.syntax?.runs(line).map { AttributedString($0, tabs: DiffLayout.shown) } ?? AttributedString(text)
         // The span is in the line's own characters; a tab before it moves it.
         if let span = model.spans[line.id], !line.text.contains("\t"), span.upperBound <= text.count, !span.isEmpty {
             let lower = out.index(out.startIndex, offsetByCharacters: span.lowerBound)

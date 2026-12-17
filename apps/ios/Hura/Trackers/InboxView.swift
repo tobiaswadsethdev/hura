@@ -2,8 +2,9 @@ import HuraKit
 import SwiftUI
 
 /// What is yours on every tracker: tickets assigned to you or created by you
-/// that aren't done, a section for each of a Jira tracker's JQL filters, and
-/// open pull requests you opened or that wait on you.
+/// that aren't done, a section for each of a Jira tracker's JQL filters,
+/// open pull requests you opened or that wait on you, and under them
+/// everybody else's, where a tracker reads a repository.
 /// The desktop's tickets sidebar, as a tab: tickets or pull requests, one at
 /// a time, so neither is scrolled past to reach the other.
 struct InboxView: View {
@@ -62,6 +63,9 @@ struct InboxView: View {
                     pulls(inbox.pulls.filter(\.reviewRequested), title: "Waiting on my review")
                     pulls(inbox.pulls.filter { $0.relation == "matched" }, title: "Ready for review")
                     pulls(inbox.pulls.filter { !$0.reviewRequested && $0.relation != "matched" }, title: "My pull requests")
+                    // Under yours, as on the desktop; not one of them is
+                    // yours, so nothing else counts them.
+                    pulls(inbox.others, title: "Everyone else")
                 }
             }
             if let e = picking {
@@ -92,7 +96,7 @@ struct InboxView: View {
                 case .tickets where inbox.tasks.isEmpty:
                     ContentUnavailableView("No tickets", image: Glyph.passing.name,
                                            description: Text("Read from \(inbox.read.joined(separator: ", "))."))
-                case .pulls where inbox.pulls.isEmpty:
+                case .pulls where inbox.pulls.isEmpty && inbox.others.isEmpty:
                     ContentUnavailableView("No pull requests", image: Glyph.passing.name,
                                            description: Text(inbox.pullsRead.isEmpty
                                                ? "Pull requests come from GitHub and Azure DevOps trackers."

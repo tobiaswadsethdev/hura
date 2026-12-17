@@ -56,4 +56,20 @@ struct InboxSortTests {
         #expect(PullSort.repo.sorted(rows).map(\.id) == ["2", "1"])
         #expect(PullSort.title.sorted(rows).map(\.id) == ["2", "1"])
     }
+
+    /// Everybody else's pull requests come apart from yours, and a hura cloud
+    /// from before them answers without any.
+    @Test func everybodyElsesPullsAreTheirOwnListAndMayBeMissing() throws {
+        let row = """
+        {"tracker":"gh","kind":"git-hub","id":"7","key":"#7","title":"t","url":"u","repo":"o/r","repo_url":"u",
+         "relation":"other","review_requested":false,"author":"a","branch":"b","base":"main","draft":false,
+         "fork":false,"conflicts":false,"checks":null,"review":null,"comments":null,"updated":null}
+        """
+        let rest = #""warnings":[],"read":[],"pulls_read":["gh"],"filters_read":[]"#
+        let now = try JSONDecoder().decode(Inbox.self, from: Data(#"{"tasks":[],"pulls":[],"others":[\#(row)],\#(rest)}"#.utf8))
+        #expect(now.pulls.isEmpty)
+        #expect(now.others.map(\.key) == ["#7"])
+        let before = try JSONDecoder().decode(Inbox.self, from: Data(#"{"tasks":[],"pulls":[],\#(rest)}"#.utf8))
+        #expect(before.others.isEmpty)
+    }
 }

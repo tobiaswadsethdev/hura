@@ -241,20 +241,33 @@ struct CommentEditor: View {
     let title: String
     @State var text: String
     let lost: [String]
+    /// A second way to save it, under the text: Reply and Resolve, say.
+    let also: (title: String, save: (String) -> Void)?
     let save: (String) -> Void
     @Environment(\.dismiss) private var dismiss
 
-    init(title: String, text: String, lost: [String], save: @escaping (String) -> Void) {
+    init(title: String, text: String, lost: [String], also: (title: String, save: (String) -> Void)? = nil,
+         save: @escaping (String) -> Void) {
         self.title = title
         _text = State(initialValue: text)
         self.lost = lost
+        self.also = also
         self.save = save
     }
+
+    private var empty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
         NavigationStack {
             CanvasForm {
                 TextField("Markdown", text: $text, axis: .vertical).lineLimit(5...20)
+                if let also {
+                    Button(also.title) {
+                        also.save(text)
+                        dismiss()
+                    }
+                    .disabled(empty)
+                }
                 if !lost.isEmpty {
                     Section {
                         Text("Saving loses what Markdown can't say: \(lost.joined(separator: ", ")).")
@@ -271,7 +284,7 @@ struct CommentEditor: View {
                         save(text)
                         dismiss()
                     }
-                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(empty)
                 }
             }
         }
@@ -370,12 +383,8 @@ struct DocView: View {
                 }
             })
         case "code":
-            return AnyView(Text(b["text"]?.string ?? "")
-                .font(.caption.monospaced())
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.sunken, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).strokeBorder(Color.line, lineWidth: 1)))
+            // A reply's code block, coloured by the language Jira keeps on it.
+            return AnyView(CodeBlock(text: b["text"]?.string ?? "", language: b["language"]?.string))
         case "quote", "panel":
             return AnyView(HStack(spacing: 8) {
                 Rectangle().fill(Color.lineStrong).frame(width: 3)

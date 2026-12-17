@@ -401,7 +401,8 @@ struct FileDiffView: View {
         // The same two sides, compared again: there is nothing to fetch.
         .onChange(of: hideWhitespace) {
             guard let diff else { return }
-            model = DiffModel(original: diff.original, modified: diff.modified, hideWhitespace: hideWhitespace)
+            model = DiffModel(original: diff.original, modified: diff.modified, hideWhitespace: hideWhitespace,
+                              syntax: model?.syntax)
             loads += 1
             jump = nil
         }
@@ -458,6 +459,7 @@ struct FileDiffView: View {
             diff = d
             comments = (try? await c) ?? comments
             error = nil
+            model?.syntax = await DiffSyntax.of(original: d.original, modified: d.modified, path: path)
         } catch {
             self.error = error.userMessage
         }

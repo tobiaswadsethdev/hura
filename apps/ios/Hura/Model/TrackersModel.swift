@@ -113,6 +113,7 @@ final class TrackersModel {
         trackers = try await cloud.forgetTracker(name)
         inbox?.tasks.removeAll { $0.tracker == name }
         inbox?.pulls.removeAll { $0.tracker == name }
+        inbox?.others.removeAll { $0.tracker == name }
     }
 
     // MARK: Reading
