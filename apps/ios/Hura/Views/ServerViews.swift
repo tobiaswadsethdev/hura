@@ -30,8 +30,15 @@ struct ServerRow: View {
     private var summary: Text {
         guard server.state == .online else { return Text(server.state.label) }
         if let problem = server.problem { return Text(problem).foregroundStyle(Color.warn) }
-        let live = server.sessions.filter(\.isLive)
-        var parts = [Text("\(live.count) session\(live.count == 1 ? "" : "s")")]
+        // Those in sight on the server's screen: what is snoozed or settled
+        // is put away, and counted only once it needs you again.
+        let now = Date()
+        let live = server.sessions.filter {
+            guard $0.isLive else { return false }
+            let place = $0.triage.place(needsYou: liveState($0, server.reports[$0.name]) == "waiting", now: now)
+            return place == .pinned || place == .active
+        }
+        var parts = [Text("\(live.count) active")]
         let waiting = server.waiting.count
         if waiting > 0 { parts.append(Text("\(waiting) need\(waiting == 1 ? "s" : "") you").foregroundStyle(Color.attention)) }
         let working = live.filter { server.reports[$0.name]?.state == "running" }.count
