@@ -17,7 +17,10 @@
 // **Two views, two groups each.** Tickets assigned to you and tickets you
 // created; pull requests waiting on you (a review asked of you, or assigned
 // to you) and pull requests you opened. A row in both groups is in the first,
-// because that is the half that asks something of you. A Jira tracker's JQL
+// because that is the half that asks something of you. Under yours,
+// everybody else's open pull requests, where a tracker reads a repository, a
+// GitHub host of its own or an Azure DevOps project: not counted in the tab,
+// and never a notification, because none of them is yours. A Jira tracker's JQL
 // filters are a group each, between the two, holding every ticket they match,
 // yours included; and a tracker can leave out what you created, so with none
 // showing it the group is gone. The header switches
@@ -57,8 +60,10 @@ import type { InboxView } from "./prefs";
 import type { PullStart } from "./Pull";
 import {
   Chevron,
+  Chosen,
   Comments,
   Copy,
+  Diff,
   Elsewhere,
   Failing,
   More,
@@ -77,12 +82,14 @@ import { openExternal } from "./open";
 import { ago } from "./Ticket";
 
 /// Pull requests' groups: waiting on you, then what a Jira review queue holds
-/// for anybody to pick (when a tracker has one), then yours.
-function pullGroups(queue: boolean): { key: string; relation: Relation; label: string }[] {
+/// for anybody to pick (when a tracker has one), then yours, then everybody
+/// else's (when a tracker read any).
+function pullGroups(queue: boolean, others: boolean): { key: string; relation: Relation; label: string }[] {
   return [
     { key: "assigned", relation: "assigned", label: "Waiting on me" },
     ...(queue ? [{ key: "queue", relation: "matched" as Relation, label: "Ready for review" }] : []),
     { key: "created", relation: "created", label: "Created by me" },
+    ...(others ? [{ key: "others", relation: "other" as Relation, label: "Everyone else" }] : []),
   ];
 }
 
@@ -191,6 +198,8 @@ export function InboxBar({
 }) {
   const tasks = useMemo(() => sortTickets(inbox?.tasks ?? [], ticketSort), [inbox, ticketSort]);
   const pulls = useMemo(() => sortPulls(inbox?.pulls ?? [], pullSort), [inbox, pullSort]);
+  // Missing from a hura cloud from before there were any.
+  const others = useMemo(() => sortPulls(inbox?.others ?? [], pullSort), [inbox, pullSort]);
   const moreMenu = useButtonMenu();
   // The tabs' names, until they do not fit: then each is its glyph and its
   // count. On Windows and Linux the column's top loses the window's buttons'
@@ -355,9 +364,9 @@ export function InboxBar({
             </button>
           </p>
         ) : (
-          pullGroups(queue).map((g) => {
+          pullGroups(queue, others.length > 0).map((g) => {
             const key = `pulls:${g.key}`;
-            const rows = pulls.filter((p) => p.relation === g.relation);
+            const rows = g.relation === "other" ? others : pulls.filter((p) => p.relation === g.relation);
             return (
               <Group
                 key={key}
@@ -698,20 +707,26 @@ export function ChecksMark({ checks }: { checks: Pull["checks"] }) {
   }
 }
 
-/// Where the reviews stand, in a word, on the ones you opened. On the ones
-/// waiting on you the answer is you.
+/// Where the reviews stand, as a pill at the end of the top line: filled in
+/// its colour for the two that decide something, approved and changes
+/// requested, and outlined for the rest, so those two are seen down a list
+/// at a glance. On the ones waiting on you the answer is you.
 export function ReviewWord({ pull }: { pull: Pull }) {
-  if (pull.relation === "matched") return <span className="inbox-review">ready</span>;
-  if (pull.relation === "assigned") {
-    return <span className="inbox-review">{pull.review_requested ? "review" : "assigned"}</span>;
-  }
+  const pill = (Icon: typeof Review, word: string, tone = "") => (
+    <span className={`inbox-review${tone ? ` ${tone}` : ""}`}>
+      <Icon aria-hidden />
+      {word}
+    </span>
+  );
+  if (pull.relation === "matched") return pill(Review, "Ready");
+  if (pull.relation === "assigned") return pill(Review, pull.review_requested ? "Review requested" : "Assigned");
   switch (pull.review) {
     case "approved":
-      return <span className="inbox-review ok">approved</span>;
+      return pill(Chosen, "Approved", "ok");
     case "changes-requested":
-      return <span className="inbox-review bad">changes</span>;
+      return pill(Diff, "Changes requested", "bad");
     case "pending":
-      return <span className="inbox-review">in review</span>;
+      return pill(Review, "In review");
     default:
       return null;
   }

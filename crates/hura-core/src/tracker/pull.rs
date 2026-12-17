@@ -357,7 +357,9 @@ pub struct PullFile {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PullMerging {
-    /// The ways it can be merged, in the order the forge's own page offers
+    /// The ways it can be merged, the one to start on first: on GitHub the
+    /// one its own merge button starts on (what you used last there, or the
+    /// repository's default), then the rest in the order its page lists
     /// them. Empty when this token cannot merge it: on GitHub, without write
     /// access. Azure DevOps says who may complete only by refusing, so there
     /// it is what the branch's merge strategy policy allows.
@@ -507,6 +509,78 @@ pub fn pull_files(stored: &Stored, repo: &str, id: &str) -> Result<PullFiles, St
         }
         Kind::Jira | Kind::Fizzy => unreachable!("connect refuses trackers without pull requests"),
     }
+}
+
+/// What a run of a pull request's commits changes, `from` and `to` and
+/// every commit between them, measured from the commit before `from`: the
+/// files tab narrowed to those commits, as GitHub's commit picker does. One
+/// commit is a run that starts and ends at it. Each file's sides are then
+/// read with [`pull_file`], as the whole pull request's are.
+pub fn pull_commit_files(
+    stored: &Stored,
+    repo: &str,
+    id: &str,
+    from: &str,
+    to: &str,
+) -> Result<PullFiles, String> {
+    let (source, token) = connect(stored, id)?;
+    for sha in [from, to] {
+        if !is_sha(sha) {
+            return Err(format!("`{sha}` is not a commit"));
+        }
+    }
+    let one = from == to;
+    match source.kind {
+        Kind::GitHub => {
+            let (owner, name) = github_repo(repo)?;
+            let api = github_api(source);
+            let auth = format!("Bearer {token}");
+            let first = get(
+                &format!("{api}/repos/{owner}/{name}/commits/{from}"),
+                &auth,
+                &[],
+            )?;
+            if one {
+                return parse_github_commit_files(&first, repo);
+            }
+            let before = github_parent(&first).ok_or_else(|| first_commit(from))?;
+            let compare = get(
+                &format!("{api}/repos/{owner}/{name}/compare/{before}...{to}"),
+                &auth,
+                &[],
+            )?;
+            let mut files = parse_github_files(&compare, repo, None)?;
+            files.truncated = files.files.len() >= GITHUB_COMMIT_FILES;
+            Ok(files)
+        }
+        Kind::AzureDevOps => {
+            let auth = azure_auth(token);
+            let pr = azure_pull(source, &auth, id)?;
+            let at = AzureAt::of(source, &pr)?;
+            let first = get(&at.commit_url(from, "", ""), &auth, &[])?;
+            if one {
+                let changes = get(
+                    &at.commit_url(from, "/changes", &format!("&top={AZURE_COMMIT_FILES}")),
+                    &auth,
+                    &[],
+                )?;
+                return parse_azure_commit_files(&first, &changes, &at.repo);
+            }
+            let before = azure_parent(&first).ok_or_else(|| first_commit(from))?;
+            let diff = get(&at.diff_url(&before, to), &auth, &[])?;
+            parse_azure_range(&diff, &before, to, &at.repo)
+        }
+        Kind::Jira | Kind::Fizzy => unreachable!("connect refuses trackers without pull requests"),
+    }
+}
+
+/// A run can be measured only from the commit before it, which a
+/// repository's first commit does not have.
+fn first_commit(sha: &str) -> String {
+    format!(
+        "`{}` is the repository's first commit, with nothing before it to measure a run of commits from; pick it alone",
+        &sha[..sha.len().min(7)]
+    )
 }
 
 /// One commit on a pull request's branch.
@@ -1697,7 +1771,7 @@ const GITHUB_PULL: &str = r#"query($owner: String!, $name: String!, $number: Int
       additions deletions changedFiles
       viewerCanEnableAutoMerge
       autoMergeRequest { mergeMethod enabledBy { login avatarUrl(size: 64) ... on User { name } } }
-      repository { nameWithOwner viewerPermission mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed deleteBranchOnMerge }
+      repository { nameWithOwner viewerPermission mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed deleteBranchOnMerge viewerDefaultMergeMethod }
       author { login avatarUrl(size: 64) ... on User { name } }
       reviewRequests(first: 30) { nodes { asCodeOwner requestedReviewer { __typename ... on User { login name avatarUrl(size: 64) } ... on Team { name avatarUrl(size: 64) } ... on Bot { login avatarUrl(size: 64) } ... on Mannequin { login avatarUrl(size: 64) } } } }
       latestReviews(first: 30) { nodes { state author { login avatarUrl(size: 64) ... on User { name } } } }
@@ -1746,6 +1820,16 @@ fn github_merge_word(how: PullMerge) -> Result<&'static str, String> {
     }
 }
 
+/// A merge method in GitHub's GraphQL words.
+fn github_method(word: &str) -> Option<PullMerge> {
+    match word {
+        "MERGE" => Some(PullMerge::Merge),
+        "SQUASH" => Some(PullMerge::Squash),
+        "REBASE" => Some(PullMerge::Rebase),
+        _ => None,
+    }
+}
+
 /// How an open pull request can merge, from what GitHub says of it and of
 /// its repository.
 fn github_merging(p: &Value, viewer: &str) -> PullMerging {
@@ -1755,7 +1839,7 @@ fn github_merging(p: &Value, viewer: &str) -> PullMerging {
         string(r, "viewerPermission").as_str(),
         "ADMIN" | "MAINTAIN" | "WRITE"
     );
-    let methods = [
+    let mut methods: Vec<PullMerge> = [
         (PullMerge::Merge, "mergeCommitAllowed"),
         (PullMerge::Squash, "squashMergeAllowed"),
         (PullMerge::Rebase, "rebaseMergeAllowed"),
@@ -1764,17 +1848,19 @@ fn github_merging(p: &Value, viewer: &str) -> PullMerging {
     .filter(|(_, key)| writes && allowed(key))
     .map(|(m, _)| m)
     .collect();
+    // The one GitHub's own button starts on: what you used last in this
+    // repository, or the repository's default.
+    let default = github_method(&string(r, "viewerDefaultMergeMethod"));
+    if let Some(at) = default.and_then(|d| methods.iter().position(|m| *m == d)) {
+        let first = methods.remove(at);
+        methods.insert(0, first);
+    }
     let auto = p
         .get("autoMergeRequest")
         .filter(|a| !a.is_null())
         .map(|a| PullAutoMerge {
             by: a.get("enabledBy").and_then(|b| github_person(b, viewer)),
-            method: match string(a, "mergeMethod").as_str() {
-                "MERGE" => Some(PullMerge::Merge),
-                "SQUASH" => Some(PullMerge::Squash),
-                "REBASE" => Some(PullMerge::Rebase),
-                _ => None,
-            },
+            method: github_method(&string(a, "mergeMethod")),
             delete_branch: allowed("deleteBranchOnMerge"),
         });
     PullMerging {
@@ -2197,8 +2283,19 @@ fn parse_github_files(
         .map(|c| string(c, "sha"))
         .filter(|s| is_sha(s))
         .ok_or("github did not say which commit the branch is at")?;
-    let files: Vec<PullFile> = compare
-        .get("files")
+    let files = github_files(compare);
+    Ok(PullFiles {
+        repo: repo.to_string(),
+        truncated: changed.is_some_and(|c| c > files.len() as u64),
+        base,
+        head,
+        files,
+    })
+}
+
+/// The `files` of a comparison or a commit, which GitHub lists alike.
+fn github_files(of: &Value) -> Vec<PullFile> {
+    of.get("files")
         .and_then(Value::as_array)
         .map(|files| {
             files
@@ -2223,15 +2320,42 @@ fn parse_github_files(
                 })
                 .collect()
         })
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+/// How many files of one commit GitHub lists in one answer; the rest are on
+/// further pages.
+const GITHUB_COMMIT_FILES: usize = 300;
+
+/// `GET /repos/{repo}/commits/{sha}`: what one commit changes, measured from
+/// its first parent, as GitHub's page of it is.
+fn parse_github_commit_files(commit: &Value, repo: &str) -> Result<PullFiles, String> {
+    let head = text_of(commit, "sha")
+        .filter(|s| is_sha(s))
+        .ok_or("github did not say which commit that is")?;
+    let files = github_files(commit);
     Ok(PullFiles {
         repo: repo.to_string(),
-        truncated: changed.is_some_and(|c| c > files.len() as u64),
-        base,
+        base: github_parent(commit).unwrap_or_else(|| EMPTY_TREE.to_string()),
         head,
+        truncated: files.len() >= GITHUB_COMMIT_FILES,
         files,
     })
 }
+
+/// A commit's first parent, as `GET /repos/{repo}/commits/{sha}` names it.
+fn github_parent(commit: &Value) -> Option<String> {
+    commit
+        .get("parents")
+        .and_then(Value::as_array)
+        .and_then(|p| p.first())
+        .map(|p| string(p, "sha"))
+        .filter(|s| is_sha(s))
+}
+
+/// What a first commit is measured from: git's tree of nothing. Every file
+/// it has is added, so nothing is read from this side.
+const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 // ---------------------------------------------------------- Azure DevOps
 
@@ -2295,6 +2419,23 @@ impl AzureAt {
             self.org,
             self.project,
             super::urlencode(&artifact)
+        )
+    }
+
+    /// `…/commits/{sha}{what}`, with `extra` query parameters after the API
+    /// version.
+    fn commit_url(&self, sha: &str, what: &str, extra: &str) -> String {
+        format!(
+            "https://dev.azure.com/{}/{}/_apis/git/repositories/{}/commits/{sha}{what}?api-version=7.1{extra}",
+            self.org, self.project, self.repo
+        )
+    }
+
+    /// What changed from `base` to `target`, measured from where they meet.
+    fn diff_url(&self, base: &str, target: &str) -> String {
+        format!(
+            "https://dev.azure.com/{}/{}/_apis/git/repositories/{}/diffs/commits?baseVersion={base}&baseVersionType=commit&targetVersion={target}&targetVersionType=commit&diffCommonCommit=true&$top={AZURE_COMMIT_FILES}&api-version=7.1",
+            self.org, self.project, self.repo
         )
     }
 
@@ -2872,7 +3013,19 @@ fn parse_azure_files(iteration: &Value, changes: &Value, repo: &str) -> Result<P
         .get("changeEntries")
         .and_then(Value::as_array)
         .ok_or("azure devops did not list the changes")?;
-    let files = entries
+    Ok(PullFiles {
+        repo: repo.to_string(),
+        base,
+        head,
+        files: azure_files(entries),
+        truncated: changes.get("nextSkip").and_then(Value::as_u64).unwrap_or(0) > 0,
+    })
+}
+
+/// A push's or a commit's changes, which Azure DevOps lists alike: files
+/// only, as each changed.
+fn azure_files(entries: &[Value]) -> Vec<PullFile> {
+    entries
         .iter()
         .filter_map(|c| {
             let item = c.get("item")?;
@@ -2908,13 +3061,71 @@ fn parse_azure_files(iteration: &Value, changes: &Value, repo: &str) -> Result<P
                 deletions: None,
             })
         })
-        .collect();
+        .collect()
+}
+
+/// How many of one commit's changes are asked of Azure DevOps at once.
+const AZURE_COMMIT_FILES: usize = 2000;
+
+/// `…/commits/{sha}` and `…/commits/{sha}/changes`: what one commit
+/// changes, measured from its first parent.
+fn parse_azure_commit_files(
+    commit: &Value,
+    changes: &Value,
+    repo: &str,
+) -> Result<PullFiles, String> {
+    let head = text_of(commit, "commitId")
+        .filter(|s| is_sha(s))
+        .ok_or("azure devops did not say which commit that is")?;
+    let entries = changes
+        .get("changes")
+        .and_then(Value::as_array)
+        .ok_or("azure devops did not list the commit's changes")?;
+    Ok(PullFiles {
+        repo: repo.to_string(),
+        base: azure_parent(commit).unwrap_or_else(|| EMPTY_TREE.to_string()),
+        head,
+        files: azure_files(entries),
+        truncated: entries.len() >= AZURE_COMMIT_FILES,
+    })
+}
+
+/// A commit's first parent, as `…/commits/{sha}` names it.
+fn azure_parent(commit: &Value) -> Option<String> {
+    commit
+        .get("parents")
+        .and_then(Value::as_array)
+        .and_then(|p| p.first())
+        .and_then(Value::as_str)
+        .filter(|s| is_sha(s))
+        .map(str::to_string)
+}
+
+/// `…/diffs/commits` from the commit before a run to its last: what the run
+/// changes. Measured from where the two meet, which for a run on one branch
+/// is the commit before it.
+fn parse_azure_range(
+    diff: &Value,
+    before: &str,
+    to: &str,
+    repo: &str,
+) -> Result<PullFiles, String> {
+    let entries = diff
+        .get("changes")
+        .and_then(Value::as_array)
+        .ok_or("azure devops did not list the commits' changes")?;
+    let base = text_of(diff, "commonCommit")
+        .filter(|s| is_sha(s))
+        .unwrap_or_else(|| before.to_string());
+    let head = text_of(diff, "targetCommit")
+        .filter(|s| is_sha(s))
+        .unwrap_or_else(|| to.to_string());
     Ok(PullFiles {
         repo: repo.to_string(),
         base,
         head,
-        files,
-        truncated: changes.get("nextSkip").and_then(Value::as_u64).unwrap_or(0) > 0,
+        files: azure_files(entries),
+        truncated: diff.get("allChangesIncluded").and_then(Value::as_bool) == Some(false),
     })
 }
 
@@ -3227,6 +3438,46 @@ mod tests {
     }
 
     #[test]
+    fn github_starts_on_the_way_its_own_merge_button_does() {
+        let mut v: Value = serde_json::from_str(GITHUB_DETAIL).unwrap();
+        let repository = |default: &str| {
+            json!({
+                "nameWithOwner": "o/r", "viewerPermission": "WRITE", "mergeCommitAllowed": true,
+                "squashMergeAllowed": true, "rebaseMergeAllowed": true,
+                "viewerDefaultMergeMethod": default
+            })
+        };
+        let methods = |v: &Value| {
+            parse_github(v, &github_source())
+                .unwrap()
+                .merging
+                .unwrap()
+                .methods
+        };
+
+        v["repository"]["pullRequest"]["repository"] = repository("SQUASH");
+        assert_eq!(
+            methods(&v),
+            [PullMerge::Squash, PullMerge::Merge, PullMerge::Rebase]
+        );
+        v["repository"]["pullRequest"]["repository"] = repository("REBASE");
+        assert_eq!(
+            methods(&v),
+            [PullMerge::Rebase, PullMerge::Merge, PullMerge::Squash]
+        );
+        v["repository"]["pullRequest"]["repository"] = repository("MERGE");
+        assert_eq!(
+            methods(&v),
+            [PullMerge::Merge, PullMerge::Squash, PullMerge::Rebase]
+        );
+
+        // A default the repository no longer allows is not offered.
+        v["repository"]["pullRequest"]["repository"] = repository("SQUASH");
+        v["repository"]["pullRequest"]["repository"]["squashMergeAllowed"] = json!(false);
+        assert_eq!(methods(&v), [PullMerge::Merge, PullMerge::Rebase]);
+    }
+
+    #[test]
     fn github_says_who_set_a_pull_request_to_merge_itself() {
         let mut v: Value = serde_json::from_str(GITHUB_DETAIL).unwrap();
         v["repository"]["pullRequest"]["autoMergeRequest"] = json!({ "mergeMethod": "SQUASH", "enabledBy": { "login": "tobias", "name": "Tobias" } });
@@ -3287,6 +3538,45 @@ mod tests {
         );
         assert_eq!(f.files[1].old_path.as_deref(), Some("src/a.rs"));
         assert!(f.truncated, "five changed and four listed");
+    }
+
+    #[test]
+    fn one_github_commit_is_measured_from_its_first_parent() {
+        // As `GET /repos/{repo}/commits/{sha}` answers, trimmed: a merge of
+        // the base into the branch, which GitHub measures from the branch.
+        let commit = json!({
+            "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "parents": [
+                { "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+                { "sha": "cccccccccccccccccccccccccccccccccccccccc" }
+            ],
+            "files": [
+                { "filename": "src/b.rs", "status": "renamed", "previous_filename": "src/a.rs", "additions": 1, "deletions": 1 },
+                { "filename": "x.rs", "status": "modified", "additions": 9, "deletions": 2, "previous_filename": null }
+            ]
+        });
+        let f = parse_github_commit_files(&commit, "o/r").unwrap();
+        assert_eq!(f.base, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        assert_eq!(f.head, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+        assert_eq!(f.repo, "o/r");
+        assert_eq!(f.files.len(), 2);
+        assert_eq!(f.files[0].old_path.as_deref(), Some("src/a.rs"));
+        assert_eq!(f.files[1].old_path, None);
+        assert_eq!(
+            (f.files[1].additions, f.files[1].deletions),
+            (Some(9), Some(2))
+        );
+        assert!(!f.truncated);
+
+        // A first commit, from nothing.
+        let first = json!({ "sha": "bbbbbbb", "parents": [], "files": [
+            { "filename": "README.md", "status": "added", "additions": 1, "deletions": 0 }
+        ] });
+        let f = parse_github_commit_files(&first, "o/r").unwrap();
+        assert_eq!(f.base, EMPTY_TREE);
+        assert_eq!(f.files[0].change, Change::Added);
+
+        assert!(parse_github_commit_files(&json!({ "message": "Not Found" }), "o/r").is_err());
     }
 
     /// A pull request's own record, as `GET _apis/git/pullrequests/{id}`
@@ -3658,6 +3948,78 @@ mod tests {
         );
         assert_eq!(f.files[2].old_path.as_deref(), Some("/src/Old.cs"));
         assert!(!f.truncated);
+    }
+
+    #[test]
+    fn one_azure_commit_is_measured_from_its_first_parent() {
+        // As `…/commits/{sha}` and `…/commits/{sha}/changes` answer, trimmed.
+        let commit = json!({
+            "commitId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "parents": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],
+            "comment": "Use Grid"
+        });
+        let changes = json!({
+            "changeCounts": { "Edit": 1, "Add": 1 },
+            "changes": [
+                { "item": { "gitObjectType": "tree", "path": "/src", "isFolder": true }, "changeType": "edit" },
+                { "item": { "gitObjectType": "blob", "path": "/src/Grid.cs" }, "changeType": "edit" },
+                { "item": { "gitObjectType": "blob", "path": "/src/New.cs" }, "changeType": "add" }
+            ]
+        });
+        let f = parse_azure_commit_files(&commit, &changes, "b8066eee-5517-4eae-a310-4d2751785492")
+            .unwrap();
+        assert_eq!(f.base, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        assert_eq!(f.head, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+        assert_eq!(f.repo, "b8066eee-5517-4eae-a310-4d2751785492");
+        let changes: Vec<_> = f
+            .files
+            .iter()
+            .map(|f| (f.path.as_str(), f.change))
+            .collect();
+        assert_eq!(
+            changes,
+            [
+                ("/src/Grid.cs", Change::Modified),
+                ("/src/New.cs", Change::Added)
+            ]
+        );
+        assert!(!f.truncated);
+
+        let first = json!({ "commitId": "bbbbbbb", "parents": [] });
+        let f = parse_azure_commit_files(&first, &json!({ "changes": [] }), "r").unwrap();
+        assert_eq!(f.base, EMPTY_TREE);
+    }
+
+    #[test]
+    fn a_run_of_azure_commits_is_measured_from_the_one_before_it() {
+        // As `…/diffs/commits?diffCommonCommit=true` answers, trimmed.
+        let diff = json!({
+            "allChangesIncluded": true,
+            "commonCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "baseCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "targetCommit": "cccccccccccccccccccccccccccccccccccccccc",
+            "changes": [
+                { "item": { "gitObjectType": "blob", "path": "/src/Grid.cs" }, "changeType": "edit" },
+                { "item": { "gitObjectType": "blob", "path": "/src/Gone.cs" }, "changeType": "delete" }
+            ]
+        });
+        let f = parse_azure_range(
+            &diff,
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "ccccccc",
+            "b8066eee-5517-4eae-a310-4d2751785492",
+        )
+        .unwrap();
+        assert_eq!(f.base, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        assert_eq!(f.head, "cccccccccccccccccccccccccccccccccccccccc");
+        assert_eq!(f.files.len(), 2);
+        assert_eq!(f.files[1].change, Change::Deleted);
+        assert!(!f.truncated);
+
+        let more = json!({ "allChangesIncluded": false, "changes": [] });
+        let f = parse_azure_range(&more, "aaaaaaa", "ccccccc", "r").unwrap();
+        assert!(f.truncated);
+        assert_eq!((f.base.as_str(), f.head.as_str()), ("aaaaaaa", "ccccccc"));
     }
 
     #[test]

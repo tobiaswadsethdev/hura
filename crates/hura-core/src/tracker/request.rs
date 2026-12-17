@@ -86,6 +86,13 @@ pub fn handle(request: &Value) -> Result<Value, String> {
         "avatar" => to_value(super::avatar(&stored()?, arg("url")?)?),
         "pull_files" => to_value(super::pull_files(&stored()?, arg("repo")?, arg("id")?)?),
         "pull_commits" => to_value(super::pull_commits(&stored()?, arg("repo")?, arg("id")?)?),
+        "pull_commit_files" => to_value(super::pull_commit_files(
+            &stored()?,
+            arg("repo")?,
+            arg("id")?,
+            arg("from")?,
+            arg("to")?,
+        )?),
         "pull_file" => {
             let file: PullFile = field(request, "file")?;
             to_value(super::pull_file(

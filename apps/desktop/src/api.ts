@@ -438,6 +438,10 @@ export const api = {
   /// The commits on its branch, oldest first.
   pullCommits: (tracker: string, repo: string, id: string) =>
     invoke<PullCommit[]>("pull_commits", { tracker, repo, id }),
+  /// What a run of its commits changes, `from` to `to` (the same one for a
+  /// single commit), from the commit before `from`.
+  pullCommitFiles: (tracker: string, repo: string, id: string, from: string, to: string) =>
+    invoke<PullFiles>("pull_commit_files", { tracker, repo, id, from, to }),
   pullFile: (tracker: string, files: PullFiles, file: PullFile) =>
     invoke<FileDiff>("pull_file", {
       tracker,

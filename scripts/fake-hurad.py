@@ -953,9 +953,15 @@ inbox = {
     "pulls": [
         # On the branches of two worktrees, which show them in the tree and over their chats.
         pull(231, "Price rounding: round once, after tax", False, 1, "pending", comments=2, branch="tobias/SHOP-412"),
-        pull(229, "Cart: keep saved carts across sessions", False, 20, "failing", conflicts=True, branch="tobias/SHOP-398"),
+        pull(229, "Cart: keep saved carts across sessions", False, 20, "failing", "changes-requested", conflicts=True, branch="tobias/SHOP-398"),
         pull(233, "Search: debounce the filter input", True, 3, "passing", comments=4),
         pull(227, "Payments: retry declined 3DS once", True, 30, "passing", "approved"),
+    ],
+    # Everybody else's in the repository: not counted, never a notification.
+    "others": [
+        {**pull(236, "Docs: the checkout flow, step by step", False, 5, "passing", "pending", comments=1), "relation": "other", "author": "alex"},
+        {**pull(234, "Inventory: reserve stock when the cart opens", False, 28, "failing", draft=True), "relation": "other", "author": "sam"},
+        {**pull(219, "Upgrade the payment SDK", False, 70, "passing", "approved"), "relation": "other", "author": "alex"},
     ],
     "warnings": [], "read": ["acme-jira"], "pulls_read": ["github"], "filters_read": [],
 }
@@ -1054,6 +1060,17 @@ pull_commits = [
      "url": "https://github.com/acme/storefront/commit/" + "2" * 40},
     {"sha": "3" * 40, "title": "Review: round with Math.round, not toFixed", "body": "", "author": "tobias", "avatar": me["avatar"], "at": iso(4),
      "url": "https://github.com/acme/storefront/commit/" + "3" * 40}]
+def pull_commit_files(first, last):
+    """What a run of `pull_commits` changes, from the one before it: the pull
+    request's files shared out among them."""
+    shas = [c["sha"] for c in pull_commits]
+    if first not in shas or last not in shas: return None
+    a, b = shas.index(first), shas.index(last)
+    each = [["src/cart.ts", "src/money.ts", "src/checkout/steps/payment.ts", "src/checkout/steps/receipt.ts"],
+            ["src/cart.test.ts"], ["src/cart.ts", "README.md"]]
+    paths = {p for run in each[a:b + 1] for p in run}
+    return {"repo": pull_files["repo"], "base": shas[a - 1] if a else "main", "head": last, "truncated": False,
+            "files": [f for f in pull_files["files"] if f["path"] in paths]}
 def pull_file(f):
     """Both sides of one of `pull_files`: a few lines changed in the middle
     of each, nothing on one side of an added file."""
@@ -1089,6 +1106,9 @@ def cloud(method, path, body):
         if op == "pull_files": return {"ok": pull_files}
         if op == "pull_file": return {"ok": pull_file((body.get("file") or {}))}
         if op == "pull_commits": return {"ok": pull_commits}
+        if op == "pull_commit_files":
+            one = pull_commit_files(body.get("from"), body.get("to"))
+            return {"ok": one} if one else {"error": "github: no such commit"}
         if op == "avatar": return {"ok": picture(body.get("url", ""))}
         return {"error": f"the fake cloud has no {body.get('op')}"}
     return {}

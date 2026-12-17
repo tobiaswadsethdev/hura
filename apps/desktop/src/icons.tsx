@@ -62,6 +62,7 @@ import {
   Bug,
   CalendarClock,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Check,
   CheckCheck,
@@ -302,6 +303,9 @@ export const Refresh = RefreshCw;
 export const Revert = Undo2;
 /// The commit button, beside its word.
 export const Commit = GitCommitHorizontal;
+/// The commit before and after the one shown, in a pull request's files.
+export const Earlier = ChevronLeft;
+export const Later = ChevronRight;
 /// Every file in a section at once: the row's `Plus` and `Minus`, as a list.
 export const StageAll = ListPlus;
 export const UnstageAll = ListMinus;

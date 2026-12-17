@@ -7,7 +7,9 @@ import type { PullMerge } from "./PullMerge";
  */
 export type PullMerging = { 
 /**
- * The ways it can be merged, in the order the forge's own page offers
+ * The ways it can be merged, the one to start on first: on GitHub the
+ * one its own merge button starts on (what you used last there, or the
+ * repository's default), then the rest in the order its page lists
  * them. Empty when this token cannot merge it: on GitHub, without write
  * access. Azure DevOps says who may complete only by refusing, so there
  * it is what the branch's merge strategy policy allows.

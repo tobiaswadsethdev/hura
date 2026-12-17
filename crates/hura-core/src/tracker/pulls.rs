@@ -181,12 +181,19 @@ pub(super) fn azure_refusal(error: &str) -> String {
     }
 }
 
-/// The project's open pull requests that are yours or wait on you.
-pub(super) fn azure(
-    source: &Source,
-    token: &str,
-    me: &AzureMe,
-) -> Result<Vec<PullRequest>, String> {
+/// A project's open pull requests, as read for the inbox.
+pub(super) struct AzurePulls {
+    /// Yours, and the ones waiting on you.
+    pub mine: Vec<PullRequest>,
+    /// Everybody else's in the project.
+    pub others: Vec<PullRequest>,
+    /// Why everybody else's could not be read, when only they could not.
+    pub others_failed: Option<String>,
+}
+
+/// The project's open pull requests: the ones that are yours or wait on you,
+/// and everybody else's beside them.
+pub(super) fn azure(source: &Source, token: &str, me: &AzureMe) -> Result<AzurePulls, String> {
     let org = source.org.as_deref().unwrap_or_default();
     let project = source.project.as_deref().unwrap_or_default();
     let auth = azure_auth(token);
@@ -203,7 +210,36 @@ pub(super) fn azure(
         &auth,
         &[],
     )?;
-    parse_azure(&created, &reviewing, source, me)
+    let mine = parse_azure(&created, &reviewing, source, me)?;
+    // Everybody's is a nicety beside yours: one that fails is a warning, not
+    // a tracker that could not be read.
+    let (others, others_failed) = match get(&list, &auth, &[]) {
+        Ok(all) => (parse_azure_others(&all, &mine, source, me), None),
+        Err(e) => (Vec::new(), Some(e)),
+    };
+    Ok(AzurePulls {
+        mine,
+        others,
+        others_failed,
+    })
+}
+
+/// The project's whole list, less what is yours or waits on you. One you
+/// have already voted on is here: it waits on its author now.
+pub(super) fn parse_azure_others(
+    all: &Value,
+    mine: &[PullRequest],
+    source: &Source,
+    me: &AzureMe,
+) -> Vec<PullRequest> {
+    all.get("value")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|p| !p.get("createdBy").is_some_and(|c| me.is(c)))
+        .filter_map(|p| azure_pull(p, source, Relation::Other))
+        .filter(|o| !mine.iter().any(|m| m.repo == o.repo && m.id == o.id))
+        .collect()
 }
 
 /// Both answers, flattened, yours first.
@@ -498,6 +534,27 @@ mod tests {
         );
         assert_eq!(pulls[0].review, Some(Review::Pending));
         assert_eq!(pulls[1].review, Some(Review::ChangesRequested));
+    }
+
+    /// Everybody else's: the project's list less yours and the ones waiting
+    /// on you. One you have voted on waits on its author, so it is here.
+    #[test]
+    fn everybody_elses_azure_pull_requests_are_the_rest_of_the_project() {
+        let none = serde_json::json!({ "value": [] });
+        let reviewing = serde_json::json!({ "value": [
+            azure_pull_json(1, "them-2", serde_json::json!([{ "id": "me-1", "vote": 0 }])),
+        ]});
+        let mine = parse_azure(&none, &reviewing, &azure_source(), &me()).unwrap();
+        let all = serde_json::json!({ "value": [
+            azure_pull_json(1, "them-2", serde_json::json!([{ "id": "me-1", "vote": 0 }])),
+            azure_pull_json(2, "them-2", serde_json::json!([{ "id": "me-1", "vote": 10 }])),
+            azure_pull_json(3, "me-1", serde_json::json!([])),
+            azure_pull_json(4, "them-3", serde_json::json!([])),
+        ]});
+        let others = parse_azure_others(&all, &mine, &azure_source(), &me());
+        let keys: Vec<&str> = others.iter().map(|p| p.key.as_str()).collect();
+        assert_eq!(keys, ["!2", "!4"]);
+        assert!(others.iter().all(|p| p.relation == Relation::Other));
     }
 
     /// What an SDK hands on is numbers where REST has strings.

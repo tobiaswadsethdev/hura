@@ -54,6 +54,7 @@ import {
   Comments,
   Diff,
   Disclosure,
+  Earlier,
   Edit,
   Elsewhere,
   Failing,
@@ -62,6 +63,7 @@ import {
   FilterList,
   Forget,
   JumpTo,
+  Later,
   Minus,
   NotText,
   Overview,
@@ -187,6 +189,8 @@ export function PullPanel({
   const [told, setTold] = useState<string | null>(null);
   /// A thread's file, to open once the files tab is up, and its line.
   const [focus, setFocus] = useState<{ path: string; line: number | null } | null>(null);
+  /// The commits the files tab is narrowed to; null for all of them.
+  const [span, setSpan] = useState<Span | null>(null);
   const [where, setWhere] = useState(projects[0]?.name ?? "");
   /// Which of the conversation is shown, and which way round.
   const [filter, setFilter] = useState<Filter>("all");
@@ -199,7 +203,6 @@ export function PullPanel({
   /// The page's one scroll, and where each tab was left in it.
   const body = useRef<HTMLDivElement>(null);
   const scrolls = useRef<Partial<Record<Tab, number>>>({});
-  const mergeCard = useRef<HTMLElement>(null);
   const commentsAt = useRef<HTMLElement>(null);
 
   // Focused on opening, so Escape closes this rather than the screen behind.
@@ -339,11 +342,6 @@ export function PullPanel({
   const reviewing = session?.pull?.review === true ? session : null;
   const canStart = !reviewing && !session && !fork && state === "open" && projects.length > 0 && !!project;
 
-  /// The merge summary, from the bar's button: on the overview, in view.
-  const showMerge = () => {
-    show("overview");
-    requestAnimationFrame(() => mergeCard.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
-  };
   /// The conversation, from the summary's Comments: what is still open, when
   /// there is anything.
   const showComments = (unresolved: boolean) => {
@@ -458,8 +456,8 @@ export function PullPanel({
           }
         }}
       >
-        {/* GitHub's bar that stays: what this is, how its merge stands and
-            your review of it, and the window's own tools. */}
+        {/* GitHub's bar that stays: what this is, your review of it, and the
+            window's own tools. */}
         <header className="screen-head page-bar">
           {!sidebarOpen && (
             <button className="quiet-icon" title="Show the Sidebar" onClick={onSidebar}>
@@ -472,12 +470,6 @@ export function PullPanel({
           </span>
           <CopyButton text={pull.url} title="Copy Its Link" />
           <span className="page-bar-tools">
-            {ready && state === "open" && (
-              <button className={`page-pill-button merge-status ${ready.tone}`} onClick={showMerge}>
-                <ready.Icon aria-hidden />
-                Merge Status
-              </button>
-            )}
             {d && d.offers.length > 0 && (
               <ReviewPopover
                 detail={d}
@@ -597,7 +589,6 @@ export function PullPanel({
             <div className="page-wrap page-columns">
               <div className="page-main">
                 <MergeCard
-                  ref={mergeCard}
                   detail={d}
                   ready={ready!}
                   working={working}
@@ -628,6 +619,8 @@ export function PullPanel({
                   onOrder={setOrder}
                   onComment={(text) => comment(text, null)}
                   onShow={(path, line) => {
+                    // A thread is on the whole pull request's lines.
+                    setSpan(null);
                     setFocus({ path, line });
                     show("files");
                   }}
@@ -651,7 +644,14 @@ export function PullPanel({
 
           {tab === "commits" && (
             <div className="page-wrap page-single">
-              <CommitList commits={commits} error={commitsError} />
+              <CommitList
+                commits={commits}
+                error={commitsError}
+                onOpen={(sha) => {
+                  setSpan({ from: sha, to: sha });
+                  show("files");
+                }}
+              />
             </div>
           )}
 
@@ -672,6 +672,9 @@ export function PullPanel({
               <Files
                 pull={pull}
                 detail={d}
+                commits={commits}
+                span={span}
+                onSpan={setSpan}
                 focus={focus}
                 talk={talk}
                 drafts={drafts}
@@ -938,7 +941,6 @@ function mergeWords(kind: PullDetail["kind"]) {
 /// overview. A headline and a line, the ways to merge it, and the three
 /// things that decide it, each a bar of its parts that opens to the list.
 function MergeCard({
-  ref,
   detail: d,
   ready,
   working,
@@ -946,7 +948,6 @@ function MergeCard({
   onAutoMerge,
   onComments,
 }: {
-  ref: React.Ref<HTMLElement>;
   detail: PullDetail;
   ready: Readiness;
   working: string | null;
@@ -1012,7 +1013,7 @@ function MergeCard({
   ];
 
   return (
-    <section ref={ref} className="page-card merge-card" aria-label="Whether it can merge">
+    <section className="page-card merge-card" aria-label="Whether it can merge">
       <div className="merge-card-head">
         <span className={`merge-card-mark ${ready.tone}`}>
           <ready.Icon aria-hidden />
@@ -1718,7 +1719,16 @@ function Said({
 
 /// Its commits by the day they were written, oldest first, as the forge's
 /// Commits tab lists them.
-function CommitList({ commits, error }: { commits: PullCommit[] | null; error: string | null }) {
+function CommitList({
+  commits,
+  error,
+  onOpen,
+}: {
+  commits: PullCommit[] | null;
+  error: string | null;
+  /// Its changes, in the files tab.
+  onOpen: (sha: string) => void;
+}) {
   if (error && !commits) return <p className="error">{error}</p>;
   if (!commits) return <Waiting />;
   if (commits.length === 0) return <Empty icon={Commit} note="No commits" />;
@@ -1743,7 +1753,7 @@ function CommitList({ commits, error }: { commits: PullCommit[] | null; error: s
           </div>
           <ul className="page-card commit-list">
             {day.commits.map((c) => (
-              <CommitRow key={c.sha} commit={c} />
+              <CommitRow key={c.sha} commit={c} onOpen={() => onOpen(c.sha)} />
             ))}
           </ul>
         </li>
@@ -1752,13 +1762,15 @@ function CommitList({ commits, error }: { commits: PullCommit[] | null; error: s
   );
 }
 
-function CommitRow({ commit: c }: { commit: PullCommit }) {
+function CommitRow({ commit: c, onOpen }: { commit: PullCommit; onOpen: () => void }) {
   const [open, setOpen] = useState(false);
   return (
     <li className="commit-row">
       <div className="commit-words">
         <span className="commit-title">
-          {c.title}
+          <button className="commit-open" title="Show Its Changes" onClick={onOpen}>
+            {c.title}
+          </button>
           {c.body && (
             <button className="commit-more" aria-expanded={open} title={open ? "Hide the Message" : "Show the Whole Message"} onClick={() => setOpen((o) => !o)}>
               …
@@ -1797,7 +1809,21 @@ const filesKey = (pull: Pick<Pull, "tracker" | "repo" | "id">) => [pull.tracker,
 /// Each file's two sides, by the commits they were read at, which never
 /// change: a file read once is not read again.
 const sidesSeen = new Remembered<FileDiff>(200);
+/// A run of its commits, oldest first: `from` to `to` and every commit
+/// between, the same one for a single commit.
+type Span = { from: string; to: string };
+const sameSpan = (a: Span | null, b: Span | null) => a?.from === b?.from && a?.to === b?.to;
+/// What each run of commits changes, which never changes either.
+const commitFilesSeen = new Remembered<PullFiles>(50);
+const commitFilesKey = (pull: Pick<Pull, "tracker" | "repo">, span: Span) =>
+  [pull.tracker, pull.repo, span.from, span.to].join("\n");
 const sidesKey = (files: PullFiles, file: PullFile) => [files.repo, files.base, files.head, file.path].join("\n");
+
+/// The nothing a commit's files are shown with: the same nothing every
+/// render, so that what is drawn from them is not drawn again.
+const NO_THREADS: PullThread[] = [];
+const NO_DRAFTS: ReviewDraft[] = [];
+const NONE_VIEWED = new Set<string>();
 
 /// Which files of a pull request you have marked as viewed, as GitHub keeps
 /// them: per pull request, on this computer, and forgotten when its branch
@@ -1836,9 +1862,17 @@ function useViewed(pull: Pick<Pull, "tracker" | "repo" | "id">, head: string | n
 /// Each file's two sides are read as it comes near enough to be scrolled to,
 /// and kept once read, so a pull request of forty files costs forty reads
 /// only when all forty are looked at.
+///
+/// Narrowed to one of its commits, or a run of them, as GitHub's commit
+/// picker does, it shows what they changed from the commit before them.
+/// Threads, drafts and what you have viewed are the whole pull request's,
+/// about its lines, so they are left to the whole of it.
 function Files({
   pull,
   detail,
+  commits,
+  span,
+  onSpan,
   focus,
   talk,
   drafts,
@@ -1847,6 +1881,11 @@ function Files({
   onLineComment,
 }: {
   pull: Pull;
+  /// Its commits, oldest first, to narrow it to; null until read.
+  commits: PullCommit[] | null;
+  /// The commits it is narrowed to; null for all of them.
+  span: Span | null;
+  onSpan: (span: Span | null) => void;
   /// The page's scroll, which the diffs are read in.
   scroller: React.RefObject<HTMLDivElement | null>;
   /// For the threads on each file; null until the pull request is read.
@@ -1871,6 +1910,8 @@ function Files({
   /// A file, and a line in it, to bring into view. `n` makes asking for the
   /// same one twice a second ask.
   const [jump, setJump] = useState<{ path: string; line: number | null; n: number } | null>(null);
+  /// What the commits it is narrowed to change, once read.
+  const [part, setPart] = useState<{ span: Span; files: PullFiles | null; error: string | null } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -1887,35 +1928,83 @@ function Files({
     };
   }, [pull.tracker, pull.repo, pull.id, seenAs]);
 
+  const from = span?.from ?? null;
+  const to = span?.to ?? null;
+  useEffect(() => {
+    if (!from || !to) return;
+    const run = { from, to };
+    const key = commitFilesKey(pull, run);
+    const had = commitFilesSeen.get(key);
+    setPart({ span: run, files: had ?? null, error: null });
+    if (had) return;
+    let live = true;
+    api.pullCommitFiles(pull.tracker, pull.repo, pull.id, from, to).then(
+      (f) => {
+        commitFilesSeen.set(key, f);
+        if (live) setPart({ span: run, files: f, error: null });
+      },
+      (e) => live && setPart({ span: run, files: null, error: messageOf(e) }),
+    );
+    return () => {
+      live = false;
+    };
+    // The pull request's own fields, not the object, which is new on every
+    // read of the sidebar.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pull.tracker, pull.repo, pull.id, from, to]);
+
   useEffect(() => {
     if (focus) setJump({ path: bare(focus.path), line: focus.line, n: Date.now() });
   }, [focus]);
+
+  /// Other commits, or all of them, from the top of the list.
+  const choose = (next: Span | null) => {
+    if (sameSpan(next, span)) return;
+    onSpan(next);
+    setCurrent(null);
+    const scroll = scroller.current;
+    const bar = scroll?.querySelector(".pull-files-view");
+    if (scroll && bar) {
+      const top = bar.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop;
+      if (scroll.scrollTop > top) scroll.scrollTo({ top });
+    }
+  };
 
   const threadsOn = (path: string) =>
     detail?.conversation.filter((t) => t.path != null && bare(t.path) === bare(path)) ?? [];
   const draftsOn = (path: string) =>
     drafts.review?.drafts.filter((x) => x.path != null && x.path === bare(path) && x.state !== "published") ?? [];
 
-  if (error && !files) return <p className="error pull-files-alone">{error}</p>;
-  if (!files) {
-    return (
-      <div className="pull-files-alone">
-        <Waiting />
-      </div>
-    );
-  }
-  if (files.files.length === 0) {
-    return (
-      <div className="pull-files-alone">
-        <Empty icon={PullRequest} note="It changes no files" />
-      </div>
-    );
+  if (!span) {
+    if (error && !files) return <p className="error pull-files-alone">{error}</p>;
+    if (!files) {
+      return (
+        <div className="pull-files-alone">
+          <Waiting />
+        </div>
+      );
+    }
+    if (files.files.length === 0) {
+      return (
+        <div className="pull-files-alone">
+          <Empty icon={PullRequest} note="It changes no files" />
+        </div>
+      );
+    }
   }
 
+  const mine = span && part && sameSpan(part.span, span) ? part : null;
+  /// What is shown: the whole pull request's files, or the commits' once read.
+  const shown = span ? (mine?.files ?? null) : files;
+  const listed = shown?.files ?? [];
   const narrowed = narrow.trim()
-    ? files.files.filter((f) => bare(f.path).toLowerCase().includes(narrow.trim().toLowerCase()))
-    : files.files;
-  const seen = files.files.filter((f) => viewed.paths.has(bare(f.path))).length;
+    ? listed.filter((f) => bare(f.path).toLowerCase().includes(narrow.trim().toLowerCase()))
+    : listed;
+  const seen = listed.filter((f) => viewed.paths.has(bare(f.path))).length;
+  /// Where a single commit is in the list, to step from.
+  const single = span && span.from === span.to ? span.from : null;
+  const at = single && commits ? commits.findIndex((c) => c.sha === single) : -1;
+  const only = (sha: string) => choose({ from: sha, to: sha });
 
   return (
     <div className="pull-files-view">
@@ -1931,13 +2020,13 @@ function Files({
             aria-label="Filter the files"
           />
         </label>
-        {narrowed.length === 0 && <p className="page-empty">No file matches</p>}
+        {shown && listed.length > 0 && narrowed.length === 0 && <p className="page-empty">No file matches</p>}
         <PullFileTree
           files={narrowed}
           current={current}
-          talk={(path) => threadsOn(path).filter((t) => !t.resolved).length}
-          filed={(path) => draftsOn(path).filter((x) => x.state === "draft").length}
-          viewed={viewed.paths}
+          talk={(path) => (span ? 0 : threadsOn(path).filter((t) => !t.resolved).length)}
+          filed={(path) => (span ? 0 : draftsOn(path).filter((x) => x.state === "draft").length)}
+          viewed={span ? NONE_VIEWED : viewed.paths}
           onOpen={(path) => setJump({ path: bare(path), line: null, n: Date.now() })}
         />
       </aside>
@@ -1952,39 +2041,228 @@ function Files({
           >
             <SidebarToggle aria-hidden />
           </button>
-          <span className="hint">
-            {files.files.length} {files.files.length === 1 ? "file" : "files"}
-          </span>
-          <span className="pull-files-viewed" title="Files you have marked as viewed">
-            <span className={`viewed-ring${seen === files.files.length ? " done" : ""}`} aria-hidden />
-            {seen} / {files.files.length} viewed
-          </span>
+          <CommitPicker commits={commits} chosen={span} onChoose={choose} />
+          {single && commits && (
+            <span className="pull-commit-steps">
+              <button
+                className="page-icon-button"
+                title="The Commit Before"
+                aria-label="The commit before"
+                disabled={at <= 0}
+                onClick={() => at > 0 && only(commits[at - 1]!.sha)}
+              >
+                <Earlier aria-hidden />
+              </button>
+              <button
+                className="page-icon-button"
+                title="The Commit After"
+                aria-label="The commit after"
+                disabled={at < 0 || at >= commits.length - 1}
+                onClick={() => at >= 0 && at < commits.length - 1 && only(commits[at + 1]!.sha)}
+              >
+                <Later aria-hidden />
+              </button>
+            </span>
+          )}
+          {shown && (
+            <span className="hint">
+              {listed.length} {listed.length === 1 ? "file" : "files"}
+            </span>
+          )}
+          {!span && (
+            <span className="pull-files-viewed" title="Files you have marked as viewed">
+              <span className={`viewed-ring${seen === listed.length ? " done" : ""}`} aria-hidden />
+              {seen} / {listed.length} viewed
+            </span>
+          )}
         </div>
         {detail && <ReviewBar pull={pull} detail={detail} drafts={drafts} onPublished={onPublished} />}
         <WholeDrafts pull={pull} drafts={drafts} />
-        {files.truncated && (
-          <p className="hint">The forge lists only the first {files.files.length}; the rest are on its page.</p>
+        {span && !shown && (mine?.error ? <p className="error">{mine.error}</p> : <Waiting />)}
+        {span && shown && listed.length === 0 && (
+          <Empty icon={Commit} note={single ? "It changes no files" : "They change no files"} />
         )}
-        {files.files.map((f, i) => (
-          <FileSection
-            key={`${f.path}:${i}`}
-            tracker={pull.tracker}
-            files={files}
-            file={f}
-            threads={threadsOn(f.path)}
-            fileDrafts={draftsOn(f.path)}
-            drafts={drafts}
-            talk={talk}
-            scroller={scroller}
-            jump={jump && jump.path === bare(f.path) ? jump : null}
-            viewed={viewed.paths.has(bare(f.path))}
-            onViewed={() => viewed.toggle(bare(f.path))}
-            onTop={() => setCurrent(bare(f.path))}
-            onLineComment={onLineComment}
-          />
-        ))}
+        {shown?.truncated && (
+          <p className="hint">The forge lists only the first {listed.length}; the rest are on its page.</p>
+        )}
+        {shown &&
+          listed.map((f, i) => (
+            <FileSection
+              // Another commit's files are other diffs, even of the same path.
+              key={`${shown.base}:${shown.head}:${f.path}:${i}`}
+              tracker={pull.tracker}
+              files={shown}
+              file={f}
+              threads={span ? NO_THREADS : threadsOn(f.path)}
+              fileDrafts={span ? NO_DRAFTS : draftsOn(f.path)}
+              drafts={drafts}
+              talk={talk}
+              scroller={scroller}
+              jump={jump && jump.path === bare(f.path) ? jump : null}
+              viewed={span ? null : viewed.paths.has(bare(f.path))}
+              onViewed={() => viewed.toggle(bare(f.path))}
+              onTop={() => setCurrent(bare(f.path))}
+              onLineComment={span ? null : onLineComment}
+            />
+          ))}
       </div>
     </div>
+  );
+}
+
+/// GitHub's commit picker over a pull request's files: all of its commits,
+/// one of them, or a run of them, oldest first as the Commits tab lists
+/// them. A click picks one; a shift-click picks every commit from the one
+/// picked before to this one.
+function CommitPicker({
+  commits,
+  chosen,
+  onChoose,
+}: {
+  commits: PullCommit[] | null;
+  chosen: Span | null;
+  onChoose: (span: Span | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLSpanElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  /// Where a shift-click's run starts: the commit last picked by itself.
+  const startsAt = useRef<string | null>(chosen?.from ?? null);
+  const index = (sha: string) => commits?.findIndex((c) => c.sha === sha) ?? -1;
+  const first = chosen ? index(chosen.from) : -1;
+  const last = chosen ? index(chosen.to) : -1;
+  const single = chosen !== null && chosen.from === chosen.to;
+  const one = single ? commits?.[first] : undefined;
+  const picked = (i: number) => chosen !== null && first >= 0 && last >= 0 && i >= first && i <= last;
+  // A commit picked by itself elsewhere, by the arrows or from the Commits
+  // tab, is where the next run starts too.
+  useEffect(() => {
+    if (chosen && chosen.from === chosen.to) startsAt.current = chosen.from;
+  }, [chosen?.from, chosen?.to]);
+
+  // A click anywhere else puts it away, as a menu goes.
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => {
+      if (!anchor.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", away);
+    return () => document.removeEventListener("mousedown", away);
+  }, [open]);
+
+  // Opened on what is shown, in view.
+  useEffect(() => {
+    if (!open) return;
+    const on = list.current?.querySelector<HTMLElement>("[aria-checked='true']");
+    on?.scrollIntoView({ block: "nearest" });
+    on?.focus({ preventScroll: true });
+  }, [open]);
+
+  const pick = (span: Span | null) => {
+    setOpen(false);
+    onChoose(span);
+  };
+
+  /// One commit, or with Shift every commit from where the run starts to it.
+  const click = (sha: string, shift: boolean) => {
+    const from = startsAt.current;
+    if (shift && from && from !== sha && index(from) >= 0) {
+      const [a, b] = index(from) < index(sha) ? [from, sha] : [sha, from];
+      pick({ from: a, to: b });
+      return;
+    }
+    startsAt.current = sha;
+    pick({ from: sha, to: sha });
+  };
+
+  /// Up and down through the choices, as a menu's arrows go.
+  const keys = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      setOpen(false);
+      anchor.current?.querySelector<HTMLElement>("button")?.focus();
+      return;
+    }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const rows = [...(list.current?.querySelectorAll<HTMLElement>(".commit-pick") ?? [])];
+    const at = rows.indexOf(document.activeElement as HTMLElement);
+    const next = e.key === "ArrowDown" ? Math.min(rows.length - 1, at + 1) : Math.max(0, at - 1);
+    rows[next]?.focus();
+  };
+
+  const count = first >= 0 && last >= 0 ? last - first + 1 : null;
+  return (
+    <span className="popover-anchor" ref={anchor}>
+      <button
+        className="quiet commit-picker-button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={!commits || commits.length === 0}
+        title={one ? one.title : chosen ? undefined : "Show the Changes of One Commit, or a Run of Them"}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <Commit aria-hidden />
+        {chosen === null ? (
+          "All Commits"
+        ) : single ? (
+          <>
+            <span className="commit-picker-title">{one?.title ?? "Commit"}</span>
+            <code>{chosen.from.slice(0, 7)}</code>
+          </>
+        ) : (
+          <>
+            <span className="commit-picker-title">{count ? `${count} Commits` : "Commits"}</span>
+            <code>
+              {chosen.from.slice(0, 7)}..{chosen.to.slice(0, 7)}
+            </code>
+          </>
+        )}
+        <Disclosure aria-hidden />
+      </button>
+      {open && commits && (
+        <div className="popover commit-picker" role="menu" aria-label="Which commits" ref={list} onKeyDown={keys}>
+          <button
+            role="menuitemradio"
+            aria-checked={chosen === null}
+            className="commit-pick"
+            onClick={() => pick(null)}
+          >
+            <span className="commit-pick-mark">{chosen === null && <Chosen aria-hidden />}</span>
+            <span className="commit-pick-words">
+              <strong>All Commits</strong>
+              <span className="hint">
+                {commits.length} {commits.length === 1 ? "commit" : "commits"}, the whole pull request
+              </span>
+            </span>
+          </button>
+          <div className="commit-pick-sep" role="separator" />
+          <div className="commit-pick-list">
+            {commits.map((c, i) => (
+              <button
+                key={c.sha}
+                role="menuitemcheckbox"
+                aria-checked={picked(i)}
+                className="commit-pick"
+                title={c.title}
+                onClick={(e) => click(c.sha, e.shiftKey)}
+              >
+                <span className="commit-pick-mark">{picked(i) && <Chosen aria-hidden />}</span>
+                <span className="commit-pick-words">
+                  <span className="commit-pick-title">{c.title}</span>
+                  <span className="hint">
+                    {c.author && <Avatar className="small" name={c.author} url={c.avatar} />}
+                    {[c.author, c.at && ago(c.at)].filter(Boolean).join(" · ")}
+                  </span>
+                </span>
+                <code className="commit-sha">{c.sha.slice(0, 7)}</code>
+              </button>
+            ))}
+          </div>
+          {commits.length > 1 && <p className="commit-pick-tip">Shift-click a second commit to show every commit from one to the other.</p>}
+        </div>
+      )}
+    </span>
   );
 }
 
@@ -2107,21 +2385,23 @@ function FileSection({
   talk: Talk;
   scroller: React.RefObject<HTMLDivElement | null>;
   jump: { path: string; line: number | null; n: number } | null;
-  /// Marked as viewed, which folds it, as GitHub's tick does.
-  viewed: boolean;
+  /// Marked as viewed, which folds it, as GitHub's tick does; null where
+  /// there is no tick, on one commit's files.
+  viewed: boolean | null;
   onViewed: () => void;
   onTop: () => void;
-  onLineComment: (body: string, on: PullLine) => Promise<boolean>;
+  /// Null where its lines are not the pull request's to comment on.
+  onLineComment: ((body: string, on: PullLine) => Promise<boolean>) | null;
 }) {
   const section = useRef<HTMLElement>(null);
   const [near, setNear] = useState(false);
-  const [shut, setShut] = useState(viewed);
+  const [shut, setShut] = useState(viewed === true);
   // Ticked, it folds; unticked, it opens again.
   const wasViewed = useRef(viewed);
   useEffect(() => {
     if (wasViewed.current === viewed) return;
     wasViewed.current = viewed;
-    setShut(viewed);
+    setShut(viewed === true);
   }, [viewed]);
 
   // Read once it is within a screen or two of being seen, and kept.
@@ -2189,10 +2469,12 @@ function FileSection({
         {file.additions != null && file.deletions != null && (
           <DiffStat additions={file.additions} deletions={file.deletions} />
         )}
-        <label className={`viewed-tick${viewed ? " on" : ""}`} title="Mark it as read, which folds it">
-          <input type="checkbox" checked={viewed} onChange={onViewed} />
-          Viewed
-        </label>
+        {viewed !== null && (
+          <label className={`viewed-tick${viewed ? " on" : ""}`} title="Mark it as read, which folds it">
+            <input type="checkbox" checked={viewed} onChange={onViewed} />
+            Viewed
+          </label>
+        )}
       </header>
       {!shut &&
         (near ? (
@@ -2249,7 +2531,9 @@ function FileSides({
   drafts: Drafts;
   /// The review's drafts on this file.
   fileDrafts: ReviewDraft[];
-  onLineComment: (body: string, on: PullLine) => Promise<boolean>;
+  /// Null where a line is not to be commented on: a click on its number
+  /// then starts nothing.
+  onLineComment: ((body: string, on: PullLine) => Promise<boolean>) | null;
 }) {
   const [sides, setSides] = useState<FileDiff | null>(() => sidesSeen.get(sidesKey(files, file)) ?? null);
   const [error, setError] = useState<string | null>(null);
@@ -2283,6 +2567,7 @@ function FileSides({
   // the unchanged stretches would hide; a file the review talks about is
   // shown whole.
   const unfold = fileDrafts.some((x) => x.line != null);
+  const writes = onLineComment !== null;
 
   useEffect(() => {
     const element = host.current;
@@ -2342,7 +2627,7 @@ function FileSides({
             editor.onMouseDown((e) => {
               const at = e.target.position?.lineNumber;
               const model = editor.getModel();
-              if (!at || !model || !GUTTER.has(e.target.type)) return;
+              if (!writes || !at || !model || !GUTTER.has(e.target.type)) return;
               setWriting({ line: at, old, excerpt: model.getLineContent(at) });
             }),
           ]
@@ -2358,7 +2643,7 @@ function FileSides({
       setWas(null);
       shown.dispose();
     };
-  }, [sides, file.path, unfold]);
+  }, [sides, file.path, unfold, writes]);
 
   // The threads, in the margin of the side they are counted on: the file as
   // it is now, which is where both forges put a thread unless it is on a
@@ -2421,7 +2706,7 @@ function FileSides({
   };
 
   const send = () => {
-    if (!writing) return;
+    if (!writing || !onLineComment) return;
     void onLineComment(draft, { path: file.path, line: writing.line, old: writing.old }).then(
       (ok) => ok && (setWriting(null), setDraft("")),
     );
