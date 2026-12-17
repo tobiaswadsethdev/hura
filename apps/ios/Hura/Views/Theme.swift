@@ -260,7 +260,7 @@ struct PersonValue: View {
     var body: some View {
         HStack(spacing: 6) {
             if let person {
-                ProjectMonogram(name: person.name, size: 18)
+                PersonTile(name: person.name, avatar: person.avatar, size: 18)
                 Text(person.me ? "\(person.name) (you)" : person.name).lineLimit(1)
             } else {
                 Text(nobody)
@@ -273,13 +273,15 @@ struct PersonValue: View {
 /// name, with the name and when beside it.
 struct Byline: View {
     let name: String
+    /// Their picture, where the tracker has one (see `PersonTile`).
+    var avatar: String?
     var me = false
     var when: String?
     var note: String?
 
     var body: some View {
         HStack(spacing: 8) {
-            ProjectMonogram(name: name, size: 22)
+            PersonTile(name: name, avatar: avatar, size: 22)
             Text(me ? "\(name) (you)" : name)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.ink)

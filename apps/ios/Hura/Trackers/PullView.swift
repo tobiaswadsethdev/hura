@@ -192,6 +192,8 @@ struct PullView: View {
             PullPictures.cache[url] = picture
             return picture
         }
+        // And its people's pictures, through the same tracker.
+        .environment(\.peopleTracker, stored)
         .navigationTitle(pullName(pull))
         // A pull request has the whole screen; back is the way to the tabs.
         .toolbar(.hidden, for: .tabBar)
@@ -341,7 +343,7 @@ struct PullView: View {
     private func about(_ d: PullDetail) -> some View {
         Section {
             VStack(alignment: .leading, spacing: 10) {
-                Byline(name: d.author?.name ?? "Someone", me: d.author?.me ?? false, when: ago(d.created))
+                Byline(name: d.author?.name ?? "Someone", avatar: d.author?.avatar, me: d.author?.me ?? false, when: ago(d.created))
                 if d.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text("No description provided.").foregroundStyle(.dim)
                 } else {
@@ -383,6 +385,7 @@ struct PullView: View {
             if let commits = store.commits, !commits.isEmpty {
                 NavigationLink {
                     PullCommitsView(commits: commits)
+                        .environment(\.peopleTracker, stored)
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                         Image(glyph: .commit).foregroundStyle(.dim)
@@ -458,7 +461,7 @@ struct PullView: View {
                     Image(glyph: verdictGlyph(r.verdict))
                         .foregroundStyle(verdictColor(r.verdict))
                         .frame(width: 22)
-                    ProjectMonogram(name: r.who.name, size: 26)
+                    PersonTile(name: r.who.name, avatar: r.who.avatar, size: 26)
                     Text(r.who.me ? "\(r.who.name) (you)" : r.who.name).foregroundStyle(.ink).lineLimit(1)
                     if r.required { WordChip("required") }
                     Spacer(minLength: 8)
@@ -812,7 +815,7 @@ struct PullEntryRow: View {
                 }
             } else if t.comments.isEmpty, let v = t.verdict {
                 HStack(spacing: 6) {
-                    Byline(name: t.author?.name ?? "Someone", me: t.author?.me ?? false, when: ago(t.at))
+                    Byline(name: t.author?.name ?? "Someone", avatar: t.author?.avatar, me: t.author?.me ?? false, when: ago(t.at))
                     WordChip(verdictSaid(v), color: verdictColor(v))
                 }
             } else {
@@ -832,7 +835,7 @@ struct PullEntryRow: View {
     private func said(_ c: PullComment) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Byline(name: c.author?.name ?? "Someone", me: c.author?.me ?? false, when: ago(c.created),
+                Byline(name: c.author?.name ?? "Someone", avatar: c.author?.avatar, me: c.author?.me ?? false, when: ago(c.created),
                        note: c.edited != nil ? "· edited" : nil)
                 if let v = t.verdict { WordChip(verdictSaid(v), color: verdictColor(v)) }
                 Spacer()

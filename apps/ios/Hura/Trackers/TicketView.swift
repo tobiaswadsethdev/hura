@@ -26,8 +26,10 @@ struct TicketView: View {
         Group {
             if readsHere {
                 Loaded(value: issue, error: error) { issue in content(issue) }
-                    // Its documents' images are attachments of this tracker's.
+                    // Its documents' images are attachments of this tracker's,
+                    // and its people's pictures are read through it.
                     .environment(\.docTracker, stored)
+                    .environment(\.peopleTracker, stored)
             } else {
                 CanvasForm {
                     header
@@ -125,7 +127,7 @@ struct TicketView: View {
                 ForEach(issue.comments) { c in
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Byline(name: c.author?.name ?? "Someone", me: c.author?.me ?? false, when: when(c.created),
+                            Byline(name: c.author?.name ?? "Someone", avatar: c.author?.avatar, me: c.author?.me ?? false, when: when(c.created),
                                    note: c.edited != nil ? "· edited" : nil)
                             Spacer()
                             if busy == "comment:\(c.id)" { Spinner().foregroundStyle(Color.dim) }
