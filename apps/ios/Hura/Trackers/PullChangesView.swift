@@ -591,7 +591,7 @@ struct PullCommitsView: View {
                             HStack(spacing: 6) {
                                 Text(c.sha.prefix(7)).font(.caption.monospaced()).foregroundStyle(.dim)
                                 if let author = c.author {
-                                    ProjectMonogram(name: author, size: 16)
+                                    PersonTile(name: author, avatar: c.avatar, size: 16)
                                     Text(author).font(.caption.weight(.semibold)).foregroundStyle(.dim).lineLimit(1)
                                 }
                                 Spacer(minLength: 4)

@@ -77,13 +77,28 @@ struct TrackerCoreTests {
     @Test func readsAPullRequestsCommits() throws {
         let json = #"""
         [{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","title":"Blocket as a channel","body":"DATA-482",
-          "author":"anton","at":"2026-12-15T10:00:00Z","url":"https://github.com/o/r/commit/a"},
+          "author":"anton","avatar":"https://avatars.githubusercontent.com/u/7?v=4&s=64","at":"2026-12-15T10:00:00Z","url":"https://github.com/o/r/commit/a"},
          {"sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","title":"Fix it","body":"","author":null,"at":null,"url":null}]
         """#
         let commits = try JSONDecoder().decode([PullCommit].self, from: Data(json.utf8))
         #expect(commits.map(\.title) == ["Blocket as a channel", "Fix it"])
         #expect(commits[0].id == commits[0].sha)
         #expect(commits[1].author == nil)
+        #expect(commits[0].avatar == "https://avatars.githubusercontent.com/u/7?v=4&s=64")
+        #expect(commits[1].avatar == nil)
+    }
+
+    /// A person's picture comes with them where the tracker has one, and is
+    /// kept by its address less the signature GHE.com changes on every read.
+    @Test func readsAPersonsPictureAndKeepsItByItsAddress() throws {
+        let people = try JSONDecoder().decode([IssuePerson].self, from: Data(#"""
+        [{"name":"Ada","me":false,"avatar":"https://avatars.githubusercontent.com/u/2?s=64&v=4"},{"name":"Sam","me":true}]
+        """#.utf8))
+        #expect(people[0].avatar == "https://avatars.githubusercontent.com/u/2?s=64&v=4")
+        #expect(people[1].avatar == nil)
+        #expect(TrackerCore.avatarKey("https://octo.ghe.com/avatars/u/12?s=64&token=MTc5&u=ea9b") == "https://octo.ghe.com/avatars/u/12?s=64&u=ea9b")
+        #expect(TrackerCore.avatarKey("https://octo.ghe.com/avatars/u/12?token=MTc5") == "https://octo.ghe.com/avatars/u/12")
+        #expect(TrackerCore.avatarKey("https://avatars.githubusercontent.com/u/2?s=64&v=4") == "https://avatars.githubusercontent.com/u/2?s=64&v=4")
     }
 
     /// A pull request as hura-core writes one, yours unless `mine` says not,

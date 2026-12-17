@@ -295,6 +295,10 @@ public struct FilterRead: Codable, Equatable, Hashable, Sendable {
 public struct IssuePerson: Codable, Equatable, Hashable, Sendable {
     public var name: String
     public var me: Bool
+    /// Their picture, as the tracker names it: an address for
+    /// `TrackerCore.avatar` to read, never one to load. Absent where the
+    /// tracker has none, or only one it drew from their initials.
+    public var avatar: String?
 }
 
 public struct IssueComment: Decodable, Equatable, Identifiable, Sendable {
@@ -698,6 +702,9 @@ public struct PullCommit: Codable, Equatable, Identifiable, Sendable {
     /// The rest of it: empty for a one-line message.
     public var body: String
     public var author: String?
+    /// Their picture, as `IssuePerson.avatar` has one: where the forge knows
+    /// the account.
+    public var avatar: String?
     public var at: String?
     /// The commit's page on the forge.
     public var url: String?
@@ -772,6 +779,22 @@ extension TrackerCore {
     /// through the tracker, and only from the forge's own image hosts.
     public static func pullImage(_ t: StoredTracker, url: String) async throws -> Picture {
         try decode(try await call("pull_image", ["tracker": .string(t.source.name), "url": .string(url)]), as: Picture.self)
+    }
+
+    /// A person's picture, by the address their `avatar` names: fetched
+    /// through the tracker by hura cloud, and only from where that tracker
+    /// keeps people's pictures.
+    public static func avatar(_ t: StoredTracker, url: String) async throws -> Picture {
+        try decode(try await call("avatar", ["tracker": .string(t.source.name), "url": .string(url)]), as: Picture.self)
+    }
+
+    /// A picture's address as the same picture, to keep it by: GHE.com signs
+    /// each one afresh on every read (`token=`), which is not a new face.
+    public static func avatarKey(_ url: String) -> String {
+        guard var parts = URLComponents(string: url), let items = parts.queryItems else { return url }
+        let kept = items.filter { $0.name != "token" }
+        parts.queryItems = kept.isEmpty ? nil : kept
+        return parts.string ?? url
     }
 
     public static func editForm(_ t: StoredTracker, key: String) async throws -> EditForm {
