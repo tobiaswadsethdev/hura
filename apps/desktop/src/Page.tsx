@@ -83,6 +83,16 @@ export function CopyButton({ text, title }: { text: string; title: string }) {
   );
 }
 
+/// A control's label, as wide as it is when the control is chosen and drawn
+/// bolder, so choosing one does not move the ones beside it.
+export function Steady({ text }: { text: string }) {
+  return (
+    <span className="steady" data-text={text}>
+      {text}
+    </span>
+  );
+}
+
 /// A few ways to look at one list, side by side: All, Unresolved, Mine.
 export function Segmented<T extends string>({
   value,
@@ -105,7 +115,7 @@ export function Segmented<T extends string>({
           className={value === o.value ? "on" : undefined}
           onClick={() => onChange(o.value)}
         >
-          {o.label}
+          <Steady text={o.label} />
           {o.count != null && o.count > 0 && <span className="count">{o.count}</span>}
         </button>
       ))}
@@ -181,7 +191,7 @@ export function Composer({
       <div className="page-composer-card">
         <nav className="page-composer-tabs" role="tablist" aria-label="Write or preview">
           <button role="tab" aria-selected={!preview} className={preview ? undefined : "on"} onClick={() => setPreview(false)}>
-            Write
+            <Steady text="Write" />
           </button>
           <button
             role="tab"
@@ -189,7 +199,7 @@ export function Composer({
             className={preview ? "on" : undefined}
             onClick={() => setPreview(true)}
           >
-            Preview
+            <Steady text="Preview" />
           </button>
           <span className="page-composer-hint">Markdown · Ctrl+Enter sends</span>
         </nav>

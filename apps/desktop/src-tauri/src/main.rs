@@ -1822,6 +1822,14 @@ fn pull_image(tracker: String, url: String) -> Result<hura_core::tracker::IssueI
     on_tracker("pull_image", &tracker, json!({ "url": url }))
 }
 
+/// A person's picture, by the address their `avatar` names, read by hura
+/// cloud from where the tracker keeps them: the window loads nothing from the
+/// network itself.
+#[tauri::command(async)]
+fn avatar(tracker: String, url: String) -> Result<hura_core::tracker::IssueImage, Failed> {
+    on_tracker("avatar", &tracker, json!({ "url": url }))
+}
+
 /// The editable defaults in the server's config file.
 ///
 /// The server's own file, not a preference of this window's, and the split is
@@ -2347,6 +2355,7 @@ fn main() {
             linked_ticket,
             linked_pull,
             pull_image,
+            avatar,
             pull,
             pull_files,
             pull_commits,

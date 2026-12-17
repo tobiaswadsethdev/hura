@@ -4,4 +4,11 @@ export type IssuePerson = { name: string,
 /**
  * Whether this is the token's owner -- you.
  */
-me: boolean, };
+me: boolean, 
+/**
+ * Their picture, as the tracker names it: an address for
+ * [`avatar`](super::avatar) to read, never one for a client to load.
+ * Absent where the tracker has none, or only one it drew from their
+ * initials, which a client draws itself.
+ */
+avatar?: string, };

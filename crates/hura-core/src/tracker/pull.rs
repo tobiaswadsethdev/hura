@@ -521,6 +521,11 @@ pub struct PullCommit {
     /// Who wrote it: their login on GitHub where the forge knows the
     /// account, and the name in the commit otherwise.
     pub author: Option<String>,
+    /// Their picture, as [`Person::avatar`] has one: where the forge knows
+    /// the account.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub avatar: Option<String>,
     /// When it was written, as the forge says it.
     pub at: Option<String>,
     /// The commit's page on the forge.
@@ -596,6 +601,13 @@ fn parse_github_commits(list: &Value) -> Vec<PullCommit> {
                     .get("author")
                     .and_then(|a| text_of(a, "login"))
                     .or_else(|| written.and_then(|a| text_of(a, "name"))),
+                // The REST answer's is the whole picture, hundreds of pixels
+                // wide, where the GraphQL one is asked for at 64.
+                avatar: c
+                    .get("author")
+                    .and_then(|a| text_of(a, "avatar_url"))
+                    .filter(|u| u.starts_with("https://"))
+                    .map(|u| format!("{u}{}s=64", if u.contains('?') { '&' } else { '?' })),
                 at: written.and_then(|a| text_of(a, "date")),
                 url: text_of(c, "html_url"),
                 sha,
@@ -623,6 +635,9 @@ fn parse_azure_commits(list: &Value, web: Option<&str>) -> Vec<PullCommit> {
             let written = c.get("author");
             Some(PullCommit {
                 author: written.and_then(|a| text_of(a, "name")),
+                avatar: written
+                    .and_then(|a| text_of(a, "imageUrl"))
+                    .filter(|u| u.starts_with("https://")),
                 at: written.and_then(|a| text_of(a, "date")),
                 url: web.map(|w| format!("{}/commit/{sha}", w.trim_end_matches('/'))),
                 sha,
@@ -1681,20 +1696,20 @@ const GITHUB_PULL: &str = r#"query($owner: String!, $name: String!, $number: Int
       createdAt updatedAt headRefName baseRefName headRefOid isCrossRepository viewerDidAuthor
       additions deletions changedFiles
       viewerCanEnableAutoMerge
-      autoMergeRequest { mergeMethod enabledBy { login ... on User { name } } }
+      autoMergeRequest { mergeMethod enabledBy { login avatarUrl(size: 64) ... on User { name } } }
       repository { nameWithOwner viewerPermission mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed deleteBranchOnMerge }
-      author { login ... on User { name } }
-      reviewRequests(first: 30) { nodes { asCodeOwner requestedReviewer { __typename ... on User { login name } ... on Team { name } ... on Bot { login } ... on Mannequin { login } } } }
-      latestReviews(first: 30) { nodes { state author { login ... on User { name } } } }
+      author { login avatarUrl(size: 64) ... on User { name } }
+      reviewRequests(first: 30) { nodes { asCodeOwner requestedReviewer { __typename ... on User { login name avatarUrl(size: 64) } ... on Team { name avatarUrl(size: 64) } ... on Bot { login avatarUrl(size: 64) } ... on Mannequin { login avatarUrl(size: 64) } } } }
+      latestReviews(first: 30) { nodes { state author { login avatarUrl(size: 64) ... on User { name } } } }
       commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
         __typename
         ... on CheckRun { name status conclusion detailsUrl isRequired(pullRequestNumber: $number) checkSuite { workflowRun { workflow { name } } } }
         ... on StatusContext { context state targetUrl description isRequired(pullRequestNumber: $number) }
       } } } } } }
-      comments(last: 100) { totalCount nodes { databaseId author { login ... on User { name } } body bodyHTML createdAt lastEditedAt viewerCanUpdate viewerCanDelete } }
-      reviews(last: 100) { totalCount nodes { databaseId state body bodyHTML submittedAt lastEditedAt viewerCanUpdate author { login ... on User { name } } } }
+      comments(last: 100) { totalCount nodes { databaseId author { login avatarUrl(size: 64) ... on User { name } } body bodyHTML createdAt lastEditedAt viewerCanUpdate viewerCanDelete } }
+      reviews(last: 100) { totalCount nodes { databaseId state body bodyHTML submittedAt lastEditedAt viewerCanUpdate author { login avatarUrl(size: 64) ... on User { name } } } }
       reviewThreads(last: 100) { totalCount nodes { id isResolved isOutdated path line originalLine viewerCanReply viewerCanResolve viewerCanUnresolve
-        comments(first: 50) { nodes { databaseId author { login ... on User { name } } body bodyHTML createdAt lastEditedAt viewerCanUpdate viewerCanDelete } } } }
+        comments(first: 50) { nodes { databaseId author { login avatarUrl(size: 64) ... on User { name } } body bodyHTML createdAt lastEditedAt viewerCanUpdate viewerCanDelete } } } }
     }
   }
 }"#;
@@ -1822,6 +1837,7 @@ fn github_person(actor: &Value, viewer: &str) -> Option<Person> {
     Some(Person {
         name,
         me: !login.is_empty() && login.eq_ignore_ascii_case(viewer),
+        avatar: text_of(actor, "avatarUrl").filter(|u| u.starts_with("https://")),
     })
 }
 
@@ -1914,7 +1930,7 @@ fn parse_github(data: &Value, source: &Source) -> Result<PullDetail, String> {
         let who = if asked.is_null() {
             Person {
                 name: "a team".into(),
-                me: false,
+                ..Person::default()
             }
         } else {
             match github_person(asked, &viewer) {
@@ -2455,9 +2471,18 @@ fn azure_verdict(vote: i64) -> PullVerdict {
 
 fn azure_person(identity: &Value, me: &AzureMe) -> Option<Person> {
     let name = text_of(identity, "displayName")?;
+    // The profile's own picture where the identity links one, and the older
+    // address every identity has otherwise. Either takes the token.
+    let avatar = identity
+        .get("_links")
+        .and_then(|l| l.get("avatar"))
+        .and_then(|a| text_of(a, "href"))
+        .or_else(|| text_of(identity, "imageUrl"))
+        .filter(|u| u.starts_with("https://"));
     Some(Person {
         name,
         me: me.is(identity),
+        avatar,
     })
 }
 
@@ -2934,7 +2959,7 @@ mod tests {
         "headRefName": "sam/retry", "baseRefName": "main", "isCrossRepository": false,
         "viewerDidAuthor": false, "additions": 40, "deletions": 3, "changedFiles": 2,
         "repository": { "nameWithOwner": "o/r" },
-        "author": { "login": "sam", "name": "Sam Rivera" },
+        "author": { "login": "sam", "name": "Sam Rivera", "avatarUrl": "https://avatars.githubusercontent.com/u/2?v=4" },
         "reviewRequests": { "nodes": [
           { "asCodeOwner": false, "requestedReviewer": { "__typename": "User", "login": "tobias", "name": null } },
           { "asCodeOwner": true, "requestedReviewer": null }
@@ -2992,6 +3017,10 @@ mod tests {
         assert_eq!(
             d.author.as_ref().map(|a| a.name.as_str()),
             Some("Sam Rivera")
+        );
+        assert_eq!(
+            d.author.as_ref().and_then(|a| a.avatar.as_deref()),
+            Some("https://avatars.githubusercontent.com/u/2?v=4")
         );
         assert_eq!(
             (d.additions, d.deletions, d.changed_files),

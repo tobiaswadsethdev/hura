@@ -61,7 +61,7 @@ pub use issue::{
     CustomField as IssueCustomField, Image as IssueImage, Issue, IssueComment,
     Parent as IssueParent, Person as IssuePerson, Stage as IssueStage, attachment, issue,
 };
-pub use pictures::pull_image;
+pub use pictures::{avatar, pull_image};
 pub use pull::{
     PullAutoMerge, PullCheck, PullCheckState, PullComment, PullCommit, PullDetail, PullFile,
     PullFiles, PullLine, PullMerge, PullMerging, PullPublished, PullReviewComment, PullReviewer,

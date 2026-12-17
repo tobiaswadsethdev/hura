@@ -431,6 +431,8 @@ export const api = {
     invoke<PullDetail>("pull", { tracker, repo, id }),
   // An image in a pull request's text, by the URL it names there.
   pullImage: (tracker: string, url: string) => invoke<IssueImage>("pull_image", { tracker, url }),
+  // A person's picture, by the URL their `avatar` names.
+  avatar: (tracker: string, url: string) => invoke<IssueImage>("avatar", { tracker, url }),
   pullFiles: (tracker: string, repo: string, id: string) =>
     invoke<PullFiles>("pull_files", { tracker, repo, id }),
   /// The commits on its branch, oldest first.

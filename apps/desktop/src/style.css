@@ -920,7 +920,10 @@ main { display: flex; flex: 1; min-height: 0; }
   background: var(--bg);
   min-height: 0;
 }
-.dock-body { flex: 1; overflow-y: auto; padding: 8px 16px 16px; min-height: 0; }
+/* The scrollbar's room always kept, in place of most of the right padding,
+   so opening a folder that makes the tree scroll does not narrow it (see
+   `.page-body`). */
+.dock-body { flex: 1; overflow-y: scroll; padding: 8px 4px 16px 16px; min-height: 0; }
 
 /* ------------------------------------------------------------------------- */
 /* the sidebar on the far right: your tickets and pull requests              */
@@ -958,7 +961,10 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 .inbox-tools { margin-left: auto; flex: none; display: inline-flex; gap: 2px; }
 .inbox-tools .quiet-icon { width: 24px; height: 24px; }
 .inbox-tools .quiet-icon:disabled { color: var(--dimmer); cursor: default; background: none; }
-.inbox-body { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 4px 24px; }
+/* The scrollbar's room always kept, in place of the right padding, as the
+   page's is: opening a section that makes the list scroll would otherwise
+   narrow every card and wrap their titles again. */
+.inbox-body { flex: 1; min-height: 0; overflow-y: scroll; padding: 2px 0 24px 4px; }
 .inbox-notes { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 4px; }
 .inbox-notes > p { margin: 0; font-size: 11.5px; overflow-wrap: anywhere; }
 .inbox-notes > .warn {
@@ -2304,7 +2310,7 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 .stage.pull.merged { color: var(--text); border-color: var(--selected-line); background: var(--selected); }
 .stage.pull.draft, .stage.pull.closed { color: var(--dim); }
 
-/* A person: initials in a circle, then the name. */
+/* A person: their picture or initials in a circle, then the name. */
 .who { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
 .avatar {
   flex: none;
@@ -2321,6 +2327,10 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
   font-weight: 600;
   letter-spacing: 0.02em;
 }
+/* With the tracker's picture of them, which fills the circle; the ring stays,
+   so a white or black picture still has an edge on either theme. */
+.avatar.pictured { overflow: hidden; background: var(--surface-2); }
+.avatar.pictured img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .who-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .who-me {
   padding: 0 5px;
@@ -3342,6 +3352,18 @@ img.zoomable { cursor: zoom-in; }
 .chat-split { display: flex; height: 100%; min-width: 0; }
 .chat-split > .chat { flex: 1; min-width: 0; }
 .chat { display: flex; flex-direction: column; height: 100%; background: var(--bg); container: chat / inline-size; }
+/* The conversation's scrollbar has its room whether or not there is anything
+   to scroll, as the page's does (see `.page-body`): otherwise the column moves
+   half a scrollbar sideways when a conversation first gets long enough, and
+   on every switch between a short one and a long one. The room is the pane's,
+   taken on its right for everything in it, the box and the bars over it too,
+   and the scroller reaches back into it for its scrollbar, so the lane is
+   centred on the same line above the box and in it. 12 pixels: the width of
+   `::-webkit-scrollbar`. */
+.chat { padding-right: 12px; }
+.chat > .chat-scroll { margin-right: -12px; overflow-y: scroll; }
+/* The banner over the box is the pane's whole width, its rule edge to edge. */
+.chat > .chat-banner { margin-right: -12px; padding-right: calc(var(--lane-gutter) + 12px); }
 /* The conversation's gutter, T3 Code's: 48 pixels either side of the 736
    pixel lane, and 12 where the column is narrower than 640. Everything in the
    lane (the log, the strip and bars over the box, the box) keeps to it, so
@@ -4735,7 +4757,15 @@ html.broken-font-metrics .page-screen { line-height: normal; }
 .page-bar-review .lucide { width: 13px; height: 13px; }
 
 /* The page's one scroll. */
-.page-body { flex: 1; min-height: 0; overflow-y: auto; }
+/* The scrollbar's room is kept whether or not there is anything to scroll:
+   the page is centred in it, so a tab too short to scroll would otherwise
+   move everything, its tabs included, half a scrollbar sideways.
+
+   By a scrollbar that is always there, not `scrollbar-gutter`: WebKitGTK
+   takes that property and reserves nothing for the scrollbar drawn above
+   (measured on 2.54). The track is transparent and there is no thumb with
+   nothing to scroll, so an idle one is just the room. */
+.page-body { flex: 1; min-height: 0; overflow-y: scroll; }
 .page-hero, .page-wrap, .page-tabs-inner, .page-notes { max-width: 1280px; margin: 0 auto; padding-left: 24px; padding-right: 24px; }
 .page-hero { padding-top: 22px; padding-bottom: 14px; }
 .page-title-row { display: flex; align-items: flex-start; gap: 16px; }
@@ -4847,6 +4877,19 @@ html.broken-font-metrics .page-screen { line-height: normal; }
 .page-tabs button .lucide { width: 14px; height: 14px; color: var(--dimmer); }
 .page-tabs button:hover { color: var(--text); }
 .page-tabs button.on { color: var(--text); font-weight: 600; border-bottom-color: var(--text); }
+/* A label as wide as it is when chosen, chosen or not: its bold self, laid
+   under it with no height and not drawn, as GitHub keeps its tabs still. The
+   weight is whatever its control's chosen one is. */
+.steady { display: inline-flex; flex-direction: column; }
+.steady::after {
+  content: attr(data-text);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+  font-weight: var(--steady-weight, 600);
+}
 .page-tabs button.on .lucide { color: var(--text); }
 .page-tabs .count {
   min-width: 18px;
@@ -4960,7 +5003,10 @@ html.broken-font-metrics .page-screen { line-height: normal; }
 }
 .segmented button:hover { color: var(--text); }
 .segmented button.on { background: var(--segment-on); box-shadow: var(--segment-shadow); color: var(--text); font-weight: 500; }
-.segmented .count { padding: 0 5px; border-radius: 999px; background: var(--selected); font-size: 10.5px; line-height: 16px; color: var(--dim); }
+.segmented { --steady-weight: 500; }
+/* One weight, chosen or not, as the tabs' counts have: a count drawn bolder
+   with its option is a pixel wider, and moves the control's edge. */
+.segmented .count { padding: 0 5px; border-radius: 999px; background: var(--selected); font-size: 10.5px; font-weight: 500; line-height: 16px; color: var(--dim); }
 
 /* Writing: Write and Preview over the box, as GitHub's comment box has it. */
 .page-composer { display: flex; flex-direction: column; gap: 8px; }
@@ -4980,6 +5026,7 @@ html.broken-font-metrics .page-screen { line-height: normal; }
   cursor: pointer;
 }
 .page-composer-tabs button.on { border-color: var(--line); background: var(--bg); color: var(--text); font-weight: 500; }
+.page-composer-tabs { --steady-weight: 500; }
 .page-composer-hint { margin-left: auto; padding-bottom: 6px; color: var(--dimmer); font-size: 11px; }
 .page-composer .markdown-box { padding: 8px; }
 .screen .page-composer .markdown-box textarea { border: none; background: none; padding: 4px; min-height: 84px; box-shadow: none; font-family: var(--font-ui); font-size: 14px; }
@@ -5247,8 +5294,8 @@ html.broken-font-metrics .page-screen { line-height: normal; }
   flex: 0 0 280px;
   min-width: 0;
   max-height: calc(100vh - var(--topbar));
-  overflow-y: auto;
-  padding: 14px 10px 24px 16px;
+  overflow-y: scroll;
+  padding: 14px 4px 24px 16px;
   border-right: 1px solid var(--line);
 }
 .pull-tree-filter { position: relative; display: block; margin-bottom: 10px; }

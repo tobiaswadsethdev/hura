@@ -26,9 +26,18 @@
 //! Markdown -- GitHub's editor writes one for every paste -- and the clients
 //! draw Markdown with HTML left out, so [`html_images`] makes each tag the
 //! Markdown it means.
+//!
+//! **People's pictures** are read the same way, by [`avatar`], from where
+//! each tracker keeps them (measured 2026-12-17): GitHub on
+//! `avatars.githubusercontent.com`, public; a GHE.com host under its own
+//! `/avatars/`, with a signature in the query that changes on every read; a
+//! server under its own `/avatars/` or on an `avatars.` host of its own; Jira
+//! Cloud on Atlassian's public avatar host, or Gravatar; Azure DevOps under
+//! the organisation, which wants the token, and a token that can read code
+//! is refused there (401), so whether those show depends on the token.
 
 use super::issue::{Image, image_of};
-use super::{Kind, Source, Stored, azure_auth, get_bytes, github_web};
+use super::{Kind, Source, Stored, azure_auth, get_bytes, github_web, jira_auth, jira_site};
 
 /// One image in a pull request's text, by the URL it names there. Refused
 /// unless it is on one of the forge's own image hosts; the token goes only to
@@ -51,6 +60,102 @@ pub fn pull_image(stored: &Stored, url: &str) -> Result<Image, String> {
         }
     };
     image_of(&get_bytes(url, &auth)?)
+}
+
+/// A person's picture, by the address their [`Person::avatar`] names.
+/// Refused unless it is where the tracker keeps people's pictures; the token
+/// goes only to the tracker's own host, and only where it is wanted.
+///
+/// [`Person::avatar`]: super::IssuePerson::avatar
+pub fn avatar(stored: &Stored, url: &str) -> Result<Image, String> {
+    let source = &stored.source;
+    if let Some(problem) = source.problem() {
+        return Err(problem);
+    }
+    let token = || {
+        stored
+            .token
+            .as_deref()
+            .filter(|t| !t.trim().is_empty())
+            .ok_or_else(|| format!("{}: no token yet", source.name))
+    };
+    let (host, path) = split(url).ok_or_else(|| format!("`{url}` is not an https address"))?;
+    let auth = match source.kind {
+        Kind::GitHub if host == "avatars.githubusercontent.com" => String::new(),
+        Kind::GitHub if enterprise_avatar(source, &host, path) => format!("Bearer {}", token()?),
+        Kind::AzureDevOps if azure_avatar(&host, path, source.org.as_deref()) => {
+            azure_auth(token()?)
+        }
+        Kind::Jira if atlassian_avatar(&host, path) => String::new(),
+        Kind::Jira
+            if own_host(jira_site(source)).is_some_and(|own| own == host)
+                && jira_avatar_path(path) =>
+        {
+            jira_auth(source, token()?)
+        }
+        _ => {
+            return Err(format!(
+                "{url} is not where {} keeps people's pictures, and only those are read here",
+                source.kind.label()
+            ));
+        }
+    };
+    image_of(&get_bytes(url, &auth)?)
+}
+
+/// A site's host, lowercased, from its address.
+fn own_host(site: &str) -> Option<String> {
+    split(&format!("{}/", site.trim_end_matches('/'))).map(|(host, _)| host)
+}
+
+/// A picture on the tracker's own GitHub Enterprise host: under its
+/// `/avatars/`, or on its `avatars.` host where the server keeps them apart.
+fn enterprise_avatar(source: &Source, host: &str, path: &str) -> bool {
+    if source.site.is_none() || path.contains("..") {
+        return false;
+    }
+    let Some(own) = own_host(&github_web(source)) else {
+        return false;
+    };
+    (host == own && path.starts_with("/avatars/")) || host == format!("avatars.{own}")
+}
+
+/// A profile picture in the tracker's own organisation.
+fn azure_avatar(host: &str, path: &str, org: Option<&str>) -> bool {
+    let Some(org) = org.filter(|o| !o.is_empty()) else {
+        return false;
+    };
+    let rest = if host == "dev.azure.com" {
+        match path
+            .strip_prefix('/')
+            .and_then(|p| p.split_once('/'))
+            .filter(|(first, _)| first.eq_ignore_ascii_case(org))
+        {
+            Some((_, rest)) => rest,
+            None => return false,
+        }
+    } else if host.eq_ignore_ascii_case(&format!("{org}.visualstudio.com")) {
+        path.trim_start_matches('/')
+    } else {
+        return false;
+    };
+    let path = rest.split(['?', '#']).next().unwrap_or_default();
+    !path.contains("..")
+        && (path.starts_with("_apis/GraphProfile/MemberAvatars/")
+            || path == "_api/_common/identityImage")
+}
+
+/// Atlassian's public avatar host, in any of its regions, and Gravatar, which
+/// a Jira Cloud site may ask first.
+fn atlassian_avatar(host: &str, path: &str) -> bool {
+    (host.starts_with("avatar-management--avatars.") && host.ends_with(".prod.public.atl-paas.net"))
+        || (host == "secure.gravatar.com" && path.starts_with("/avatar/"))
+}
+
+/// Where a Jira site of its own serves pictures, behind its sign-in.
+fn jira_avatar_path(path: &str) -> bool {
+    let path = path.split(['?', '#']).next().unwrap_or_default();
+    !path.contains("..") && (path == "/secure/useravatar" || path.contains("/universal_avatar/"))
 }
 
 /// `https://host/path`: the host, lowercased, and the path from its slash,
@@ -306,6 +411,96 @@ mod tests {
         );
         // No rendering, or none signed: as written.
         assert_eq!(signed(&md, ""), md);
+    }
+
+    #[test]
+    fn a_picture_is_read_only_from_where_the_tracker_keeps_them() {
+        let source = |kind, site: Option<&str>| Source {
+            kind,
+            site: site.map(String::from),
+            org: Some("contoso".into()),
+            ..Default::default()
+        };
+        let on = |s: &Source, u: &str| -> bool {
+            let Some((host, path)) = split(u) else {
+                return false;
+            };
+            match s.kind {
+                Kind::GitHub => {
+                    host == "avatars.githubusercontent.com" || enterprise_avatar(s, &host, path)
+                }
+                Kind::AzureDevOps => azure_avatar(&host, path, s.org.as_deref()),
+                Kind::Jira => {
+                    atlassian_avatar(&host, path)
+                        || (own_host(jira_site(s)).is_some_and(|own| own == host)
+                            && jira_avatar_path(path))
+                }
+                Kind::Fizzy => false,
+            }
+        };
+
+        let cloud = source(Kind::GitHub, None);
+        assert!(on(
+            &cloud,
+            "https://avatars.githubusercontent.com/u/1?s=64&v=4"
+        ));
+        assert!(!on(&cloud, "https://github.com/avatars/u/1"));
+        assert!(!on(&cloud, "https://evil.example/u/1"));
+
+        let ghe = source(Kind::GitHub, Some("https://octo.ghe.com"));
+        assert!(on(&ghe, "https://octo.ghe.com/avatars/u/12?s=64&token=abc"));
+        assert!(!on(&ghe, "https://octo.ghe.com/octo/repo"));
+        assert!(!on(&ghe, "https://other.ghe.com/avatars/u/12"));
+        let server = source(Kind::GitHub, Some("https://github.example.com/"));
+        assert!(on(&server, "https://avatars.github.example.com/u/3"));
+        assert!(!on(
+            &server,
+            "https://avatars.github.example.com.evil.example/u/3"
+        ));
+
+        let azure = source(Kind::AzureDevOps, None);
+        assert!(on(
+            &azure,
+            "https://dev.azure.com/contoso/_apis/GraphProfile/MemberAvatars/aad.abc"
+        ));
+        assert!(on(
+            &azure,
+            "https://dev.azure.com/Contoso/_api/_common/identityImage?id=1"
+        ));
+        assert!(on(
+            &azure,
+            "https://contoso.visualstudio.com/_api/_common/identityImage?id=1"
+        ));
+        assert!(!on(
+            &azure,
+            "https://dev.azure.com/fabrikam/_apis/GraphProfile/MemberAvatars/aad.abc"
+        ));
+        assert!(!on(
+            &azure,
+            "https://dev.azure.com/contoso/_apis/git/repositories"
+        ));
+
+        let jira = source(Kind::Jira, Some("https://example.atlassian.net"));
+        assert!(on(
+            &jira,
+            "https://avatar-management--avatars.us-west-2.prod.public.atl-paas.net/a/b/48"
+        ));
+        assert!(on(
+            &jira,
+            "https://secure.gravatar.com/avatar/5d4c?s=48&d=404"
+        ));
+        assert!(on(
+            &jira,
+            "https://example.atlassian.net/secure/useravatar?ownerId=a"
+        ));
+        assert!(!on(
+            &jira,
+            "https://example.atlassian.net/rest/api/3/myself"
+        ));
+        assert!(!on(
+            &jira,
+            "https://avatar-management--avatars.evil.example/a/b/48"
+        ));
     }
 
     #[test]
