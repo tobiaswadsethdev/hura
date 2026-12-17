@@ -18,6 +18,10 @@ struct InboxView: View {
     @AppStorage("inboxShowing") private var showing: Showing = .tickets
     @AppStorage("inboxTicketSort") private var ticketSort: TicketSort = .updated
     @AppStorage("inboxPullSort") private var pullSort: PullSort = .updated
+    /// The groups folded shut, as "tickets/<title>" or "pulls/<title>":
+    /// this phone's, kept as the folded ones so a new filter comes open.
+    @State private var folded = Set(UserDefaults.standard.stringArray(forKey: Self.foldedKey) ?? [])
+    private static let foldedKey = "inboxFolded"
 
     enum Showing: String, CaseIterable {
         case tickets, pulls
@@ -154,6 +158,20 @@ struct InboxView: View {
         .navigationDestination(for: PullRequestSummary.self) { PullView(pull: $0, starting: $starting) }
         .sheet(isPresented: $settings) { TrackersView() }
         .sheet(item: $starting) { origin in StartWorkView(origin: origin) }
+        .onChange(of: folded) { _, now in
+            UserDefaults.standard.set(now.sorted(), forKey: Self.foldedKey)
+        }
+    }
+
+    /// A group's head, tapped to fold or open it.
+    private func head(_ id: String, _ title: String, count: Int) -> some View {
+        let open = !folded.contains(id)
+        return ShelfHead(label: title, count: count, open: open) {
+            withAnimation {
+                if open { folded.insert(id) } else { folded.remove(id) }
+            }
+        }
+        .canvasRow(.head)
     }
 
     /// Every tracker's filters, in the order they are listed; two of one name
@@ -167,19 +185,22 @@ struct InboxView: View {
     private func tickets(_ inbox: Inbox, title: String, holds: (TrackerTask) -> Bool) -> some View {
         let rows = ticketSort.sorted(inbox.tasks.filter(holds))
         if !rows.isEmpty {
+            let id = "tickets/\(title)"
             Section {
-                ShelfHead(label: title, count: rows.count).canvasRow(.head)
-                ForEach(rows) { t in
-                    let on = ticketSession(t)
-                    TicketRow(task: t, session: on?.name)
-                        // Behind the card, so the list draws no chevron, as
-                        // a server's worktrees have it.
-                        .background { NavigationLink(value: t) { EmptyView() }.opacity(0) }
-                        .cardSwipe(trailing: [
-                            CardAction(label: "Start", systemImage: "play", tint: .ok) { starting = .ticket(t) },
-                        ])
-                        .canvasRow(.card)
-                        .contextMenu { rowMenu(on, url: t.url, copy: t.key) }
+                head(id, title, count: rows.count)
+                if !folded.contains(id) {
+                    ForEach(rows) { t in
+                        let on = ticketSession(t)
+                        TicketRow(task: t, session: on?.name)
+                            // Behind the card, so the list draws no chevron, as
+                            // a server's worktrees have it.
+                            .background { NavigationLink(value: t) { EmptyView() }.opacity(0) }
+                            .cardSwipe(trailing: [
+                                CardAction(label: "Start", systemImage: "play", tint: .ok) { starting = .ticket(t) },
+                            ])
+                            .canvasRow(.card)
+                            .contextMenu { rowMenu(on, url: t.url, copy: t.key) }
+                    }
                 }
             }
         }
@@ -188,28 +209,31 @@ struct InboxView: View {
     @ViewBuilder
     private func pulls(_ rows: [PullRequestSummary], title: String) -> some View {
         if !rows.isEmpty {
+            let id = "pulls/\(title)"
             Section {
-                ShelfHead(label: title, count: rows.count).canvasRow(.head)
-                ForEach(pullSort.sorted(rows)) { p in
-                    let on = pullSession(p)
-                    PullRow(pull: p, session: on?.name)
-                        .background { NavigationLink(value: p) { EmptyView() }.opacity(0) }
-                        .cardSwipe(trailing: pickable(p) ? [
-                            CardAction(label: "Pick", systemImage: "hand.raised") { pick(p) },
-                        ] : [
-                            CardAction(label: "Review", systemImage: "eye") { starting = .pull(p, review: true) },
-                            CardAction(label: "Work", systemImage: "hammer", tint: .ok) { starting = .pull(p, review: false) },
-                        ])
-                        .canvasRow(.card)
-                        .contextMenu {
-                            if pickable(p), let t = p.ticket {
-                                Button("Pick It (\(t.key))", systemImage: "hand.raised") { pick(p) }
-                                Button("Open \(t.key) in the Browser", systemImage: "safari") {
-                                    if let u = URL(string: t.url) { UIApplication.shared.open(u) }
+                head(id, title, count: rows.count)
+                if !folded.contains(id) {
+                    ForEach(pullSort.sorted(rows)) { p in
+                        let on = pullSession(p)
+                        PullRow(pull: p, session: on?.name)
+                            .background { NavigationLink(value: p) { EmptyView() }.opacity(0) }
+                            .cardSwipe(trailing: pickable(p) ? [
+                                CardAction(label: "Pick", systemImage: "hand.raised") { pick(p) },
+                            ] : [
+                                CardAction(label: "Review", systemImage: "eye") { starting = .pull(p, review: true) },
+                                CardAction(label: "Work", systemImage: "hammer", tint: .ok) { starting = .pull(p, review: false) },
+                            ])
+                            .canvasRow(.card)
+                            .contextMenu {
+                                if pickable(p), let t = p.ticket {
+                                    Button("Pick It (\(t.key))", systemImage: "hand.raised") { pick(p) }
+                                    Button("Open \(t.key) in the Browser", systemImage: "safari") {
+                                        if let u = URL(string: t.url) { UIApplication.shared.open(u) }
+                                    }
                                 }
+                                rowMenu(on, url: p.url, copy: p.branch)
                             }
-                            rowMenu(on, url: p.url, copy: p.branch)
-                        }
+                    }
                 }
             }
         }
