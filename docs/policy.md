@@ -122,6 +122,48 @@ works in the sandbox too. The credentials such a policy's hosts take are not
 rules: see [configuration.md](configuration.md#credentials) for `azure-cli`,
 `nuget-feed` and `docker-registry`.
 
+### A GitHub Enterprise Cloud host
+
+No shipped template opens a GHE.com host: an enterprise's host is its own, and
+the templates are the same for everyone. A policy for working there opens git
+on the host on github.com's paths, and the API host whole, as `feature-work`
+opens `api.github.com`:
+
+```toml
+[[rule]]
+hosts = ["contoso.ghe.com:443"]
+methods = ["GET"]
+path = "/**/info/refs*"
+
+[[rule]]
+hosts = ["contoso.ghe.com:443"]
+methods = ["POST"]
+path = "/**/git-upload-pack"
+
+[[rule]]
+hosts = ["contoso.ghe.com:443"]
+methods = ["POST"]
+path = "/**/git-receive-pack"
+
+# The REST and GraphQL API, for gh.
+[[rule]]
+hosts = ["api.contoso.ghe.com:443"]
+```
+
+Leave out `git-receive-pack` for a policy that only reads. Measured in a
+session on 2026-12-17: a clone, a fetch, `git push --dry-run`, `gh pr list`,
+`gh pr checks` and `gh api` reached those two hosts and nothing else. A dry
+run stops before the `git-receive-pack` POST a real push makes, which is the
+path github.com's push takes. A repository using Git LFS also needs its LFS
+endpoints, which were not measured.
+
+A session created for a repository on a GHE.com host under a policy that does
+not open these is warned about at create, naming the policy and what it
+leaves closed, and the same words are in the reason its clone failed. `hurad
+doctor` says, for each `github` credential with a `host`, which policies open
+that host, or that none does. The credential is
+[configuration.md](configuration.md#credentials)'s.
+
 A host with method rules is only reachable through the proxy, which every tool in
 the image uses by its `HTTPS_PROXY` variable. A client that ignores the variable
 is still proxied, transparently, for a host opened to any request, but refused

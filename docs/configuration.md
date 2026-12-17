@@ -106,7 +106,7 @@ use. Each table has a `kind`, and (but for `azure-cli`) exactly one of
 | --- | --- | --- | --- |
 | `claude-code-oauth` | the token `claude setup-token` prints | `api.anthropic.com`, `platform.claude.com` | `CLAUDE_CODE_OAUTH_TOKEN` |
 | `azure-devops-pat` | an Azure DevOps personal access token | `dev.azure.com` | `AZURE_DEVOPS_PAT` |
-| `github` | a GitHub token | `api.github.com` as it is, `github.com` encoded for git | `GITHUB_TOKEN` and `GH_TOKEN`, and `HURA_GITHUB_BASIC` for git |
+| `github` | a GitHub token | `api.github.com` as it is, `github.com` encoded for git; with `host`, that host and its API host | `GITHUB_TOKEN` and `GH_TOKEN`, and `HURA_GITHUB_BASIC` for git; `GH_HOST` with `host` |
 | `azure-cli` | Entra tokens, minted by this machine's `az` | the hosts listed per resource | an `az` that answers with them |
 | `nuget-feed` | a private NuGet feed's password | the `hosts` you list | NuGet's own credential variable |
 | `docker-registry` | a private container registry's password | the `registry`, or the `hosts` you list | `DOCKER_AUTH_CONFIG` |
@@ -147,6 +147,16 @@ A GitHub token is wanted in two forms: as it is by the API, and as Basic,
 bearer token. From a `command` a session gets both, as two secrets. A `ref`
 cannot be both, so it is the API's only, and nothing can be pushed with it;
 `hurad doctor` warns about one. [git-hosts.md](git-hosts.md) has the details.
+
+A `github` credential is for github.com unless `host` names a GitHub
+Enterprise Cloud host, `host = "contoso.ghe.com"` (an address,
+`https://contoso.ghe.com`, is taken too). git's form then goes to that host and
+the token as it is to `api.contoso.ghe.com`, and `GH_HOST` tells `gh` which
+host it works against. A GitHub Enterprise Server's host is refused for now:
+a session cannot tell its repositories from their address, so the credential
+would never be used. Its host needs opening in a policy of your own
+([policy.md](policy.md#a-github-enterprise-cloud-host)); `hurad doctor` says
+which policies do. See [git-hosts.md](git-hosts.md#github-enterprise-cloud-ghecom).
 
 A session cannot be given two credentials that set the same variable: two of
 the first three kinds, two feeds with one key, one Azure resource twice, or

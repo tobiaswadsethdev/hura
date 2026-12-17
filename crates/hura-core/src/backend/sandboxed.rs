@@ -634,6 +634,7 @@ impl Backend for Sandboxed {
                 name: c.name.clone(),
                 kind: c.kind.name().to_string(),
                 default: default.as_deref() == Some(c.name.as_str()),
+                host: c.github_host().map(str::to_string),
             })
             .collect())
     }

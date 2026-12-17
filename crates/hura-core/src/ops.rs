@@ -296,6 +296,12 @@ pub struct ProviderChoice {
     /// agent's credentials. See [`crate::agent_auth`].
     #[serde(default)]
     pub default: bool,
+    /// The git host a GitHub credential is for, `github.com` or a GitHub
+    /// Enterprise Cloud host such as `octo.ghe.com`: what picks between two
+    /// of them for a repository. `None` for every other kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub host: Option<String>,
 }
 
 /// Everything a create form needs that is not about a repository.
@@ -493,6 +499,11 @@ pub fn providers_used_for(origin: &str, sessions: &[Session]) -> Vec<String> {
 /// account is ticked, which is what the session would get anyway: said in the
 /// form rather than left for the server to add unseen.
 ///
+/// A credential for one host is only ever a candidate for a repository on that
+/// host: a github.com token and one for a GHE.com host are both `github`, and
+/// each is the obvious choice on its own host and no choice at all on the
+/// other's.
+///
 /// Here rather than in either front end because both need it and neither may
 /// answer it differently: a session created from the window and one created
 /// from the terminal have to arrive with the same credentials.
@@ -502,21 +513,33 @@ pub fn preselect_providers(
     used_before: &[String],
 ) -> Vec<String> {
     let agent = session::agent_provider_type("claude");
-    let forge = origin
-        .and_then(|url| crate::forge::Remote::parse(url).ok())
-        .map(|r| r.forge.provider_profile());
-
-    let unique = |kind: &str| providers.iter().filter(|p| p.kind == kind).count() == 1;
-
-    let mut picked: Vec<&ProviderChoice> = providers
+    let remote = origin.and_then(|url| crate::forge::Remote::parse(url).ok());
+    let forge = remote.as_ref().map(|r| r.forge.provider_profile());
+    // A credential for a host other than the repository's is not one of its
+    // candidates at all, so it neither counts against another's being the
+    // only one nor is ticked for having been used.
+    let fits = |p: &ProviderChoice| {
+        p.host
+            .as_deref()
+            .is_none_or(|h| remote.as_ref().is_some_and(|r| r.host == h))
+    };
+    let candidates: Vec<&ProviderChoice> = providers
         .iter()
         .filter(|p| {
             [agent, forge]
                 .into_iter()
                 .flatten()
                 .any(|kind| kind == p.kind)
-                && (unique(&p.kind) || used_before.contains(&p.name))
+                && fits(p)
         })
+        .collect();
+
+    let unique = |kind: &str| candidates.iter().filter(|p| p.kind == kind).count() == 1;
+
+    let mut picked: Vec<&ProviderChoice> = candidates
+        .iter()
+        .copied()
+        .filter(|p| unique(&p.kind) || used_before.contains(&p.name))
         .collect();
     if !picked.iter().any(|p| Some(p.kind.as_str()) == agent)
         && let Some(default) = providers.iter().find(|p| p.default)
@@ -1027,6 +1050,17 @@ pub fn create(
         Err(e) => warnings.push(format!("{e}; git will run without a credential for it")),
     }
 
+    // What would make the clone of a repository on GitHub fail, said before
+    // it is tried, and again in the reason it failed if it does: a server
+    // keeps only that, and the seeder runs detached, so a refused clone
+    // otherwise reads as a credential problem several steps from the cause.
+    let clone_notes = if draft.worktree || session::is_chat_only(&draft.repo) {
+        Vec::new()
+    } else {
+        github_notes_for(backend, draft)
+    };
+    warnings.extend(clone_notes.iter().cloned());
+
     // A first look for a name clash, so an obvious mistake fails before a
     // sandbox exists. Not a lock: the runtime refuses a duplicate sandbox name
     // anyway, which is the check that actually holds.
@@ -1151,8 +1185,15 @@ pub fn create(
     save(s.clone(), &mut warnings);
 
     progress(Step::Clone);
+    let noted = |why: String| {
+        if clone_notes.is_empty() {
+            why
+        } else {
+            format!("{why}; {}", clone_notes.join("; "))
+        }
+    };
     if let Err(e) = seed::launch(backend, &s, draft.start, &effort) {
-        return Err(fail(s, e.to_string(), &mut warnings));
+        return Err(fail(s, noted(e.to_string()), &mut warnings));
     }
 
     // From here the sandbox is doing the work and this is only watching. Quitting
@@ -1163,7 +1204,7 @@ pub fn create(
             s.state = State::Ready;
             save(s.clone(), &mut warnings);
         }
-        Watched::Failed(why) => return Err(fail(s, why, &mut warnings)),
+        Watched::Failed(why) => return Err(fail(s, noted(why), &mut warnings)),
         Watched::StillGoing => {
             warnings.push(format!(
                 "{} is still being prepared; it will be picked up on the next refresh",
@@ -1176,6 +1217,85 @@ pub fn create(
         session: s,
         warnings,
     })
+}
+
+/// [`github_notes`] for a draft: the policy it will be created with, beside
+/// the global lists every sandbox has, and the github credential it is given.
+/// Nothing when the policy does not resolve, which `place` refuses anyway.
+fn github_notes_for(backend: &dyn Backend, draft: &Draft) -> Vec<String> {
+    let on_github =
+        forge::Remote::parse(&draft.repo).is_ok_and(|r| r.forge == forge::Forge::GitHub);
+    if !on_github {
+        return Vec::new();
+    }
+    let Ok(resolved) = policy::resolve(&draft.policy) else {
+        return Vec::new();
+    };
+    let mut rules = resolved.rules;
+    rules.extend(
+        endpoints::Lists::load()
+            .map(|l| l.rules())
+            .unwrap_or_default(),
+    );
+    let choices = backend.providers().unwrap_or_default();
+    let credential = choices
+        .iter()
+        .filter(|p| draft.providers.contains(&p.name))
+        .find_map(|p| Some((p.name.as_str(), p.host.as_deref()?)));
+    github_notes(&draft.repo, &resolved.label, &rules, credential)
+}
+
+/// What is worth saying at create about a repository on GitHub, given the
+/// rules the session has and its github credential, as (name, host).
+///
+/// A credential for another host than the repository's is sent nowhere the
+/// repository is. And a GHE.com host is opened by no shipped template, so a
+/// policy that does not open it is said by name, rather than left for the
+/// clone to be refused. github.com is the shipped templates' and is not
+/// checked: what they open of it is tested with them.
+fn github_notes(
+    repo: &str,
+    policy: &str,
+    rules: &[sbx_client::RuleSpec],
+    credential: Option<(&str, &str)>,
+) -> Vec<String> {
+    let Ok(remote) = crate::forge::Remote::parse(repo) else {
+        return Vec::new();
+    };
+    if remote.forge != crate::forge::Forge::GitHub {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    if let Some((name, host)) = credential
+        && host != remote.host
+    {
+        out.push(format!(
+            "`{name}` is a github credential for {host}, and the repository is on {}, so \
+             git and gh get no token from it there",
+            remote.host
+        ));
+    }
+    if remote.host == crate::forge::GITHUB_HOST {
+        return out;
+    }
+    let host = &remote.host;
+    let api = crate::forge::github_api_host(host);
+    let reach = policy::github_reach(rules, host, &remote.org, &remote.repo);
+    match (reach.git, reach.api) {
+        (true, true) => {}
+        (false, false) => out.push(format!(
+            "the `{policy}` policy opens neither git on {host} nor {api}, so the clone will \
+             be refused and gh cannot reach the repository; use a policy of your own that \
+             opens both"
+        )),
+        (false, true) => out.push(format!(
+            "the `{policy}` policy does not open git on {host}, so the clone will be refused"
+        )),
+        (true, false) => out.push(format!(
+            "the `{policy}` policy does not open {api}, so gh cannot reach the repository"
+        )),
+    }
+    out
 }
 
 /// How long to watch a seeder before leaving it to finish on its own.
@@ -2451,6 +2571,7 @@ mod tests {
             name: name.into(),
             kind: "claude-code-oauth".into(),
             default,
+            host: None,
         };
         let choices = [
             choice("claude", false),
@@ -2467,6 +2588,165 @@ mod tests {
             ["claude"],
             "one Claude credential and no accounts is ticked as before"
         );
+    }
+
+    /// Two GitHub credentials, github.com's and a GHE.com host's: each is the
+    /// one for a repository on its own host, and the other is not offered,
+    /// even when it is the only one there is or was used last time.
+    #[test]
+    fn preselects_the_github_credential_for_the_repository_s_host() {
+        let gh = |name: &str, host: &str| ProviderChoice {
+            name: name.into(),
+            kind: "github".into(),
+            default: false,
+            host: Some(host.into()),
+        };
+        let claude = ProviderChoice {
+            name: "claude".into(),
+            kind: "claude-code-oauth".into(),
+            default: false,
+            host: None,
+        };
+        let ado = ProviderChoice {
+            name: "ado".into(),
+            kind: "azure-devops-pat".into(),
+            default: false,
+            host: None,
+        };
+        let both = [
+            claude.clone(),
+            gh("personal", "github.com"),
+            gh("work", "contoso.ghe.com"),
+            ado.clone(),
+        ];
+        let ghe = Some("https://contoso.ghe.com/contoso/webapp.git");
+        let dotcom = Some("https://github.com/octocat/Hello-World");
+        assert_eq!(preselect_providers(&both, ghe, &[]), ["claude", "work"]);
+        assert_eq!(
+            preselect_providers(&both, dotcom, &[]),
+            ["claude", "personal"]
+        );
+        // Used last time is not a reason to tick a credential for another host.
+        assert_eq!(
+            preselect_providers(&both, ghe, &["personal".into()]),
+            ["claude", "work"]
+        );
+
+        // github.com's alone, for a GHE.com repository: nothing to tick, since
+        // it would be sent nowhere the repository is.
+        let one = [claude.clone(), gh("personal", "github.com")];
+        assert_eq!(preselect_providers(&one, ghe, &[]), ["claude"]);
+        assert_eq!(
+            preselect_providers(&one, dotcom, &[]),
+            ["claude", "personal"]
+        );
+
+        // Two for one host still need last time to say which.
+        let two = [
+            claude.clone(),
+            gh("a", "contoso.ghe.com"),
+            gh("b", "contoso.ghe.com"),
+        ];
+        assert_eq!(preselect_providers(&two, ghe, &[]), ["claude"]);
+        assert_eq!(
+            preselect_providers(&two, ghe, &["b".into()]),
+            ["claude", "b"]
+        );
+
+        // Azure DevOps has no host on its choices and is picked as before.
+        let azure = Some("https://dev.azure.com/contoso/P/_git/R");
+        assert_eq!(preselect_providers(&both, azure, &[]), ["claude", "ado"]);
+    }
+
+    /// A GHE.com repository under a policy that does not open it, or with a
+    /// credential for another host, is said at create; github.com and Azure
+    /// DevOps under the shipped templates say nothing new.
+    #[test]
+    fn a_github_repository_s_reach_and_credential_are_said_at_create() {
+        let ghe = "https://contoso.ghe.com/contoso/webapp.git";
+        let feature =
+            policy::parse("feature-work", policy::find("feature-work").unwrap().toml).unwrap();
+        let said = github_notes(
+            ghe,
+            "feature-work",
+            &feature,
+            Some(("work", "contoso.ghe.com")),
+        );
+        let [one] = said.as_slice() else {
+            panic!("{said:?}");
+        };
+        assert!(
+            one.contains("`feature-work` policy opens neither git on contoso.ghe.com"),
+            "{one}"
+        );
+        assert!(one.contains("api.contoso.ghe.com"), "{one}");
+
+        let mut opened = feature.clone();
+        opened.extend(
+            policy::parse(
+                "own",
+                r#"
+                [[rule]]
+                hosts = ["contoso.ghe.com:443"]
+                methods = ["GET"]
+                path = "/**/info/refs*"
+
+                [[rule]]
+                hosts = ["contoso.ghe.com:443"]
+                methods = ["POST"]
+                path = "/**/git-upload-pack"
+                "#,
+            )
+            .unwrap(),
+        );
+        let said = github_notes(ghe, "own", &opened, Some(("work", "contoso.ghe.com")));
+        assert_eq!(
+            said,
+            [
+                "the `own` policy does not open api.contoso.ghe.com, so gh cannot reach the repository"
+            ]
+        );
+        opened.extend(
+            policy::parse("api", "[[rule]]\nhosts = [\"api.contoso.ghe.com:443\"]\n").unwrap(),
+        );
+        assert!(github_notes(ghe, "own", &opened, Some(("work", "contoso.ghe.com"))).is_empty());
+
+        // github.com's token for a GHE.com repository, and the other way round.
+        let said = github_notes(ghe, "own", &opened, Some(("personal", "github.com")));
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(
+            said[0].contains("`personal` is a github credential for github.com"),
+            "{said:?}"
+        );
+        let dotcom = "https://github.com/octocat/Hello-World";
+        let said = github_notes(
+            dotcom,
+            "feature-work",
+            &feature,
+            Some(("work", "contoso.ghe.com")),
+        );
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(
+            said[0].contains("the repository is on github.com"),
+            "{said:?}"
+        );
+
+        // Nothing new for github.com or Azure DevOps, or for a repository on
+        // no forge at all.
+        for repo in [
+            dotcom,
+            "https://dev.azure.com/contoso/P/_git/R",
+            "https://gitlab.com/o/r",
+        ] {
+            assert!(
+                github_notes(repo, "feature-work", &feature, None).is_empty(),
+                "{repo}"
+            );
+            assert!(
+                github_notes(repo, "readonly-explore", &[], Some(("gh", "github.com"))).is_empty(),
+                "{repo}"
+            );
+        }
     }
 
     #[test]

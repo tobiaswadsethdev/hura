@@ -373,7 +373,8 @@ impl Source {
     }
 }
 
-/// Where a GitHub tracker's pages are: github.com, or its Enterprise Server.
+/// Where a GitHub tracker's pages are: github.com, a GitHub Enterprise Cloud
+/// host (`https://octo.ghe.com`), or its Enterprise Server.
 pub(crate) fn github_web(source: &Source) -> String {
     match source.site.as_deref() {
         Some(site) if source.kind == Kind::GitHub => site.trim_end_matches('/').to_string(),
@@ -381,8 +382,16 @@ pub(crate) fn github_web(source: &Source) -> String {
     }
 }
 
-/// Where its REST API is: `api.github.com`, or `/api/v3` on the server.
+/// Where its REST API is: `api.github.com`, `api.octo.ghe.com` for a GHE.com
+/// host, or `/api/v3` on a server.
+///
+/// A GHE.com host answers on `/api/v3` and `/api/graphql` too (measured on
+/// 2026-12-17, both 200 with a token), but its API host is the address GitHub
+/// documents and the one `gh` uses, so the one a session's policy opens.
 pub(crate) fn github_api(source: &Source) -> String {
+    if let Some(api) = ghe_com_api(source) {
+        return api;
+    }
     match source.site.as_deref() {
         Some(_) if source.kind == Kind::GitHub => format!("{}/api/v3", github_web(source)),
         _ => "https://api.github.com".to_string(),
@@ -391,10 +400,24 @@ pub(crate) fn github_api(source: &Source) -> String {
 
 /// Where its GraphQL API is, which on a server is not under `/api/v3`.
 pub(crate) fn github_graphql(source: &Source) -> String {
+    if let Some(api) = ghe_com_api(source) {
+        return format!("{api}/graphql");
+    }
     match source.site.as_deref() {
         Some(_) if source.kind == Kind::GitHub => format!("{}/api/graphql", github_web(source)),
         _ => "https://api.github.com/graphql".to_string(),
     }
+}
+
+/// A GitHub tracker on a GHE.com host: its API host's address.
+fn ghe_com_api(source: &Source) -> Option<String> {
+    if source.kind != Kind::GitHub {
+        return None;
+    }
+    let web = github_web(source);
+    let host = web.strip_prefix("https://")?;
+    crate::forge::is_ghe_com(host)
+        .then(|| format!("https://{}", crate::forge::github_api_host(host)))
 }
 
 /// One ticket, as every tracker's answer is flattened into.
@@ -2419,6 +2442,23 @@ mod tests {
             ..s.clone()
         };
         assert!(!serde_json::to_string(&plain).unwrap().contains("cloud_id"));
+    }
+
+    /// A GHE.com site's API is its own host, `api.` and the site's, as `gh`
+    /// calls it; its pages stay on the site.
+    #[test]
+    fn a_github_tracker_on_ghe_com_asks_its_api_host() {
+        let ghe = Source {
+            kind: Kind::GitHub,
+            name: "work".into(),
+            site: Some("https://contoso.ghe.com/".into()),
+            ..Default::default()
+        }
+        .normalized();
+        assert_eq!(ghe.problem(), None);
+        assert_eq!(github_web(&ghe), "https://contoso.ghe.com");
+        assert_eq!(github_api(&ghe), "https://api.contoso.ghe.com");
+        assert_eq!(github_graphql(&ghe), "https://api.contoso.ghe.com/graphql");
     }
 
     #[test]

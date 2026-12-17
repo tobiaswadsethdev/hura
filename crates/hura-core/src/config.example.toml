@@ -50,7 +50,9 @@
 # own from the sandbox runtime, which runs the command itself and swaps the
 # value into requests to the kind's hosts. Inside the sandbox there is only a
 # placeholder. An Azure DevOps or GitHub command prints the token itself; hura
-# encodes it for git.
+# encodes it for git. A "github" credential is for github.com unless `host`
+# names a GitHub Enterprise Cloud host ("NAME.ghe.com"), whose repositories
+# also need a policy of your own that opens the host and api.NAME.ghe.com.
 #
 # Three kinds send to hosts you name, for what a repository reaches beyond its
 # forge. "azure-cli" gives code in the sandbox Entra tokens minted by this
@@ -73,6 +75,11 @@
 # [credentials.azure-devops]
 # kind = "azure-devops-pat"
 # command = "tr -d '\r\n' < /home/me/.config/hura/tokens/azure-devops"
+#
+# [credentials.work-github]
+# kind = "github"
+# host = "contoso.ghe.com"
+# command = "gh auth token --hostname contoso.ghe.com"
 #
 # [credentials.azure]
 # kind = "azure-cli"

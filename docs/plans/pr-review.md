@@ -98,22 +98,40 @@ off here when it does.
   says `review`, so its agent has the tools.
 - [ ] Not seen on a device or the simulator yet: built and unit-tested only.
 
-## Later: worktrees on a GitHub Enterprise Server
+## Later: sandbox sessions on GitHub Enterprise
 
 The trackers read an Enterprise Server already (Phase 1), so its pull requests
-are listed, picked, read, commented on and merged. A worktree on one is not
-possible yet: `forge.rs` knows github.com and dev.azure.com only, which is
-what decides the sandbox policy rule that lets git reach the host and the
-credential git authenticates with. It needs:
+are listed, picked, read, commented on and merged. A sandbox session needs
+three more things on a host other than github.com: the host recognised as a
+GitHub forge from the repository's URL, a policy rule for it, and a git
+credential for it, since a github.com token is not one there.
 
-- the server's host recognised as a GitHub forge, from the repository's URL;
-- a policy rule for it, like `github_git`, made from the tracker's address
-  rather than shipped in the templates;
-- a git credential per host, since a github.com token is not one for the
-  server.
-
-Until then a background review (Phase 2) of an Enterprise pull request has
-nowhere to run, and the start buttons say so.
+- [x] GitHub Enterprise Cloud with data residency (`NAME.ghe.com`). A URL on
+  a host one label under `ghe.com` is GitHub's (`forge.rs`). A `github` credential
+  names its host (`host = "NAME.ghe.com"`, github.com by default): git's Basic
+  form goes to the host and the token to `api.NAME.ghe.com`, with `GH_HOST`
+  set, without which `gh` takes the clone's remote for an unknown host
+  (measured). The create form ticks the credential whose host is the
+  repository's. The policy rule is not made from the credential: a policy of
+  your own opens the host, so a policy file stays the whole of what a session
+  may reach, and a create under one that does not is warned about by name,
+  in the failed clone's reason too, as `hurad doctor` warns about a
+  credential no policy opens. Tried on 2026-12-17 against a real enterprise:
+  clone, fetch, `git push --dry-run`, `gh pr list`, `gh pr checks`, and the
+  warning under `feature-work`. A tracker on a GHE.com site reads
+  `api.NAME.ghe.com` as well, the host `gh` uses (the site answers on
+  `/api/v3` and `/api/graphql` too, measured).
+- [ ] A GitHub Enterprise Server. Its host cannot be told from its URL, so it
+  is GitHub's only when a `github` credential names it, and every caller of
+  `Remote::parse` (the create, the seeder, preselection, the providers used
+  before) then needs the configured hosts; until then the credential refuses
+  such a host. Its API is on the host itself (`/api/v3`), so both of the
+  credential's secrets go to one host, which is not measured with the runtime.
+  `gh` reads `GH_ENTERPRISE_TOKEN` for a Server, and needs `GH_HOST`; for a
+  GHE.com host it reads `GH_TOKEN` alone (given only the other, it went out
+  unauthenticated and got a 401, measured). Until then a sandbox
+  session on a Server, a background review's included, clones without a
+  credential; a worktree session uses your own `git` and `gh`.
 
 Also: hura cloud reads the trackers, so an Enterprise Server behind a VPN is
 out of its reach unless the cloud's address is let through.

@@ -16,4 +16,10 @@ kind: string,
  * The signed-in account a session gets when it is given none of its
  * agent's credentials. See [`crate::agent_auth`].
  */
-default: boolean, };
+default: boolean, 
+/**
+ * The git host a GitHub credential is for, `github.com` or a GitHub
+ * Enterprise Cloud host such as `octo.ghe.com`: what picks between two
+ * of them for a repository. `None` for every other kind.
+ */
+host?: string, };
