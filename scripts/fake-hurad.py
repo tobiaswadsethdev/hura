@@ -967,8 +967,9 @@ trackers = [
 ]
 # A ticket and a pull request in full, for the screens that open from the
 # inbox: whichever one is asked for, drawn from its row there.
-para = lambda text: {"type": "paragraph", "content": [{"type": "text", "text": text}]}
-me, sam = {"name": "Tobias", "me": True}, {"name": "Sam", "me": False}
+text_run = lambda text: {"type": "text", "text": text, "bold": False, "italic": False, "code": False, "strike": False, "underline": False, "href": None}
+para = lambda text: {"type": "paragraph", "content": [text_run(text)]}
+me, sam, alex = {"name": "Tobias", "me": True}, {"name": "Sam", "me": False}, {"name": "Alex Lind", "me": False}
 def issue(key):
     t = next((t for t in inbox["tasks"] if t["key"] == key), inbox["tasks"][0])
     return {"tracker": t["tracker"], "kind": "jira", "key": key, "title": t["title"], "url": t["url"],
@@ -976,11 +977,11 @@ def issue(key):
             "assignee": me, "reporter": sam, "labels": ["checkout", "payments"], "parent": {"key": "SHOP-300", "title": "Checkout v2"},
             "created": iso(200), "updated": t["updated"], "due": None,
             "description": [para("The total is rounded per line before tax is added, so a cart of many cheap items comes out a few cents off."),
-                            {"type": "heading", "level": 3, "content": [{"type": "text", "text": "To reproduce"}]},
-                            {"type": "list", "ordered": True, "items": [{"content": [para("Add 7 items at $0.33")]}, {"content": [para("Go to checkout")]}]},
-                            {"type": "code", "text": "total = round(sum(lines)) * (1 + tax)"}],
+                            {"type": "heading", "level": 3, "content": [text_run("To reproduce")]},
+                            {"type": "list", "ordered": True, "start": 1, "items": [{"checked": None, "content": [para("Add 7 items at $0.33")]}, {"checked": None, "content": [para("Go to checkout")]}]},
+                            {"type": "code", "language": "python", "text": "# What it does now\ntotal = round(sum(lines)) * (1 + tax)  # rounds each line first"}],
             "custom": [{"id": "customfield_1", "name": "Story points", "value": "3", "doc": []}],
-            "comments": [{"id": "1", "author": sam, "created": iso(30), "edited": None, "body": [para("Seen it on the Swedish store too; VAT makes it worse.")]},
+            "comments": [{"id": "1", "author": sam, "created": iso(30), "edited": None, "body": [para("Seen it on the Swedish store too; VAT makes it worse.")], "markdown": None},
                          {"id": "2", "author": me, "created": iso(5), "edited": iso(4), "body": [para("Rounding once, after tax. PR #231.")],
                           "markdown": {"text": "Rounding once, after tax. PR #231.", "lost": []}}],
             "comments_total": 2}
@@ -993,20 +994,30 @@ def pull_detail(n):
     return {"tracker": "github", "kind": "git-hub", "id": n, "key": p["key"], "repo": p["repo"], "title": p["title"],
             "url": p["url"], "state": "open", "draft": p["draft"], "conflicts": p["conflicts"], "fork": False,
             "author": me if mine else sam, "branch": p["branch"], "base": "main", "created": iso(40), "updated": p["updated"],
-            "body": "Rounds the total once, after tax, instead of each line before it.\n\n- `cart.total()` sums unrounded lines\n- tests for 7 × $0.33 with 25% VAT",
+            "body": "Rounds the total once, after tax, instead of each line before it.\n\n- `cart.total()` sums unrounded lines\n- tests for 7 × $0.33 with 25% VAT\n\n```ts\n// Was: every line rounded on its own.\nexport function total(lines: number[], tax = 0.25): number {\n  const sum = lines.reduce((a, b) => a + b, 0);\n  return round(sum * (1 + tax));\n}\n```",
             "additions": 48, "deletions": 12, "changed_files": 6,
             "checks": [{"name": "build", "state": "passing", "url": None, "detail": None, "required": True},
                        {"name": "test (ubuntu)", "state": p["checks"], "url": None, "detail": None, "required": True},
                        {"name": "lint", "state": "skipped", "url": None, "detail": None, "required": False}],
-            "reviewers": [{"who": sam if mine else me, "verdict": p["review"] or "none", "required": True, "group": False},
+            "reviewers": [{"who": sam if mine else me, "verdict": p["review"] or "pending", "required": True, "group": False},
+                          {"who": alex, "verdict": "approved", "required": False, "group": False},
                           {"who": {"name": "payments-team", "me": False}, "verdict": "commented", "required": False, "group": True}],
-            "conversation": [{"id": "t1", "path": None, "line": None, "resolved": False, "outdated": False, "verdict": None,
+            "conversation": [{"id": "", "path": None, "line": None, "resolved": False, "outdated": False, "verdict": "approved",
+                              "author": alex, "at": iso(8), "can_reply": False, "comments": []},
+                             {"id": "", "path": None, "line": None, "resolved": False, "outdated": False, "verdict": "commented",
+                              "author": sam, "at": iso(7), "can_reply": False,
+                              "comments": [{"id": "r1", "author": sam, "body": "Reads well. One question about refunds, and a nit in `money.ts`.", "created": iso(7)}]},
+                             {"id": "t3", "path": "src/money.ts", "line": 2, "resolved": False, "outdated": False, "verdict": None,
+                              "author": sam, "at": iso(7), "can_reply": True, "resolve": "PRRT_3",
+                              "comments": [{"id": "c4", "author": sam, "body": "Could `round` take the number of decimals, so the receipt can reuse it?", "created": iso(7)}]},
+                             {"id": "t1", "path": None, "line": None, "resolved": False, "outdated": False, "verdict": None,
                               "author": sam, "at": iso(6), "can_reply": True,
                               "comments": [{"id": "c1", "author": sam, "body": "Does this change what the receipt shows for a refund?", "created": iso(6)},
-                                           {"id": "c2", "author": me, "body": "No, refunds use the stored total.", "created": iso(5)}]},
+                                           {"id": "c2", "author": me, "body": "No, refunds use the stored total.", "created": iso(5),
+                                            "written": "No, refunds use the stored total.", "deletable": True}]},
                              {"id": "t2", "path": "src/cart.ts", "line": 42, "resolved": True, "outdated": False, "verdict": None,
                               "author": sam, "at": iso(4), "can_reply": True,
-                              "comments": [{"id": "c3", "author": sam, "body": "Nit: `Math.round` here, not `toFixed`.", "created": iso(4)}]}],
+                              "resolve": "PRRT_2", "comments": [{"id": "c3", "author": sam, "body": "Nit: `Math.round` here, not `toFixed`.", "created": iso(4)}]}],
             "older": 0, "offers": [] if mine else ["approved", "changes-requested", "commented"], "my_vote": None, "mine": mine,
             "merging": {"methods": ["squash", "merge"], "auto": None, "can_auto": True, "deletes_branch": True, "head": "4f1c2ab9"},
             "warnings": []}

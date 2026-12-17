@@ -1603,6 +1603,17 @@ fn pull_files(
     on_tracker("pull_files", &tracker, json!({ "repo": repo, "id": id }))
 }
 
+/// The commits on its branch, oldest first, for its Commits tab and its
+/// timeline.
+#[tauri::command(async)]
+fn pull_commits(
+    tracker: String,
+    repo: String,
+    id: String,
+) -> Result<Vec<hura_core::tracker::PullCommit>, Failed> {
+    on_tracker("pull_commits", &tracker, json!({ "repo": repo, "id": id }))
+}
+
 /// Both sides of one of its files, for the diff editor. `repo`, `base` and
 /// `head` are what `pull_files` answered with.
 #[tauri::command(async)]
@@ -2338,6 +2349,7 @@ fn main() {
             pull_image,
             pull,
             pull_files,
+            pull_commits,
             pull_file,
             pull_comment,
             pull_line_comment,

@@ -59,7 +59,7 @@ import { hasLocal, migrateLocal } from "./migrateLocal";
 import { noteServerOffset } from "./repeats";
 import { type Script, useScripts } from "./scripts";
 import { pullName } from "./inboxNotify";
-import { InboxBar, pullProjects, pullSession, samePull, sessionPull } from "./Inbox";
+import { InboxBar, pullProjects, pullSession, samePull, sessionPull, ticketSession } from "./Inbox";
 import { IntegrationsScreen } from "./Integrations";
 import { ServersScreen } from "./Connect";
 import type { ConfiguredTracker } from "./gen/ConfiguredTracker";
@@ -81,7 +81,7 @@ import { fit, type Folding, useRoom } from "./layout";
 import { Sidebar } from "./shell/Sidebar";
 import { WorkspaceHeader } from "./shell/WorkspaceHeader";
 import { SCRIPT_GLYPHS, ScriptsControl } from "./shell/ScriptsControl";
-import { DEFAULTS, FLYOUT_GAP, flyoutMax, LIMITS, type Prefs, usePrefs } from "./prefs";
+import { DEFAULTS, LIMITS, type Prefs, usePrefs } from "./prefs";
 import { SearchScreen } from "./Search";
 import { GeneralPage, SessionsPage, TrackersPage } from "./Settings";
 import { AppearancePage, DiffsPage, KeybindingsPage } from "./AppearanceSettings";
@@ -267,6 +267,8 @@ export default function App() {
   /// The pull request open in the middle of the window, where a worktree
   /// would be: its diffs need the width a flyout does not have.
   const [showingPull, setShowingPull] = useState<PullRequest | null>(null);
+  /// The ticket open in the middle of the window, as a pull request is.
+  const [showing, setShowing] = useState<Task | null>(null);
   /// The settings screen opened at its trackers, because the sidebar's "add a
   /// tracker" is what opened it.
   /// The settings card's page, kept while it is shut so it opens where it
@@ -278,7 +280,7 @@ export default function App() {
   };
   /// Whether a screen is in the workspace's place. Settings are not: they
   /// float over it, and it stays drawn behind them.
-  const covered = (screen !== null && screen !== "settings") || showingPull !== null;
+  const covered = (screen !== null && screen !== "settings") || showingPull !== null || showing !== null;
   /// This window's own version, for the wordmark. Asked once: it cannot change
   /// without a restart.
   const [version, setVersion] = useState<string | null>(null);
@@ -327,6 +329,7 @@ export default function App() {
   const goToWorktree = (name: string) => {
     leaveDraft();
     setShowingPull(null);
+    setShowing(null);
     setSelected(name);
   };
   // A draft taken to another server goes with it: to the same repository's
@@ -448,9 +451,6 @@ export default function App() {
   // there is.
   const inboxOpen = fitted.inbox !== null;
   const dockOpen = hasDock ? fitted.dock !== null : prefs.dockOpen;
-  // Where the ticket and pull request flyouts stand: against the tickets
-  // column, or the window's edge with it folded.
-  const flyoutRight = fitted.inbox ?? 0;
 
   // A fold button, a rail's way back, or a shortcut. Opening one makes it the
   // one kept when only one fits, so the other folds rather than it. Folding one
@@ -754,14 +754,14 @@ export default function App() {
   const [inboxError, setInboxError] = useState<string | null>(null);
   const [inboxReading, setInboxReading] = useState(false);
   const [trackers, setTrackers] = useState<ConfiguredTracker[] | null>(null);
-  /// The ticket open beside the sidebar.
-  const [showing, setShowing] = useState<Task | null>(null);
-  // A ticket or pull request read in the flyout is put away when another
-  // screen opens or one closes: it was read over what was showing.
+  // A ticket or pull request is put away when another screen opens or one
+  // closes: it was read in that one's place. Not for settings, which float
+  // over it and leave it where it was.
   const shownOn = useRef(screen);
   useEffect(() => {
-    if (shownOn.current === screen) return;
+    const was = shownOn.current;
     shownOn.current = screen;
+    if (was === screen || was === "settings" || screen === "settings") return;
     setShowing(null);
     setShowingPull(null);
   }, [screen]);
@@ -1768,6 +1768,26 @@ export default function App() {
           />
         )}
 
+        {/* A ticket has the middle too, read in full as a pull request is. */}
+        {showing && !showingPull && screen !== "search" && (
+          <TicketPanel
+            key={`${showing.tracker}:${showing.key}`}
+            task={showing}
+            projects={projects}
+            currentProject={session?.project ?? null}
+            session={ticketSession(showing, live)}
+            sidebarOpen={fitted.tree !== null}
+            onSidebar={() => setPrefs({ treeOpen: true })}
+            onStart={startFrom}
+            onSelect={(name) => {
+              setScreen(null);
+              goToWorktree(name);
+            }}
+            onClose={() => setShowing(null)}
+            onChanged={readInbox}
+          />
+        )}
+
         {screen === "settings" && server && (
           <SettingsModal page={settingsPage} onPage={setSettingsPage} onClose={() => setScreen(null)}>
             {settingsPage === "general" && <GeneralPage prefs={prefs} onPrefs={setPrefs} signedIn={signedIn} />}
@@ -1826,8 +1846,8 @@ export default function App() {
         {/* Your tickets and pull requests, in a column at the window's right
             edge, beside the agent rather than in its place: after the screens
             as well as the workspace, so it stays whatever is showing. Opened
-            and folded from the sidebar's foot or the shortcut, and one of them
-            read in a flyout beside it. */}
+            and folded from the sidebar's foot or the shortcut; one of them is
+            read in the middle, where a worktree would be. */}
         {fitted.inbox !== null && (
         <>
         {/* On its left edge, so a drag left widens it. */}
@@ -1888,39 +1908,6 @@ export default function App() {
         </>
         )}
 
-        {/* The ticket, read in full beside the sidebar and over whatever is
-            under it, rather than in a column of its own: it is read and put
-            away, and the workspace should not reflow for it. */}
-        {showing && (
-          <div
-            className="inbox-flyout"
-            style={{
-              right: flyoutRight,
-              width: prefs.ticketWidth,
-              maxWidth: `calc(100% - ${flyoutRight + FLYOUT_GAP}px)`,
-            }}
-          >
-            {/* On the flyout's left edge, so a drag left widens it. */}
-            <Split
-              label="Ticket width"
-              value={prefs.ticketWidth}
-              min={LIMITS.ticketWidth.min}
-              max={flyoutMax(LIMITS.ticketWidth, flyoutRight)}
-              reset={DEFAULTS.ticketWidth}
-              grows="left"
-              onChange={(ticketWidth) => setPrefs({ ticketWidth })}
-            />
-            <TicketPanel
-              key={`${showing.tracker}:${showing.key}`}
-              task={showing}
-              projects={projects}
-              currentProject={session?.project ?? null}
-              onStart={startFrom}
-              onClose={() => setShowing(null)}
-              onChanged={readInbox}
-            />
-          </div>
-        )}
       </main>
 
       {palette && <CommandPalette items={paletteItems()} onClose={() => setPalette(false)} />}

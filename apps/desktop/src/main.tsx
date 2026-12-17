@@ -15,9 +15,11 @@ import { applyAppearance, applyTerminalsDark } from "./theme";
 import { applyCustomTheme, applyDiffs, applyFonts, applyZoom } from "./look";
 import { applyKeys } from "./keys";
 import { FRAMELESS, WindowControls } from "./shell/WindowControls";
-// The window's face, bundled so it is the same one on every platform. See
-// `--font-ui` in style.css.
-import "@fontsource-variable/inter";
+// The window's face, bundled so it is the same one on every platform: Mona
+// Sans, the whole variable font, its weights and its widths, and its italic.
+// See `--font-ui` in style.css.
+import "@fontsource-variable/mona-sans/standard.css";
+import "@fontsource-variable/mona-sans/standard-italic.css";
 import "./style.css";
 // After the stylesheet: see the note at the top of tailwind.css.
 import "./tailwind.css";

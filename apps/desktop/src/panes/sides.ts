@@ -59,7 +59,12 @@ export function showSides(
     editor.createDecorationsCollection([
       {
         range: model.getFullModelRange(),
-        options: { isWholeLine: true, className: added ? "line-insert" : "line-delete" },
+        // The gutter too, as the diff editor tints a changed line's.
+        options: {
+          isWholeLine: true,
+          className: added ? "line-insert" : "line-delete",
+          marginClassName: added ? "gutter-insert" : "gutter-delete",
+        },
       },
     ]);
     return {
