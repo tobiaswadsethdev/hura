@@ -969,20 +969,39 @@ trackers = [
 # inbox: whichever one is asked for, drawn from its row there.
 text_run = lambda text: {"type": "text", "text": text, "bold": False, "italic": False, "code": False, "strike": False, "underline": False, "href": None}
 para = lambda text: {"type": "paragraph", "content": [text_run(text)]}
-me, sam, alex = {"name": "Tobias", "me": True}, {"name": "Sam", "me": False}, {"name": "Alex Lind", "me": False}
+# Tobias and Sam have pictures, as GitHub would name them; Alex has none, so
+# the screens show both a picture and initials. Jira names its own.
+me = {"name": "Tobias", "me": True, "avatar": "https://avatars.githubusercontent.com/u/101?s=64&v=4"}
+sam = {"name": "Sam", "me": False, "avatar": "https://avatars.githubusercontent.com/u/102?s=64&v=4"}
+alex = {"name": "Alex Lind", "me": False}
+on_jira = lambda p, n: {**p, "avatar": f"https://avatar-management--avatars.us-west-2.prod.public.atl-paas.net/{n}/a1/48"}
+def picture(url):
+    """A picture for any address: a GitHub-style identicon, five by five
+    blocks mirrored down the middle, in a colour and pattern from the
+    address, as a 60 pixel PNG."""
+    import zlib
+    h = hashlib.sha1(url.encode()).digest()
+    fg, bg = (64 + h[0] % 160, 64 + h[1] % 160, 64 + h[2] % 160), (240, 240, 240)
+    on = [[(h[3 + r * 3 + min(c, 4 - c)] & 1) == 1 for c in range(5)] for r in range(5)]
+    size, block = 60, 12
+    rows = b"".join(b"\x00" + bytes(v for x in range(size) for v in (fg if on[y // block][x // block] else bg)) for y in range(size))
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)) + \
+        chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+    return {"mime": "image/png", "data": base64.b64encode(png).decode()}
 def issue(key):
     t = next((t for t in inbox["tasks"] if t["key"] == key), inbox["tasks"][0])
     return {"tracker": t["tracker"], "kind": "jira", "key": key, "title": t["title"], "url": t["url"],
             "status": t["status"], "stage": "doing", "item_type": t["item_type"], "priority": "High",
-            "assignee": me, "reporter": sam, "labels": ["checkout", "payments"], "parent": {"key": "SHOP-300", "title": "Checkout v2"},
+            "assignee": on_jira(me, "me-1"), "reporter": on_jira(sam, "sam-2"), "labels": ["checkout", "payments"], "parent": {"key": "SHOP-300", "title": "Checkout v2"},
             "created": iso(200), "updated": t["updated"], "due": None,
             "description": [para("The total is rounded per line before tax is added, so a cart of many cheap items comes out a few cents off."),
                             {"type": "heading", "level": 3, "content": [text_run("To reproduce")]},
                             {"type": "list", "ordered": True, "start": 1, "items": [{"checked": None, "content": [para("Add 7 items at $0.33")]}, {"checked": None, "content": [para("Go to checkout")]}]},
                             {"type": "code", "language": "python", "text": "# What it does now\ntotal = round(sum(lines)) * (1 + tax)  # rounds each line first"}],
             "custom": [{"id": "customfield_1", "name": "Story points", "value": "3", "doc": []}],
-            "comments": [{"id": "1", "author": sam, "created": iso(30), "edited": None, "body": [para("Seen it on the Swedish store too; VAT makes it worse.")], "markdown": None},
-                         {"id": "2", "author": me, "created": iso(5), "edited": iso(4), "body": [para("Rounding once, after tax. PR #231.")],
+            "comments": [{"id": "1", "author": on_jira(sam, "sam-2"), "created": iso(30), "edited": None, "body": [para("Seen it on the Swedish store too; VAT makes it worse.")], "markdown": None},
+                         {"id": "2", "author": on_jira(me, "me-1"), "created": iso(5), "edited": iso(4), "body": [para("Rounding once, after tax. PR #231.")],
                           "markdown": {"text": "Rounding once, after tax. PR #231.", "lost": []}}],
             "comments_total": 2}
 transitions = [{"id": "11", "name": "To Do", "to_id": "1", "to": "To Do", "stage": "todo"},
@@ -1030,10 +1049,10 @@ pull_files = {"repo": "acme/storefront", "base": "main", "head": "4f1c2ab9", "tr
                         {"path": "README.md", "old_path": None, "change": "modified", "additions": 1, "deletions": 0}]}
 pull_commits = [
     {"sha": "1" * 40, "title": "Search: debounce the filter input", "body": "Rounds the total once, after tax.",
-     "author": "sam", "at": iso(30), "url": "https://github.com/acme/storefront/commit/" + "1" * 40},
-    {"sha": "2" * 40, "title": "Tests for 7 × $0.33 with 25% VAT", "body": "", "author": "sam", "at": iso(26),
+     "author": "sam", "avatar": sam["avatar"], "at": iso(30), "url": "https://github.com/acme/storefront/commit/" + "1" * 40},
+    {"sha": "2" * 40, "title": "Tests for 7 × $0.33 with 25% VAT", "body": "", "author": "sam", "avatar": sam["avatar"], "at": iso(26),
      "url": "https://github.com/acme/storefront/commit/" + "2" * 40},
-    {"sha": "3" * 40, "title": "Review: round with Math.round, not toFixed", "body": "", "author": "tobias", "at": iso(4),
+    {"sha": "3" * 40, "title": "Review: round with Math.round, not toFixed", "body": "", "author": "tobias", "avatar": me["avatar"], "at": iso(4),
      "url": "https://github.com/acme/storefront/commit/" + "3" * 40}]
 def pull_file(f):
     """Both sides of one of `pull_files`: a few lines changed in the middle
@@ -1070,6 +1089,7 @@ def cloud(method, path, body):
         if op == "pull_files": return {"ok": pull_files}
         if op == "pull_file": return {"ok": pull_file((body.get("file") or {}))}
         if op == "pull_commits": return {"ok": pull_commits}
+        if op == "avatar": return {"ok": picture(body.get("url", ""))}
         return {"error": f"the fake cloud has no {body.get('op')}"}
     return {}
 

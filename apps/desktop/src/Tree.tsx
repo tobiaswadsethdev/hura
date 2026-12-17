@@ -386,8 +386,11 @@ export function Tree({
   return (
     // The list alone: the sidebar around it, with its head and foot, is
     // `shell/Sidebar.tsx`. T3 Code's project folders: a 32 pixel row per
-    // project, and under it the worktrees as cards.
-    <nav className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pt-1 pb-6" aria-label="Projects and worktrees">
+    // project, and under it the worktrees as cards. The scrollbar's room is
+    // always kept, in place of the right padding, so opening a project that
+    // makes the list scroll does not narrow every card under it (see
+    // `.page-body` in style.css).
+    <nav className="flex min-h-0 flex-1 flex-col overflow-y-scroll pt-1 pr-0 pb-6 pl-2" aria-label="Projects and worktrees">
       {pinned.length > 0 && (
         <section className="mb-2">
           <Shelf label="Pinned" />

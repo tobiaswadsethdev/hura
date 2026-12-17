@@ -145,6 +145,7 @@ fn parse(
         (!name.is_empty()).then(|| Person {
             me: string(v, "id") == me,
             name,
+            avatar: None,
         })
     };
     let (status, stage) = place(card);
@@ -259,6 +260,7 @@ fn assignees(card: &Value, me: &str) -> Option<Person> {
     Some(Person {
         name: names.join(", "),
         me: list.iter().any(|u| string(u, "id") == me),
+        avatar: None,
     })
 }
 

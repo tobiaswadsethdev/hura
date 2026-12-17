@@ -18,6 +18,11 @@ body: string,
  */
 author: string | null, 
 /**
+ * Their picture, as [`Person::avatar`] has one: where the forge knows
+ * the account.
+ */
+avatar?: string, 
+/**
  * When it was written, as the forge says it.
  */
 at: string | null, 

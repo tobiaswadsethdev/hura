@@ -613,6 +613,7 @@ mod tests {
         Some(IssuePerson {
             name: name.into(),
             me,
+            avatar: None,
         })
     }
 

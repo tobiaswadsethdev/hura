@@ -75,11 +75,18 @@ pub enum Stage {
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, rename = "IssuePerson"))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Person {
     pub name: String,
     /// Whether this is the token's owner -- you.
     pub me: bool,
+    /// Their picture, as the tracker names it: an address for
+    /// [`avatar`](super::avatar) to read, never one for a client to load.
+    /// Absent where the tracker has none, or only one it drew from their
+    /// initials, which a client draws itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub avatar: Option<String>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, rename = "IssueParent"))]
@@ -332,6 +339,24 @@ pub(super) fn is_key(key: &str) -> bool {
         && number.chars().all(|c| c.is_ascii_digit())
 }
 
+/// A Jira account's picture, the 48 pixel one.
+///
+/// Somebody who has not chosen one has their initials, drawn by Atlassian,
+/// which is left out for the client's own; or, on a site that asks Gravatar
+/// first, a Gravatar that falls back to those, which is told to answer 404
+/// instead, so it is the same initials either way.
+pub(super) fn jira_avatar(user: &Value) -> Option<String> {
+    let url = user.get("avatarUrls")?.get("48x48")?.as_str()?;
+    let (path, _) = url.split_once('?').unwrap_or((url, ""));
+    if !path.starts_with("https://") || path.contains("/initials/") {
+        return None;
+    }
+    if path.starts_with("https://secure.gravatar.com/avatar/") {
+        return Some(format!("{path}?s=48&d=404"));
+    }
+    Some(url.to_string())
+}
+
 fn parse(body: &Value, tracker: &str, site: &str, me: Option<&str>) -> Result<Issue, String> {
     let key = string(body, "key");
     let fields = body
@@ -344,6 +369,7 @@ fn parse(body: &Value, tracker: &str, site: &str, me: Option<&str>) -> Result<Is
         let name = string(v, "displayName");
         (!name.is_empty()).then(|| Person {
             me: me.is_some_and(|me| string(v, "accountId") == me),
+            avatar: jira_avatar(v),
             name,
         })
     };
@@ -575,8 +601,10 @@ mod tests {
         "status": { "name": "In Review", "statusCategory": { "key": "indeterminate" } },
         "issuetype": { "name": "Story" },
         "priority": { "name": "High" },
-        "assignee": { "displayName": "Ada Lovelace", "accountId": "me-1" },
-        "reporter": { "displayName": "Grace Hopper", "accountId": "gh-2" },
+        "assignee": { "displayName": "Ada Lovelace", "accountId": "me-1",
+          "avatarUrls": { "48x48": "https://avatar-management--avatars.us-west-2.prod.public.atl-paas.net/me-1/0b1c/48" } },
+        "reporter": { "displayName": "Grace Hopper", "accountId": "gh-2",
+          "avatarUrls": { "48x48": "https://secure.gravatar.com/avatar/5d4c?d=https%3A%2F%2Favatar-management--avatars.us-west-2.prod.public.atl-paas.net%2Finitials%2FGH-1.png" } },
         "labels": ["docs", "release"],
         "parent": { "key": "PROJ-1", "fields": { "summary": "Ship 1.0" } },
         "created": "2026-09-28T09:00:00.000+0200",
@@ -639,14 +667,21 @@ mod tests {
             issue.assignee,
             Some(Person {
                 name: "Ada Lovelace".into(),
-                me: true
+                me: true,
+                avatar: Some(
+                    "https://avatar-management--avatars.us-west-2.prod.public.atl-paas.net/me-1/0b1c/48"
+                        .into()
+                ),
             })
         );
+        // A Gravatar that would fall back to Atlassian's initials is told to
+        // say there is none instead.
         assert_eq!(
             issue.reporter,
             Some(Person {
                 name: "Grace Hopper".into(),
-                me: false
+                me: false,
+                avatar: Some("https://secure.gravatar.com/avatar/5d4c?s=48&d=404".into()),
             })
         );
         assert_eq!(issue.labels, ["docs", "release"]);

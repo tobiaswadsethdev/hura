@@ -23,6 +23,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import * as monaco from "monaco-editor/editor/editor.api";
 
 import { api, messageOf } from "./api";
+import { Avatar, PeopleFrom } from "./Avatar";
 import { Remembered } from "./cache";
 import { useConfirm } from "./Confirm";
 import type { MenuItem } from "./ContextMenu";
@@ -92,6 +93,7 @@ import {
   Segmented,
   SideSection,
   SplitButton,
+  Steady,
   useOrder,
 } from "./Page";
 import { showSides } from "./panes/sides";
@@ -443,247 +445,249 @@ export function PullPanel({
   ];
 
   return (
-    <section
-      ref={panel}
-      tabIndex={-1}
-      className="screen pull-screen page-screen"
-      aria-label={`${pullName(pull)} ${pull.title}`}
-      onKeyDown={(e) => {
-        if (e.key === "Escape" && !e.defaultPrevented) {
-          e.preventDefault();
-          onClose();
-        }
-      }}
-    >
-      {/* GitHub's bar that stays: what this is, how its merge stands and
-          your review of it, and the window's own tools. */}
-      <header className="screen-head page-bar">
-        {!sidebarOpen && (
-          <button className="quiet-icon" title="Show the Sidebar" onClick={onSidebar}>
-            <SidebarToggle aria-label="Show the Sidebar" />
-          </button>
-        )}
-        <span className="page-bar-key">{d?.key ?? pull.key}</span>
-        <span className="page-bar-title" title={title}>
-          {title}
-        </span>
-        <CopyButton text={pull.url} title="Copy Its Link" />
-        <span className="page-bar-tools">
-          {ready && state === "open" && (
-            <button className={`page-pill-button merge-status ${ready.tone}`} onClick={showMerge}>
-              <ready.Icon aria-hidden />
-              Merge Status
+    <PeopleFrom.Provider value={pull.tracker}>
+      <section
+        ref={panel}
+        tabIndex={-1}
+        className="screen pull-screen page-screen"
+        aria-label={`${pullName(pull)} ${pull.title}`}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && !e.defaultPrevented) {
+            e.preventDefault();
+            onClose();
+          }
+        }}
+      >
+        {/* GitHub's bar that stays: what this is, how its merge stands and
+            your review of it, and the window's own tools. */}
+        <header className="screen-head page-bar">
+          {!sidebarOpen && (
+            <button className="quiet-icon" title="Show the Sidebar" onClick={onSidebar}>
+              <SidebarToggle aria-label="Show the Sidebar" />
             </button>
           )}
-          {d && d.offers.length > 0 && (
-            <ReviewPopover
-              detail={d}
-              working={working !== null}
-              onVote={(verdict, text) => change("vote", () => api.pullVote(pull.tracker, pull.repo, pull.id, verdict, text))}
-            />
-          )}
-          <span className="page-bar-gap" />
-          <button className="quiet-icon" title="Read It Again" onClick={() => void read()}>
-            <Refresh aria-label="Refresh" />
-          </button>
-          <a className="quiet-icon" href={pull.url} target="_blank" rel="noreferrer" data-browser title={`Open on ${forge}`}>
-            <Elsewhere aria-label="Open in the Browser" />
-          </a>
-          <button className="quiet-icon" title="Close" onClick={onClose}>
-            <Close aria-label="Close" />
-          </button>
-        </span>
-      </header>
-
-      <div ref={body} className={`page-body pull-screen-body${tab === "agent" ? " agent" : ""}`}>
-        <div className="page-hero">
-          <div className="page-title-row">
-            <h1 className="page-title">
-              {title} <span className="page-title-key">{d?.key ?? pull.key}</span>
-            </h1>
-            {starts && <span className="page-title-actions">{starts}</span>}
-          </div>
-          <div className="page-meta">
-            <StatePill state={state} draft={draft} />
-            {(d?.conflicts ?? pull.conflicts) && state === "open" && <span className="detail-chip bad">Conflicts</span>}
-            <span className="page-meta-who">
-              {d?.author ? <Who person={d.author} /> : <span className="who-name">{pull.author}</span>}
-              <span className="hint">
-                {state === "merged" ? "merged" : "opened"}
-                {d?.created && ` ${ago(d.created)}`}
-              </span>
-            </span>
-            <span className="page-branches">
-              <BranchChip name={d?.base ?? pull.base} title="The branch it merges into" />
-              <span className="page-branches-arrow" aria-label="from">
-                ←
-              </span>
-              <BranchChip name={d?.branch ?? pull.branch} title="Its branch" copyable />
-            </span>
-            {d?.additions != null && d.deletions != null && (
-              <DiffStat additions={d.additions} deletions={d.deletions} files={fileCount} />
-            )}
-          </div>
-        </div>
-
-        <nav className="page-tabs" role="tablist" aria-label="What to read">
-          <span className="page-tabs-inner">
-            {tabs.map(([key, label, Icon, count]) => (
-              <button
-                key={key}
-                role="tab"
-                aria-selected={tab === key}
-                className={tab === key ? "on" : undefined}
-                onClick={() => show(key)}
-              >
-                <Icon aria-hidden />
-                {label}
-                {count != null && <span className="count">{count}</span>}
-                {key === "files" && kept != null && kept > 0 && (
-                  <span className="count drafts" title="Drafts in the review, shown at their lines">
-                    {kept} {kept === 1 ? "draft" : "drafts"}
-                  </span>
-                )}
-              </button>
-            ))}
-            {reviewing && (
-              <button
-                role="tab"
-                aria-selected={tab === "agent"}
-                className={tab === "agent" ? "on" : undefined}
-                onClick={() => show("agent")}
-              >
-                <StateDot state={reviewing.state} />
-                Review Agent
-              </button>
-            )}
+          <span className="page-bar-key">{d?.key ?? pull.key}</span>
+          <span className="page-bar-title" title={title}>
+            {title}
           </span>
-        </nav>
-
-        {(error || failed || told || (d?.warnings.length ?? 0) > 0) && (
-          <div className="page-notes">
-            {error && <p className="error">{error}</p>}
-            {failed && <p className="error">{failed}</p>}
-            {told && <p className="hint">{told}</p>}
-            {d?.warnings.map((w) => (
-              <p key={w} className="warn">
-                {w}
-              </p>
-            ))}
-          </div>
-        )}
-
-        {tab === "agent" && reviewing && server && (
-          <div className="pull-agent">
-            <ChatPane
-              key={`${reviewing.name}:chat:agent`}
-              server={server}
-              name={reviewing.name}
-              conv="agent"
-              agent={reviewing.agent}
-              nested
-              usage={null}
-              pull={null}
-              onPull={() => {}}
-            />
-          </div>
-        )}
-        {!d && !error && tab !== "files" && tab !== "agent" && tab !== "commits" && <Waiting />}
-
-        {d && tab === "overview" && (
-          <div className="page-wrap page-columns">
-            <div className="page-main">
-              <MergeCard
-                ref={mergeCard}
+          <CopyButton text={pull.url} title="Copy Its Link" />
+          <span className="page-bar-tools">
+            {ready && state === "open" && (
+              <button className={`page-pill-button merge-status ${ready.tone}`} onClick={showMerge}>
+                <ready.Icon aria-hidden />
+                Merge Status
+              </button>
+            )}
+            {d && d.offers.length > 0 && (
+              <ReviewPopover
                 detail={d}
-                ready={ready!}
-                working={working}
-                onMerge={merge}
-                onAutoMerge={(how, deleteBranch) =>
-                  change("merge", () => api.pullAutoMerge(pull.tracker, pull.repo, pull.id, how, deleteBranch))
-                }
-                onComments={showComments}
+                working={working !== null}
+                onVote={(verdict, text) => change("vote", () => api.pullVote(pull.tracker, pull.repo, pull.id, verdict, text))}
               />
-              <section className="page-card">
-                <header className="page-card-head">
-                  {d.author ? <Who person={d.author} /> : <Nobody>Someone</Nobody>}
-                  <span className="hint">wrote {d.created ? ago(d.created) : ""}</span>
-                </header>
-                <div className="page-card-body">
-                  {d.body.trim() ? <Markdown text={d.body} forge={d.tracker} /> : <Nobody>No description</Nobody>}
-                </div>
-              </section>
-              <Conversation
-                anchor={commentsAt}
-                detail={d}
-                commits={filter === "all" ? (commits ?? []) : []}
-                forge={forge}
-                talk={talk}
-                filter={filter}
-                onFilter={setFilter}
-                order={order}
-                onOrder={setOrder}
-                onComment={(text) => comment(text, null)}
-                onShow={(path, line) => {
-                  setFocus({ path, line });
-                  show("files");
-                }}
+            )}
+            <span className="page-bar-gap" />
+            <button className="quiet-icon" title="Read It Again" onClick={() => void read()}>
+              <Refresh aria-label="Refresh" />
+            </button>
+            <a className="quiet-icon" href={pull.url} target="_blank" rel="noreferrer" data-browser title={`Open on ${forge}`}>
+              <Elsewhere aria-label="Open in the Browser" />
+            </a>
+            <button className="quiet-icon" title="Close" onClick={onClose}>
+              <Close aria-label="Close" />
+            </button>
+          </span>
+        </header>
+
+        <div ref={body} className={`page-body pull-screen-body${tab === "agent" ? " agent" : ""}`}>
+          <div className="page-hero">
+            <div className="page-title-row">
+              <h1 className="page-title">
+                {title} <span className="page-title-key">{d?.key ?? pull.key}</span>
+              </h1>
+              {starts && <span className="page-title-actions">{starts}</span>}
+            </div>
+            <div className="page-meta">
+              <StatePill state={state} draft={draft} />
+              {(d?.conflicts ?? pull.conflicts) && state === "open" && <span className="detail-chip bad">Conflicts</span>}
+              <span className="page-meta-who">
+                {d?.author ? <Who person={d.author} /> : <span className="who-name">{pull.author}</span>}
+                <span className="hint">
+                  {state === "merged" ? "merged" : "opened"}
+                  {d?.created && ` ${ago(d.created)}`}
+                </span>
+              </span>
+              <span className="page-branches">
+                <BranchChip name={d?.base ?? pull.base} title="The branch it merges into" />
+                <span className="page-branches-arrow" aria-label="from">
+                  ←
+                </span>
+                <BranchChip name={d?.branch ?? pull.branch} title="Its branch" copyable />
+              </span>
+              {d?.additions != null && d.deletions != null && (
+                <DiffStat additions={d.additions} deletions={d.deletions} files={fileCount} />
+              )}
+            </div>
+          </div>
+
+          <nav className="page-tabs" role="tablist" aria-label="What to read">
+            <span className="page-tabs-inner">
+              {tabs.map(([key, label, Icon, count]) => (
+                <button
+                  key={key}
+                  role="tab"
+                  aria-selected={tab === key}
+                  className={tab === key ? "on" : undefined}
+                  onClick={() => show(key)}
+                >
+                  <Icon aria-hidden />
+                  <Steady text={label} />
+                  {count != null && <span className="count">{count}</span>}
+                  {key === "files" && kept != null && kept > 0 && (
+                    <span className="count drafts" title="Drafts in the review, shown at their lines">
+                      {kept} {kept === 1 ? "draft" : "drafts"}
+                    </span>
+                  )}
+                </button>
+              ))}
+              {reviewing && (
+                <button
+                  role="tab"
+                  aria-selected={tab === "agent"}
+                  className={tab === "agent" ? "on" : undefined}
+                  onClick={() => show("agent")}
+                >
+                  <StateDot state={reviewing.state} />
+                  <Steady text="Review Agent" />
+                </button>
+              )}
+            </span>
+          </nav>
+
+          {(error || failed || told || (d?.warnings.length ?? 0) > 0) && (
+            <div className="page-notes">
+              {error && <p className="error">{error}</p>}
+              {failed && <p className="error">{failed}</p>}
+              {told && <p className="hint">{told}</p>}
+              {d?.warnings.map((w) => (
+                <p key={w} className="warn">
+                  {w}
+                </p>
+              ))}
+            </div>
+          )}
+
+          {tab === "agent" && reviewing && server && (
+            <div className="pull-agent">
+              <ChatPane
+                key={`${reviewing.name}:chat:agent`}
+                server={server}
+                name={reviewing.name}
+                conv="agent"
+                agent={reviewing.agent}
+                nested
+                usage={null}
+                pull={null}
+                onPull={() => {}}
               />
             </div>
-            <PullSide
-              pull={pull}
-              detail={d}
-              session={session}
-              reviewing={reviewing}
-              fork={fork}
-              projects={projects}
-              working={working}
-              canTell={!!server}
-              onSelect={onSelect}
-              onAgent={() => show("agent")}
-              onTell={(s) => void tell(s)}
-            />
-          </div>
-        )}
+          )}
+          {!d && !error && tab !== "files" && tab !== "agent" && tab !== "commits" && <Waiting />}
 
-        {tab === "commits" && (
-          <div className="page-wrap page-single">
-            <CommitList commits={commits} error={commitsError} />
-          </div>
-        )}
+          {d && tab === "overview" && (
+            <div className="page-wrap page-columns">
+              <div className="page-main">
+                <MergeCard
+                  ref={mergeCard}
+                  detail={d}
+                  ready={ready!}
+                  working={working}
+                  onMerge={merge}
+                  onAutoMerge={(how, deleteBranch) =>
+                    change("merge", () => api.pullAutoMerge(pull.tracker, pull.repo, pull.id, how, deleteBranch))
+                  }
+                  onComments={showComments}
+                />
+                <section className="page-card">
+                  <header className="page-card-head">
+                    {d.author ? <Who person={d.author} /> : <Nobody>Someone</Nobody>}
+                    <span className="hint">wrote {d.created ? ago(d.created) : ""}</span>
+                  </header>
+                  <div className="page-card-body">
+                    {d.body.trim() ? <Markdown text={d.body} forge={d.tracker} /> : <Nobody>No description</Nobody>}
+                  </div>
+                </section>
+                <Conversation
+                  anchor={commentsAt}
+                  detail={d}
+                  commits={filter === "all" ? (commits ?? []) : []}
+                  forge={forge}
+                  talk={talk}
+                  filter={filter}
+                  onFilter={setFilter}
+                  order={order}
+                  onOrder={setOrder}
+                  onComment={(text) => comment(text, null)}
+                  onShow={(path, line) => {
+                    setFocus({ path, line });
+                    show("files");
+                  }}
+                />
+              </div>
+              <PullSide
+                pull={pull}
+                detail={d}
+                session={session}
+                reviewing={reviewing}
+                fork={fork}
+                projects={projects}
+                working={working}
+                canTell={!!server}
+                onSelect={onSelect}
+                onAgent={() => show("agent")}
+                onTell={(s) => void tell(s)}
+              />
+            </div>
+          )}
 
-        {d && tab === "checks" && (
-          <div className="page-wrap page-single">
-            {d.checks.length === 0 ? (
-              <Empty icon={Passing} note={d.kind === "azure-dev-ops" ? "No policy or status says anything" : "None ran"} />
-            ) : (
-              <section className="page-card">
-                <CheckGroups checks={d.checks} />
-              </section>
-            )}
-          </div>
-        )}
+          {tab === "commits" && (
+            <div className="page-wrap page-single">
+              <CommitList commits={commits} error={commitsError} />
+            </div>
+          )}
 
-        {(tab === "files" || filesOpened) && (
-          <div className="pull-files-host" hidden={tab !== "files"}>
-            <Files
-              pull={pull}
-              detail={d}
-              focus={focus}
-              talk={talk}
-              drafts={drafts}
-              scroller={body}
-              onPublished={() => {
-                read();
-                onChanged?.();
-              }}
-              onLineComment={(text, on) => change("line", () => api.pullLineComment(pull.tracker, pull.repo, pull.id, text, on))}
-            />
-          </div>
-        )}
-      </div>
-      {dialog}
-    </section>
+          {d && tab === "checks" && (
+            <div className="page-wrap page-single">
+              {d.checks.length === 0 ? (
+                <Empty icon={Passing} note={d.kind === "azure-dev-ops" ? "No policy or status says anything" : "None ran"} />
+              ) : (
+                <section className="page-card">
+                  <CheckGroups checks={d.checks} />
+                </section>
+              )}
+            </div>
+          )}
+
+          {(tab === "files" || filesOpened) && (
+            <div className="pull-files-host" hidden={tab !== "files"}>
+              <Files
+                pull={pull}
+                detail={d}
+                focus={focus}
+                talk={talk}
+                drafts={drafts}
+                scroller={body}
+                onPublished={() => {
+                  read();
+                  onChanged?.();
+                }}
+                onLineComment={(text, on) => change("line", () => api.pullLineComment(pull.tracker, pull.repo, pull.id, text, on))}
+              />
+            </div>
+          )}
+        </div>
+        {dialog}
+      </section>
+    </PeopleFrom.Provider>
   );
 }
 
@@ -1327,24 +1331,11 @@ function PullSide({
       <SideSection title={`${people.length} ${people.length === 1 ? "Participant" : "Participants"}`}>
         <span className="side-people">
           {people.map((p) => (
-            <span key={p.name} className="avatar" title={p.name}>
-              {initials(p.name)}
-            </span>
+            <Avatar key={p.name} name={p.name} url={p.avatar} title={p.name} />
           ))}
         </span>
       </SideSection>
     </aside>
-  );
-}
-
-function initials(name: string): string {
-  return (
-    name
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((w) => w[0]!.toUpperCase())
-      .join("") || "?"
   );
 }
 
@@ -1478,7 +1469,7 @@ function CommitEvent({ commit: c }: { commit: PullCommit }) {
   return (
     <li className="timeline-event timeline-commit">
       <Commit className="timeline-glyph" aria-hidden />
-      {c.author && <span className="avatar small">{initials(c.author)}</span>}
+      {c.author && <Avatar className="small" name={c.author} url={c.avatar} />}
       <span className="timeline-commit-title" title={c.body ? `${c.title}\n\n${c.body}` : c.title}>
         {c.title}
       </span>
@@ -1777,7 +1768,7 @@ function CommitRow({ commit: c }: { commit: PullCommit }) {
         <span className="commit-by">
           {c.author && (
             <>
-              <span className="avatar small">{initials(c.author)}</span>
+              <Avatar className="small" name={c.author} url={c.avatar} />
               <span>{c.author}</span>
             </>
           )}
