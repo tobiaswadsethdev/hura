@@ -561,6 +561,8 @@ struct RawCredential {
     az: Option<String>,
     /// `azure-cli`: each Entra resource, and the hosts its token is sent to.
     resources: Option<std::collections::BTreeMap<String, Vec<String>>>,
+    /// `github`: where its git is, when that is not github.com.
+    host: Option<String>,
 }
 
 /// Check one `[credentials.NAME]` table against what its kind takes.
@@ -610,13 +612,30 @@ fn credential(name: &str, c: RawCredential) -> Result<crate::credentials::Creden
         refuse("registry", c.registry.is_some())?;
         refuse("username", c.username.is_some())?;
     }
+    if kind != Kind::GitHub {
+        refuse("host", c.host.is_some())?;
+    }
     let delivery = match kind {
-        Kind::ClaudeOauth | Kind::AzureDevOpsPat | Kind::GitHub => {
+        Kind::ClaudeOauth | Kind::AzureDevOpsPat => {
             refuse("feed", c.feed.is_some())?;
             refuse("hosts", c.hosts.is_some())?;
             refuse("az", c.az.is_some())?;
             refuse("resources", c.resources.is_some())?;
             Delivery::Value(source()?)
+        }
+        Kind::GitHub => {
+            refuse("feed", c.feed.is_some())?;
+            refuse("hosts", c.hosts.is_some())?;
+            refuse("az", c.az.is_some())?;
+            refuse("resources", c.resources.is_some())?;
+            let host = match blank_to_none(c.host.clone()) {
+                None => crate::forge::GITHUB_HOST.to_string(),
+                Some(h) => github_host(&h)?,
+            };
+            Delivery::GitHub {
+                source: source()?,
+                host,
+            }
         }
         Kind::DockerRegistry => {
             refuse("feed", c.feed.is_some())?;
@@ -750,6 +769,31 @@ fn credential(name: &str, c: RawCredential) -> Result<crate::credentials::Creden
 }
 
 /// Hosts as a secret names them: a host or a glob, with no scheme or path.
+/// A `github` credential's `host`: github.com, or a GitHub Enterprise Cloud
+/// host, given bare or as its address (`https://octo.ghe.com`), since both
+/// are what a person copies.
+fn github_host(given: &str) -> Result<String, String> {
+    let trimmed = given.trim();
+    let bare = trimmed
+        .strip_prefix("https://")
+        .unwrap_or(trimmed)
+        .trim_end_matches('/')
+        .to_ascii_lowercase();
+    if bare.contains(['/', ':', '@']) || bare.contains(char::is_whitespace) {
+        return Err(format!(
+            "`host = \"{given}\"` is not a host; give the name alone, such as octo.ghe.com"
+        ));
+    }
+    if crate::forge::is_github_host(&bare) {
+        return Ok(bare);
+    }
+    Err(format!(
+        "`host = \"{given}\"`: a github credential is for github.com or a GitHub Enterprise \
+         Cloud host, NAME.ghe.com; a session cannot tell a GitHub Enterprise Server's \
+         repositories from their address yet"
+    ))
+}
+
 fn hosts_of(hosts: Vec<String>) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     for h in hosts {
@@ -1136,7 +1180,11 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         let c = parse(&text).unwrap();
-        assert_eq!(c.credentials().len(), 5);
+        assert_eq!(c.credentials().len(), 6);
+        assert_eq!(
+            c.credential("work-github").unwrap().github_host(),
+            Some("contoso.ghe.com")
+        );
         assert_eq!(
             c.credential("azure-devops").unwrap().kind,
             crate::credentials::Kind::AzureDevOpsPat
@@ -1345,6 +1393,63 @@ mod tests {
         .to_string();
         assert!(
             e.contains("`hosts` is not something a github credential takes"),
+            "{e}"
+        );
+    }
+
+    /// A github credential is for github.com unless it names a GHE.com host,
+    /// bare or as its address; a host hura cannot tell is GitHub's from a
+    /// repository's URL is refused rather than taken and never used.
+    #[test]
+    fn a_github_credential_names_its_host() {
+        let host = |extra: &str| {
+            let text = format!(
+                "[credentials.gh]\nkind = \"github\"\ncommand = \"gh auth token\"\n{extra}\n"
+            );
+            parse(&text).map(|c| {
+                c.credential("gh")
+                    .unwrap()
+                    .github_host()
+                    .map(str::to_string)
+            })
+        };
+        assert_eq!(host("").unwrap().as_deref(), Some("github.com"));
+        assert_eq!(host("host = \"\"").unwrap().as_deref(), Some("github.com"));
+        for given in [
+            "contoso.ghe.com",
+            "Contoso.GHE.com",
+            "https://contoso.ghe.com",
+            "https://contoso.ghe.com/",
+        ] {
+            assert_eq!(
+                host(&format!("host = \"{given}\"")).unwrap().as_deref(),
+                Some("contoso.ghe.com"),
+                "{given}"
+            );
+        }
+        assert_eq!(
+            host("host = \"github.com\"").unwrap().as_deref(),
+            Some("github.com")
+        );
+        for (given, says) in [
+            ("github.example.com", "GitHub Enterprise Server"),
+            ("api.contoso.ghe.com", "NAME.ghe.com"),
+            ("contoso.ghe.com/contoso", "not a host"),
+            ("contoso.ghe.com:443", "not a host"),
+            ("http://contoso.ghe.com", "not a host"),
+        ] {
+            let e = host(&format!("host = \"{given}\""))
+                .unwrap_err()
+                .to_string();
+            assert!(e.contains(says), "{given}: {e}");
+        }
+        let e = parse(
+            "[credentials.ado]\nkind = \"azure-devops-pat\"\ncommand = \"x\"\nhost = \"contoso.ghe.com\"\n",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            e.contains("`host` is not something a azure-devops-pat credential takes"),
             "{e}"
         );
     }

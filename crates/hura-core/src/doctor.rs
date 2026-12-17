@@ -699,8 +699,82 @@ pub fn run(backend: &dyn Backend, config: &Result<Config, config::Error>) -> Vec
     if let Ok(cfg) = config {
         checks.extend(check_azure(cfg.credentials()));
         checks.extend(check_github(cfg.credentials()));
+        if cfg.credentials().iter().any(|c| {
+            c.github_host()
+                .is_some_and(|h| h != crate::forge::GITHUB_HOST)
+        }) {
+            checks.extend(check_github_hosts(cfg.credentials(), &policies()));
+        }
     }
     checks
+}
+
+/// Every policy a session can be created with, shipped and your own, each
+/// with the global lists' rules beside its own, as every sandbox has them.
+fn policies() -> Vec<(String, Vec<sbx_client::RuleSpec>)> {
+    use crate::policy;
+    let lists = crate::endpoints::Lists::load()
+        .map(|l| l.rules())
+        .unwrap_or_default();
+    policy::TEMPLATES
+        .iter()
+        .map(|t| t.name.to_string())
+        .chain(policy::user_templates().into_iter().map(|t| t.name))
+        .filter_map(|name| {
+            let mut rules = policy::resolve(&name).ok()?.rules;
+            rules.extend(lists.iter().cloned());
+            Some((name, rules))
+        })
+        .collect()
+}
+
+/// Which policies open the host of each `github` credential that is not for
+/// github.com.
+///
+/// No shipped template opens a GHE.com host, so until a policy of your own
+/// does, a session given the credential is refused its clone. Said here as
+/// well as at create, since this is where a new credential gets looked at.
+fn check_github_hosts(
+    credentials: &[crate::credentials::Credential],
+    policies: &[(String, Vec<sbx_client::RuleSpec>)],
+) -> Vec<Check> {
+    credentials
+        .iter()
+        .filter_map(|c| Some((c, c.github_host()?)))
+        .filter(|(_, host)| *host != crate::forge::GITHUB_HOST)
+        .map(|(c, host)| {
+            let api = crate::forge::github_api_host(host);
+            let opening: Vec<&str> = policies
+                .iter()
+                .filter(|(_, rules)| {
+                    let reach = crate::policy::github_reach(rules, host, "owner", "repo");
+                    reach.git && reach.api
+                })
+                .map(|(name, _)| name.as_str())
+                .collect();
+            if opening.is_empty() {
+                Check::warn(
+                    "github",
+                    format!(
+                        "`{}` is for {host}, and no policy opens git there and {api}, so a \
+                         session given it is refused its clone",
+                        c.name
+                    ),
+                    format!(
+                        "add rules for {host}'s info/refs, git-upload-pack and git-receive-pack \
+                         paths and for {api} to a policy of your own in {}, as \
+                         docs/policy.md shows",
+                        crate::policy::user_dir().display()
+                    ),
+                )
+            } else {
+                Check::ok(
+                    "github",
+                    format!("`{}` ({host}): opened by {}", c.name, opening.join(", ")),
+                )
+            }
+        })
+        .collect()
 }
 
 /// Whether each `github` credential reaches git as well as the API.
@@ -712,10 +786,18 @@ pub fn run(backend: &dyn Backend, config: &Result<Config, config::Error>) -> Vec
 /// Username", which says nothing about why. Silent for a `command`, the
 /// usual case, since there is nothing to check without spending the token.
 fn check_github(credentials: &[crate::credentials::Credential]) -> Vec<Check> {
-    use crate::credentials::{Delivery, Kind, Source};
+    use crate::credentials::{Delivery, Source};
     credentials
         .iter()
-        .filter(|c| c.kind == Kind::GitHub && matches!(c.delivery, Delivery::Value(Source::Ref(_))))
+        .filter(|c| {
+            matches!(
+                c.delivery,
+                Delivery::GitHub {
+                    source: Source::Ref(_),
+                    ..
+                }
+            )
+        })
         .map(|c| {
             Check::warn(
                 "github",
@@ -962,5 +1044,73 @@ mod github_tests {
         assert_eq!(check.level, Level::Warn);
         assert!(check.detail.contains("`vault`"), "{}", check.detail);
         assert!(check.fix.as_deref().unwrap().contains("command"));
+    }
+
+    /// A credential for a GHE.com host is said with the policies that open
+    /// it, or warned about when none does; github.com's says nothing here.
+    #[test]
+    fn a_ghe_com_credential_is_said_with_the_policies_that_open_it() {
+        let shipped: Vec<(String, Vec<sbx_client::RuleSpec>)> = crate::policy::TEMPLATES
+            .iter()
+            .map(|t| {
+                (
+                    t.name.to_string(),
+                    crate::policy::parse(t.name, t.toml).unwrap(),
+                )
+            })
+            .collect();
+        let credentials = [
+            Credential::value("personal", Kind::GitHub, Source::Command("true".into())),
+            Credential::github("work", Source::Command("true".into()), "contoso.ghe.com"),
+        ];
+        let checks = check_github_hosts(&credentials, &shipped);
+        let [check] = checks.as_slice() else {
+            panic!(
+                "one line: {:?}",
+                checks.iter().map(|c| &c.detail).collect::<Vec<_>>()
+            );
+        };
+        assert_eq!(check.level, Level::Warn);
+        assert!(
+            check.detail.contains("`work` is for contoso.ghe.com"),
+            "{}",
+            check.detail
+        );
+        assert!(
+            check
+                .fix
+                .as_deref()
+                .unwrap()
+                .contains("api.contoso.ghe.com")
+        );
+
+        let mut with_own = shipped.clone();
+        with_own.push((
+            "webapp".into(),
+            crate::policy::parse(
+                "webapp",
+                r#"
+                [[rule]]
+                hosts = ["contoso.ghe.com:443"]
+                methods = ["GET"]
+                path = "/**/info/refs*"
+
+                [[rule]]
+                hosts = ["contoso.ghe.com:443"]
+                methods = ["POST"]
+                path = "/**/git-upload-pack"
+
+                [[rule]]
+                hosts = ["api.contoso.ghe.com:443"]
+                "#,
+            )
+            .unwrap(),
+        ));
+        let checks = check_github_hosts(&credentials, &with_own);
+        let [check] = checks.as_slice() else {
+            panic!();
+        };
+        assert_eq!(check.level, Level::Ok);
+        assert_eq!(check.detail, "`work` (contoso.ghe.com): opened by webapp");
     }
 }

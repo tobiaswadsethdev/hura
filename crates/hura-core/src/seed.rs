@@ -1356,6 +1356,27 @@ mkdir -p "$dest/.git"
         );
     }
 
+    /// A repository on a GHE.com host is GitHub's, so its clone sends the same
+    /// Basic placeholder, which the credential for that host stands behind,
+    /// to the host as the secret names it.
+    #[test]
+    fn seeding_a_ghe_com_repo_sends_the_github_basic_header() {
+        let s = Session::new(
+            "x".into(),
+            "https://Contoso.ghe.com/contoso/webapp.git".into(),
+            "t".into(),
+        );
+        let script = detached_script(&sandboxed(), &s, true, &Effort::default());
+        assert!(
+            script.contains("Authorization: Basic $HURA_GITHUB_BASIC"),
+            "{script}"
+        );
+        assert!(
+            script.contains("'https://contoso.ghe.com/contoso/webapp.git'"),
+            "{script}"
+        );
+    }
+
     #[test]
     fn meta_write_command_is_idempotent_and_quoted() {
         let cmd = meta_write_command(r#"{"a":"it's"}"#, &Paths::in_sandbox());

@@ -26,6 +26,14 @@
 //! a GitHub service hura does not use, `gh` reads it before `GITHUB_TOKEN`,
 //! and with no secret behind it `gh` went out unauthenticated.
 //!
+//! A GitHub credential is for one host, github.com unless its config names a
+//! GitHub Enterprise Cloud one (`host = "octo.ghe.com"`). The Basic form goes
+//! to that host and the token as it is to its API host, `api.octo.ghe.com`.
+//! `gh` reads `GH_TOKEN` for any `ghe.com` host, but only recognises a
+//! repository's remote there when `GH_HOST` names it (measured: with the token
+//! alone it said no remote pointed to a known GitHub host), so a credential
+//! for another host than github.com sets that too.
+//!
 //! Three kinds have no fixed hosts, because what they reach is the repository's
 //! business rather than hura's, and the config file names it:
 //!
@@ -104,15 +112,13 @@ impl Kind {
     }
 
     /// The hosts whose requests carry the value behind [`Kind::env`]. Empty
-    /// for the kinds whose hosts the config file names. GitHub's git host is
-    /// not here: it takes the token in another form, under a placeholder of
-    /// its own (see [`GITHUB_BASIC_ENV`]).
+    /// for the kinds whose hosts the config file names, and for GitHub, whose
+    /// hosts are the credential's own (see [`Delivery::GitHub`]).
     pub fn hosts(self) -> &'static [&'static str] {
         match self {
             Kind::ClaudeOauth => &["api.anthropic.com", "platform.claude.com"],
             Kind::AzureDevOpsPat => &["dev.azure.com"],
-            Kind::GitHub => &["api.github.com"],
-            Kind::AzureCli | Kind::NugetFeed | Kind::DockerRegistry => &[],
+            Kind::GitHub | Kind::AzureCli | Kind::NugetFeed | Kind::DockerRegistry => &[],
         }
     }
 
@@ -158,8 +164,11 @@ pub const GITHUB_BASIC_ENV: &str = "HURA_GITHUB_BASIC";
 /// puts its API placeholder here as well.
 const GH_TOKEN_ENV: &str = "GH_TOKEN";
 
-/// Where GitHub serves git over HTTPS, the one host the Basic form goes to.
-const GITHUB_GIT_HOSTS: [&str; 1] = ["github.com"];
+/// The variable that tells `gh` which host it works against. Set for a
+/// credential for a GHE.com host: without it `gh` takes a remote there for an
+/// unknown host and refuses to work in the clone (measured, gh 2.102), and
+/// with it, it reads the token from `GH_TOKEN` and calls `api.NAME.ghe.com`.
+const GH_HOST_ENV: &str = "GH_HOST";
 
 /// The user GitHub's git endpoints are given the token with. Any user works
 /// with a personal access token (measured: this, an empty one, and the
@@ -223,8 +232,16 @@ pub struct Resource {
 /// the kinds beyond their names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Delivery {
-    /// One value, to the kind's own hosts: the agent's and the forges'.
+    /// One value, to the kind's own hosts: the agent's and Azure DevOps'.
     Value(Source),
+    /// A GitHub token, for git on `host` and for its API.
+    GitHub {
+        source: Source,
+        /// Where its git is: `github.com`, or a GitHub Enterprise Cloud host,
+        /// `octo.ghe.com`. Its API host follows from it
+        /// ([`crate::forge::github_api_host`]).
+        host: String,
+    },
     /// A NuGet feed's password, to the hosts the feed is served from.
     Feed {
         source: Source,
@@ -306,13 +323,39 @@ pub fn docker_auth_config<'a>(
 
 impl Credential {
     /// A credential of one of the kinds that carry a single value to their
-    /// own hosts.
+    /// own hosts. A GitHub one is for github.com; [`Self::github`] names
+    /// another host.
     pub fn value(name: &str, kind: Kind, source: Source) -> Credential {
+        if kind == Kind::GitHub {
+            return Credential::github(name, source, crate::forge::GITHUB_HOST);
+        }
         Credential {
             name: name.to_string(),
             kind,
             delivery: Delivery::Value(source),
             refresh: None,
+        }
+    }
+
+    /// A GitHub credential for git on `host`.
+    pub fn github(name: &str, source: Source, host: &str) -> Credential {
+        Credential {
+            name: name.to_string(),
+            kind: Kind::GitHub,
+            delivery: Delivery::GitHub {
+                source,
+                host: host.to_ascii_lowercase(),
+            },
+            refresh: None,
+        }
+    }
+
+    /// The git host a GitHub credential is for, and `None` for every other
+    /// kind.
+    pub fn github_host(&self) -> Option<&str> {
+        match &self.delivery {
+            Delivery::GitHub { host, .. } => Some(host),
+            _ => None,
         }
     }
 
@@ -328,31 +371,50 @@ impl Credential {
         match &self.delivery {
             Delivery::Value(source) => {
                 let placeholder = format!("{}{}", self.kind.prefix(), fresh());
-                let mut grant = Grant {
+                Grant {
                     env: vec![(self.kind.env().to_string(), placeholder.clone())],
                     secrets: vec![self.value_secret(sandbox, source, &placeholder)],
                     registries: Vec::new(),
+                }
+            }
+            Delivery::GitHub { source, host } => {
+                let placeholder = format!("{}{}", self.kind.prefix(), fresh());
+                let mut grant = Grant {
+                    env: vec![
+                        (self.kind.env().to_string(), placeholder.clone()),
+                        (GH_TOKEN_ENV.to_string(), placeholder.clone()),
+                    ],
+                    // The token as it is, for the API, which `gh` sends as a
+                    // bearer.
+                    secrets: vec![SecretSpec {
+                        sandbox: sandbox.to_string(),
+                        hosts: vec![crate::forge::github_api_host(host)],
+                        env: self.kind.env().to_string(),
+                        source: match source {
+                            Source::Command(cmd) => SecretSource::Command(cmd.clone()),
+                            Source::Ref(r) => SecretSource::Ref(r.clone()),
+                        },
+                        placeholder: Some(placeholder),
+                        refresh: self.refresh.clone(),
+                    }],
+                    registries: Vec::new(),
                 };
-                if self.kind == Kind::GitHub {
-                    grant
-                        .env
-                        .push((GH_TOKEN_ENV.to_string(), placeholder.clone()));
+                if host != crate::forge::GITHUB_HOST {
+                    grant.env.push((GH_HOST_ENV.to_string(), host.clone()));
                 }
                 // Git's form of a GitHub token. Only from a command, which can
                 // be wrapped to store the encoding: a reference names one
                 // stored value, and that is already the API's. Without it git
                 // sends no header at all, which still clones a public
                 // repository; `hurad doctor` says what to write instead.
-                if self.kind == Kind::GitHub
-                    && let Source::Command(_) = source
-                {
+                if let Source::Command(_) = source {
                     let basic = format!("{}{}", self.kind.prefix(), fresh());
                     grant
                         .env
                         .push((GITHUB_BASIC_ENV.to_string(), basic.clone()));
                     grant.secrets.push(SecretSpec {
                         sandbox: sandbox.to_string(),
-                        hosts: GITHUB_GIT_HOSTS.iter().map(|h| (*h).to_string()).collect(),
+                        hosts: vec![host.clone()],
                         env: GITHUB_BASIC_ENV.to_string(),
                         source: login_source(source, GITHUB_GIT_USER),
                         placeholder: Some(basic),
@@ -447,9 +509,8 @@ impl Credential {
     /// The secret for a single-value kind, under `placeholder`.
     ///
     /// The value is what the proxy writes over the placeholder, so it has to
-    /// be what belongs in the header. Claude and GitHub tokens go in as they
-    /// are (git's form of a GitHub token is a second secret, made in
-    /// [`Self::grant_with`]). An Azure DevOps PAT is HTTP Basic with the token as the password
+    /// be what belongs in the header. A Claude token goes in as it is. An
+    /// Azure DevOps PAT is HTTP Basic with the token as the password
     /// and an empty user, `base64(":" + pat)`: from a command, the command is
     /// wrapped so the runtime stores that form, and the sandbox sends
     /// `Authorization: Basic <placeholder>`. A reference cannot be wrapped,
@@ -791,6 +852,62 @@ mod tests {
         let encoded = sh(wrapped);
         let decoded = sh(&format!("printf %s {} | base64 -d", sh_quote(&encoded)));
         assert_eq!(decoded, "x-access-token:github_pat_it's");
+    }
+
+    /// A credential for a GHE.com host is the same two secrets, sent to that
+    /// host and to its own API host instead of github.com's, and it tells
+    /// `gh` which host it works against.
+    #[test]
+    fn a_ghe_com_credential_goes_to_its_host_and_its_api_host() {
+        let c = Credential::github(
+            "work",
+            Source::Command("gh auth token --hostname contoso.ghe.com".into()),
+            "Contoso.ghe.com",
+        );
+        assert_eq!(c.github_host(), Some("contoso.ghe.com"));
+        let grant = c.grant_with("hura-a", &mut counter());
+        assert_eq!(
+            grant.env,
+            [
+                ("GITHUB_TOKEN".to_string(), "hura-cred-r1".to_string()),
+                ("GH_TOKEN".to_string(), "hura-cred-r1".to_string()),
+                ("GH_HOST".to_string(), "contoso.ghe.com".to_string()),
+                ("HURA_GITHUB_BASIC".to_string(), "hura-cred-r2".to_string()),
+            ]
+        );
+        let [api, git] = grant.secrets.as_slice() else {
+            panic!("two secrets: {grant:?}");
+        };
+        assert_eq!(api.hosts, ["api.contoso.ghe.com"]);
+        assert_eq!(api.env, "GITHUB_TOKEN");
+        assert_eq!(api.placeholder.as_deref(), Some("hura-cred-r1"));
+        assert_eq!(git.hosts, ["contoso.ghe.com"]);
+        assert_eq!(git.env, "HURA_GITHUB_BASIC");
+        assert_eq!(git.placeholder.as_deref(), Some("hura-cred-r2"));
+        let SecretSource::Command(wrapped) = &git.source else {
+            panic!("a command stays a command");
+        };
+        assert!(
+            wrapped.starts_with("printf '%s:%s' 'x-access-token' "),
+            "{wrapped}"
+        );
+
+        // github.com's own is what it always was: no GH_HOST, and the
+        // credential a plain `value` makes.
+        let plain = Credential::value("gh", Kind::GitHub, Source::Command("true".into()));
+        assert_eq!(plain.github_host(), Some("github.com"));
+        assert!(
+            !plain
+                .grant_with("s", &mut counter())
+                .env
+                .iter()
+                .any(|(k, _)| k == "GH_HOST")
+        );
+        assert_eq!(
+            Credential::value("ado", Kind::AzureDevOpsPat, Source::Command("true".into()))
+                .github_host(),
+            None
+        );
     }
 
     /// A reference names one stored value, which cannot be both forms, so it

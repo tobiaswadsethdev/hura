@@ -463,6 +463,71 @@ pub fn host_matches(resource: &str, endpoint: &str) -> bool {
     host == pattern
 }
 
+/// The runtime's path globs as its documentation states them: `**` any
+/// number of segments, `*` anything within one.
+pub fn path_matches(pattern: &str, path: &str) -> bool {
+    fn go(p: &[u8], s: &[u8]) -> bool {
+        match (p.first(), s.first()) {
+            (None, None) => true,
+            (Some(b'*'), _) if p.get(1) == Some(&b'*') => {
+                (0..=s.len()).any(|i| go(&p[2..], &s[i..]))
+            }
+            (Some(b'*'), _) => (0..=s.len())
+                .take_while(|&i| i == 0 || s[i - 1] != b'/')
+                .any(|i| go(&p[1..], &s[i..])),
+            (Some(a), Some(b)) if a == b => go(&p[1..], &s[1..]),
+            _ => false,
+        }
+    }
+    go(pattern.as_bytes(), path.as_bytes())
+}
+
+/// Whether `rules` let one request through: `method` on `path` at
+/// `endpoint`, `host:port`. A deny that covers it outranks every allow, as in
+/// the runtime.
+pub fn allows(rules: &[RuleSpec], endpoint: &str, method: &str, path: &str) -> bool {
+    let covers = |r: &RuleSpec| {
+        r.resources.iter().any(|h| host_matches(h, endpoint))
+            && (r.methods.is_empty() || r.methods.iter().any(|m| m.eq_ignore_ascii_case(method)))
+            && r.path.as_deref().is_none_or(|p| path_matches(p, path))
+    };
+    !rules
+        .iter()
+        .any(|r| r.decision == Decision::Deny && covers(r))
+        && rules
+            .iter()
+            .any(|r| r.decision == Decision::Allow && covers(r))
+}
+
+/// What a set of rules lets a session do on a GitHub host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GitHubReach {
+    /// A fetch: the first request of a clone, and the one that carries the
+    /// pack. A push is a policy's own business: readonly-explore leaves it
+    /// out on purpose.
+    pub git: bool,
+    /// `gh`: a REST call about the repository, and a GraphQL query, on the
+    /// host's API host.
+    pub api: bool,
+}
+
+/// What `rules` open of the GitHub host `host` for `org/repo`.
+pub fn github_reach(rules: &[RuleSpec], host: &str, org: &str, repo: &str) -> GitHubReach {
+    let git = format!("{host}:443");
+    let api = format!("{}:443", crate::forge::github_api_host(host));
+    GitHubReach {
+        git: allows(rules, &git, "GET", &format!("/{org}/{repo}.git/info/refs"))
+            && allows(
+                rules,
+                &git,
+                "POST",
+                &format!("/{org}/{repo}.git/git-upload-pack"),
+            ),
+        api: allows(rules, &api, "GET", &format!("/repos/{org}/{repo}"))
+            && allows(rules, &api, "POST", "/graphql"),
+    }
+}
+
 impl View {
     pub fn of(rules: Vec<Rule>, template: Option<&str>, lists: &Lists) -> Self {
         let (watch, mut rules): (Vec<Rule>, Vec<Rule>) = rules.into_iter().partition(|r| r.watch);
@@ -878,27 +943,66 @@ mod tests {
                     .iter()
                     .any(|h| h == host || h == &format!("{host}:443"))
                 && (r.methods.is_empty() || r.methods.iter().any(|m| m == method))
-                && r.path.as_deref().is_none_or(|p| glob(p, path))
+                && r.path.as_deref().is_none_or(|p| path_matches(p, path))
         })
     }
 
-    /// The runtime's path globs, enough for these tests: `**` any number of
-    /// segments, `*` within one.
-    fn glob(pattern: &str, path: &str) -> bool {
-        fn go(p: &[u8], s: &[u8]) -> bool {
-            match (p.first(), s.first()) {
-                (None, None) => true,
-                (Some(b'*'), _) if p.get(1) == Some(&b'*') => {
-                    (0..=s.len()).any(|i| go(&p[2..], &s[i..]))
-                }
-                (Some(b'*'), _) => (0..=s.len())
-                    .take_while(|&i| i == 0 || s[i - 1] != b'/')
-                    .any(|i| go(&p[1..], &s[i..])),
-                (Some(a), Some(b)) if a == b => go(&p[1..], &s[1..]),
-                _ => false,
-            }
+    /// A GHE.com host is opened by rules of its own, which no shipped
+    /// template has: each says what git and `gh` need there, and a deny of the
+    /// whole host closes what a rule for its paths opened.
+    #[test]
+    fn says_what_a_policy_opens_of_a_github_host() {
+        let host = "contoso.ghe.com";
+        for name in ["readonly-explore", "feature-work", "net-open"] {
+            let rules = parse(name, find(name).unwrap().toml).unwrap();
+            assert_eq!(
+                github_reach(&rules, host, "contoso", "webapp"),
+                GitHubReach {
+                    git: false,
+                    api: false
+                },
+                "{name}"
+            );
+            assert!(
+                github_reach(&rules, "github.com", "octocat", "Hello-World").git,
+                "{name} opens github.com's git"
+            );
         }
-        go(pattern.as_bytes(), path.as_bytes())
+        let own = r#"
+            [[rule]]
+            hosts = ["contoso.ghe.com:443"]
+            methods = ["GET"]
+            path = "/**/info/refs*"
+
+            [[rule]]
+            hosts = ["contoso.ghe.com:443"]
+            methods = ["POST"]
+            path = "/**/git-upload-pack"
+
+            [[rule]]
+            hosts = ["api.contoso.ghe.com:443"]
+        "#;
+        let rules = parse("own", own).unwrap();
+        assert_eq!(
+            github_reach(&rules, host, "contoso", "webapp"),
+            GitHubReach {
+                git: true,
+                api: true
+            }
+        );
+        // Another enterprise's host is not this one's.
+        assert!(!github_reach(&rules, "other.ghe.com", "o", "r").git);
+        // Git without the pack is no fetch.
+        let refs_only = parse("refs", &own.replace("git-upload-pack", "nothing")).unwrap();
+        assert!(!github_reach(&refs_only, host, "contoso", "webapp").git);
+        // A deny outranks the allows.
+        let denied = parse(
+            "denied",
+            &format!("{own}\n[[rule]]\nhosts = [\"api.contoso.ghe.com\"]\ndecision = \"deny\"\n"),
+        )
+        .unwrap();
+        let reach = github_reach(&denied, host, "contoso", "webapp");
+        assert!(reach.git && !reach.api, "{reach:?}");
     }
 
     /// readonly-explore has to actually deny what it claims to: no model API,

@@ -5,6 +5,13 @@
 //! the repo URL rather than configured, because the URL is the one thing a
 //! session always has and cannot be wrong about.
 //!
+//! GitHub is github.com and GitHub Enterprise Cloud with data residency, where
+//! an enterprise has a host of its own under `ghe.com` (`NAME.ghe.com`). The
+//! git endpoints there have github.com's paths, and the API is a host of its
+//! own, `api.NAME.ghe.com`, as `api.github.com` is github.com's (measured with
+//! `gh` against one on 2026-12-17). A GitHub Enterprise Server's host cannot
+//! be told from its URL, so it is not recognised here.
+//!
 //! Azure DevOps is the awkward one. `dev.azure.com` serves the git endpoints
 //! and the REST API from a single host, its paths carry a *project* between the
 //! organisation and the repository, and the URL the web UI hands you has the
@@ -113,6 +120,37 @@ impl std::fmt::Display for Forge {
     }
 }
 
+/// Where GitHub serves git for everyone: the host a `github` credential is for
+/// unless its config says otherwise.
+pub const GITHUB_HOST: &str = "github.com";
+
+/// Whether `host` is a GitHub Enterprise Cloud host with data residency:
+/// exactly one label under `ghe.com`, such as `octo.ghe.com`. `ghe.com`
+/// itself is GitHub's site about the product, and a deeper name, such as
+/// `api.octo.ghe.com`, is a service of one, not a place git is served from.
+pub fn is_ghe_com(host: &str) -> bool {
+    host.to_ascii_lowercase()
+        .strip_suffix(".ghe.com")
+        .is_some_and(|label| {
+            !label.is_empty()
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        })
+}
+
+/// Whether git on `host` is GitHub's: github.com, or a GHE.com host.
+pub fn is_github_host(host: &str) -> bool {
+    host.eq_ignore_ascii_case(GITHUB_HOST) || is_ghe_com(host)
+}
+
+/// The host GitHub's REST and GraphQL APIs answer on for git on `host`:
+/// `api.github.com` for github.com, and `api.NAME.ghe.com` for `NAME.ghe.com`.
+/// What `gh` talks to, so what a token for the API is sent to.
+pub fn github_api_host(host: &str) -> String {
+    format!("api.{}", host.to_ascii_lowercase())
+}
+
 /// A parsed remote: enough to clone it, push to it, and open a pull request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Remote {
@@ -134,7 +172,10 @@ pub enum Error {
          Use the HTTPS URL for the same repository instead."
     )]
     Ssh(String),
-    #[error("could not tell which git host `{0}` is; hura knows github.com and dev.azure.com")]
+    #[error(
+        "could not tell which git host `{0}` is; hura knows github.com, NAME.ghe.com and \
+         dev.azure.com"
+    )]
     UnknownHost(String),
     #[error("`{url}` is missing the {missing} part of a {forge} repository path")]
     Incomplete {
@@ -142,6 +183,17 @@ pub enum Error {
         missing: &'static str,
         forge: Forge,
     },
+}
+
+/// Whether `url` is git's scp-like SSH form, `user@host:path`: no scheme, and
+/// a user and a colon before the first slash.
+fn is_scp_like(url: &str) -> bool {
+    if url.contains("://") {
+        return false;
+    }
+    let head = url.split('/').next().unwrap_or(url);
+    head.split_once('@')
+        .is_some_and(|(_, rest)| rest.contains(':'))
 }
 
 impl Remote {
@@ -158,8 +210,10 @@ impl Remote {
     pub fn parse(url: &str) -> Result<Self, Error> {
         let url = url.trim();
 
-        // scp-like SSH remotes have no scheme and a colon before the path.
-        if url.starts_with("git@") || url.starts_with("ssh://") {
+        // scp-like SSH remotes have no scheme and a colon before the path. The
+        // user is `git` on github.com and Azure DevOps, and the enterprise's
+        // own name on GHE.com (`octo@octo.ghe.com:owner/repo`), so any user.
+        if url.starts_with("ssh://") || is_scp_like(url) {
             return Err(Error::Ssh(url.to_string()));
         }
 
@@ -243,7 +297,15 @@ impl Remote {
             });
         }
 
-        if host == "github.com" || host == "www.github.com" {
+        let host = host.to_ascii_lowercase();
+        let github = if host == GITHUB_HOST || host == "www.github.com" {
+            Some(GITHUB_HOST.to_string())
+        } else if is_ghe_com(&host) {
+            Some(host.clone())
+        } else {
+            None
+        };
+        if let Some(host) = github {
             let mut it = segments.iter();
             let owner = it.next().ok_or_else(|| Error::Incomplete {
                 url: url.to_string(),
@@ -255,9 +317,23 @@ impl Remote {
                 missing: "repository",
                 forge: Forge::GitHub,
             })?;
+            // A GHE.com host lower-cased in the URL git is given too, since it
+            // is what the credential's secret is bound to. github.com's is
+            // left as it was written.
+            let clone_url = if is_ghe_com(&host) {
+                let port = host_port.split_once(':').map_or("", |(_, p)| p);
+                let port = if port.is_empty() {
+                    String::new()
+                } else {
+                    format!(":{port}")
+                };
+                format!("{scheme}://{host}{port}/{}", segments.join("/"))
+            } else {
+                clone_url
+            };
             return Ok(Remote {
                 forge: Forge::GitHub,
-                host: "github.com".to_string(),
+                host,
                 org: (*owner).to_string(),
                 project: None,
                 repo: strip_git(repo),
@@ -374,6 +450,62 @@ mod tests {
         }
     }
 
+    /// GitHub Enterprise Cloud with data residency: an enterprise's own host
+    /// under `ghe.com`, with github.com's paths. The host is kept, since it is
+    /// where git is sent and what picks the credential.
+    #[test]
+    fn parses_a_ghe_com_host_as_github() {
+        for url in [
+            "https://contoso.ghe.com/contoso/webapp.git",
+            "https://contoso.ghe.com/contoso/webapp",
+            "https://CONTOSO.ghe.com/contoso/webapp/",
+            "https://someone@contoso.ghe.com/contoso/webapp.git",
+        ] {
+            let r = Remote::parse(url).unwrap();
+            assert_eq!(r.forge, Forge::GitHub, "{url}");
+            assert_eq!(r.host, "contoso.ghe.com", "{url}");
+            assert_eq!(r.org, "contoso");
+            assert_eq!(r.repo, "webapp", "{url}");
+            assert_eq!(r.project, None);
+            assert!(
+                r.clone_url
+                    .starts_with("https://contoso.ghe.com/contoso/webapp"),
+                "{url}: {}",
+                r.clone_url
+            );
+        }
+        assert_eq!(github_api_host("contoso.ghe.com"), "api.contoso.ghe.com");
+        assert_eq!(github_api_host(GITHUB_HOST), "api.github.com");
+        // github.com's host is still github.com, however it was written.
+        let r = Remote::parse("https://www.github.com/o/r").unwrap();
+        assert_eq!(r.host, "github.com");
+    }
+
+    /// One label under `ghe.com` and nothing else: not GitHub's own site, not
+    /// a service host of an enterprise's, and not a look-alike that merely
+    /// contains the name.
+    #[test]
+    fn only_one_label_under_ghe_com_is_an_enterprise_host() {
+        for host in ["contoso.ghe.com", "CONTOSO.GHE.COM", "my-org2.ghe.com"] {
+            assert!(is_ghe_com(host), "{host}");
+            assert!(is_github_host(host), "{host}");
+        }
+        for host in [
+            "ghe.com",
+            ".ghe.com",
+            "api.contoso.ghe.com",
+            "contoso.ghe.com.example.io",
+            "contosoghe.com",
+            "-contoso.ghe.com",
+            "github.example.com",
+        ] {
+            assert!(!is_ghe_com(host), "{host}");
+            assert!(!is_github_host(host), "{host}");
+        }
+        assert!(is_github_host("github.com"));
+        assert!(is_github_host("GitHub.com"));
+    }
+
     /// `_git` is the landmark, not a position. An organisation, project or repo
     /// can be named anything, including `_git`-adjacent things, and counting
     /// segments from the left breaks on the no-project form.
@@ -410,6 +542,8 @@ mod tests {
             "git@github.com:octocat/Hello-World.git",
             "git@ssh.dev.azure.com:v3/contoso/MyProject/MyRepo",
             "ssh://git@ssh.dev.azure.com/v3/contoso/P/R",
+            // GHE.com's SSH user is the enterprise's name, not `git`.
+            "contoso@contoso.ghe.com:contoso/webapp.git",
         ] {
             let e = Remote::parse(url).unwrap_err();
             assert!(matches!(e, Error::Ssh(_)), "{url} -> {e:?}");
@@ -419,9 +553,19 @@ mod tests {
 
     #[test]
     fn unknown_hosts_and_incomplete_paths_are_rejected() {
+        for url in [
+            "https://gitlab.com/o/r",
+            // A GitHub Enterprise Server cannot be told from its URL.
+            "https://github.example.com/o/r",
+        ] {
+            assert!(
+                matches!(Remote::parse(url), Err(Error::UnknownHost(_))),
+                "{url}"
+            );
+        }
         assert!(matches!(
-            Remote::parse("https://gitlab.com/o/r"),
-            Err(Error::UnknownHost(_))
+            Remote::parse("https://contoso.ghe.com/onlyowner"),
+            Err(Error::Incomplete { .. })
         ));
         assert!(matches!(
             Remote::parse("https://github.com/onlyowner"),
