@@ -115,7 +115,7 @@ extension TrackerLink {
     /// otherwise read from its tracker.
     public func pull(in inbox: Inbox?, tracker: StoredTracker) async throws -> PullRequestSummary? {
         guard case let .pull(name, _, repo, id) = self else { return nil }
-        if let row = inbox?.pulls.first(where: {
+        if let row = ((inbox?.pulls ?? []) + (inbox?.others ?? [])).first(where: {
             $0.tracker == name && $0.id == id && $0.repo.lowercased() == repo.lowercased()
         }) {
             return row

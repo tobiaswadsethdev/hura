@@ -255,6 +255,11 @@ public struct PullTicket: Codable, Equatable, Hashable, Sendable {
 public struct Inbox: Codable, Equatable, Sendable {
     public var tasks: [TrackerTask]
     public var pulls: [PullRequestSummary]
+    /// Everybody else's open pull requests, where a tracker reads one
+    /// repository, a GitHub host of its own or an Azure DevOps project.
+    /// Never one in `pulls`, never counted and never a notification: none of
+    /// them is yours. Missing from a hura cloud from before there were any.
+    public var others: [PullRequestSummary]
     public var warnings: [String]
     /// The trackers whose tickets were read.
     public var read: [String]
@@ -263,19 +268,31 @@ public struct Inbox: Codable, Equatable, Sendable {
     public var filtersRead: [FilterRead]
 
     enum CodingKeys: String, CodingKey {
-        case tasks, pulls, warnings, read
+        case tasks, pulls, others, warnings, read
         case pullsRead = "pulls_read"
         case filtersRead = "filters_read"
     }
 
-    public init(tasks: [TrackerTask] = [], pulls: [PullRequestSummary] = [], warnings: [String] = [], read: [String] = [],
-                pullsRead: [String] = [], filtersRead: [FilterRead] = []) {
+    public init(tasks: [TrackerTask] = [], pulls: [PullRequestSummary] = [], others: [PullRequestSummary] = [],
+                warnings: [String] = [], read: [String] = [], pullsRead: [String] = [], filtersRead: [FilterRead] = []) {
         self.tasks = tasks
         self.pulls = pulls
+        self.others = others
         self.warnings = warnings
         self.read = read
         self.pullsRead = pullsRead
         self.filtersRead = filtersRead
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tasks = try c.decode([TrackerTask].self, forKey: .tasks)
+        pulls = try c.decode([PullRequestSummary].self, forKey: .pulls)
+        others = try c.decodeIfPresent([PullRequestSummary].self, forKey: .others) ?? []
+        warnings = try c.decode([String].self, forKey: .warnings)
+        read = try c.decode([String].self, forKey: .read)
+        pullsRead = try c.decode([String].self, forKey: .pullsRead)
+        filtersRead = try c.decode([FilterRead].self, forKey: .filtersRead)
     }
 }
 
@@ -695,7 +712,7 @@ public struct PullFiles: Codable, Equatable, Sendable {
 }
 
 /// One commit on a pull request's branch (`PullCommit`).
-public struct PullCommit: Codable, Equatable, Identifiable, Sendable {
+public struct PullCommit: Codable, Hashable, Identifiable, Sendable {
     public var sha: String
     /// The message's first line.
     public var title: String
@@ -842,6 +859,13 @@ extension TrackerCore {
 
     public static func pullFiles(_ t: StoredTracker, repo: String, id: String) async throws -> PullFiles {
         try decode(try await call("pull_files", ["tracker": .string(t.source.name), "repo": .string(repo), "id": .string(id)]), as: PullFiles.self)
+    }
+
+    /// What a run of its commits changes, `from` to `to` (the same one for a
+    /// single commit), measured from the commit before `from`.
+    public static func pullCommitFiles(_ t: StoredTracker, repo: String, id: String, from: String, to: String) async throws -> PullFiles {
+        try decode(try await call("pull_commit_files", ["tracker": .string(t.source.name), "repo": .string(repo), "id": .string(id),
+                                                        "from": .string(from), "to": .string(to)]), as: PullFiles.self)
     }
 
     /// Its commits, oldest first.

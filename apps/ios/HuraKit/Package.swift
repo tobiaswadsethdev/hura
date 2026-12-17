@@ -9,7 +9,12 @@ let package = Package(
         .library(name: "HuraKit", targets: ["HuraKit"]),
     ],
     targets: [
-        .target(name: "HuraKit"),
+        // highlight.js, for colouring code: its script and its licence.
+        .target(name: "HuraKit", resources: [
+            .copy("Syntax/highlight.min.js"),
+            .copy("Syntax/highlight.js-LICENSE.md"),
+            .copy("Syntax/highlight.js-NOTICE.txt"),
+        ]),
         .testTarget(name: "HuraKitTests", dependencies: ["HuraKit"]),
     ]
 )

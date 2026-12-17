@@ -21,8 +21,8 @@ struct MarkdownText: View {
                     SelectableText(Self.attributed(h), style: level <= 2 ? .title3 : .headline,
                                    weight: level <= 2 ? .semibold : nil)
                         .padding(.top, 4)
-                case let .code(c):
-                    CodeBlock(text: c, copyable: true)
+                case let .code(c, language):
+                    CodeBlock(text: c, language: language, copyable: true)
                 case let .table(rows):
                     TableView(rows: rows)
                 case let .image(alt, src):
@@ -64,7 +64,8 @@ struct MarkdownText: View {
     enum Segment: Equatable {
         case prose(String)
         case heading(Int, String)
-        case code(String)
+        /// Its text, and the language its fence names, if any: ```swift.
+        case code(String, language: String? = nil)
         case table([[String]])
         /// `![alt](src)` on a line of its own.
         case image(alt: String, src: String)
@@ -76,6 +77,7 @@ struct MarkdownText: View {
         var out: [Segment] = []
         var prose: [String] = [], code: [String] = []
         var inCode = false
+        var language: String?
         func flushProse() {
             let p = prose.joined(separator: "\n").trimmingCharacters(in: .newlines)
             if !p.isEmpty { out.append(.prose(p)) }
@@ -110,10 +112,11 @@ struct MarkdownText: View {
             }
             if trimmed.hasPrefix("```") {
                 if inCode {
-                    out.append(.code(code.joined(separator: "\n")))
+                    out.append(.code(code.joined(separator: "\n"), language: language))
                     code = []
                 } else {
                     flushProse()
+                    language = trimmed.dropFirst(3).split(separator: " ").first.map { $0.lowercased() }
                 }
                 inCode.toggle()
             } else if inCode {
@@ -122,7 +125,7 @@ struct MarkdownText: View {
                 prose.append(line)
             }
         }
-        if inCode { out.append(.code(code.joined(separator: "\n"))) }
+        if inCode { out.append(.code(code.joined(separator: "\n"), language: language)) }
         flushProse()
         return out
     }
@@ -168,14 +171,24 @@ struct MarkdownText: View {
 
 struct CodeBlock: View {
     let text: String
+    /// What its fence says it is, to colour it as: never guessed, since a
+    /// guess at a few lines is often a wrong one.
+    var language: String?
     /// A button in the corner that copies it whole, for code in a reply:
     /// what the agent shows in a block is usually something to paste.
     var copyable = false
     @State private var copied = false
+    /// Its lines' runs, once highlight.js has them, and the text they are of.
+    @State private var coloured: (text: String, lines: [[Syntax.Run]])?
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            Text(text)
+            shown
+                .task(id: [text, language ?? ""]) {
+                    guard let language else { return }
+                    let text = text
+                    if let lines = await Syntax.shared.lines(text, language: language) { coloured = (text, lines) }
+                }
                 .font(.system(.footnote, design: .monospaced))
                 .textSelection(.enabled)
                 .padding(10)
@@ -210,6 +223,20 @@ struct CodeBlock: View {
                 }
             }
         }
+    }
+}
+
+extension CodeBlock {
+    /// Coloured once it can be, and plain until then, or where the text has
+    /// moved on from what was coloured (a reply still being written).
+    private var shown: Text {
+        guard let coloured, coloured.text == text else { return Text(text) }
+        var out = AttributedString()
+        for (n, line) in coloured.lines.enumerated() {
+            if n > 0 { out.append(AttributedString("\n")) }
+            out.append(AttributedString(line))
+        }
+        return Text(out)
     }
 }
 
