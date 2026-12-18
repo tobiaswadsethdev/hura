@@ -10,7 +10,8 @@
 //
 // Most of the defaults have Shift because the plain Ctrl letters are
 // readline's in a terminal: Ctrl+F forward a character, Ctrl+B back, Ctrl+T
-// transpose.
+// transpose. Find is Ctrl+F all the same, as everywhere else, and leaves a
+// terminal its own (`Find.tsx`).
 
 import { useEffect, useState } from "react";
 
@@ -18,6 +19,7 @@ export const MAC = navigator.platform.toLowerCase().includes("mac");
 
 export const COMMANDS = {
   palette: { label: "Command Palette", combo: "Mod+K" },
+  find: { label: "Find in This View", combo: "Mod+F" },
   search: { label: "Search Conversations", combo: "Mod+Shift+F" },
   tickets: { label: "Tickets and Pull Requests", combo: "Mod+Shift+T" },
   sidebar: { label: "Show or Hide the Sidebar", combo: "" },

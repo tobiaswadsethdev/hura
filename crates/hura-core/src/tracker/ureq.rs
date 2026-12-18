@@ -33,6 +33,10 @@ impl Ureq {
 
 impl Transport for Ureq {
     fn send(&self, r: &HttpRequest) -> Result<(u16, Vec<u8>), String> {
+        self.send_located(r).map(|(status, body, _)| (status, body))
+    }
+
+    fn send_located(&self, r: &HttpRequest) -> Result<(u16, Vec<u8>, Option<String>), String> {
         let timeout = Duration::from_secs(r.timeout);
         let mut builder = ureq::http::Request::builder()
             .method(r.method.as_str())
@@ -55,6 +59,13 @@ impl Transport for Ureq {
             .run(request)
             .map_err(|e| format!("the request failed: {e}"))?;
         let status = response.status().as_u16();
+        // Only there when a redirect was not followed: `without_redirects`.
+        let location = (300..400)
+            .contains(&status)
+            .then(|| response.headers().get("location"))
+            .flatten()
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
         // One byte past the limit, so that too large is told from just right.
         let mut body = Vec::new();
         response
@@ -63,7 +74,7 @@ impl Transport for Ureq {
             .take(super::ATTACHMENT_LIMIT as u64 + 1)
             .read_to_end(&mut body)
             .map_err(|e| format!("could not read the answer: {e}"))?;
-        Ok((status, body))
+        Ok((status, body, location))
     }
 }
 

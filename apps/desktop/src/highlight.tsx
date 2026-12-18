@@ -13,43 +13,10 @@
 import * as monaco from "monaco-editor/editor/editor.api";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
+import { languageNamed } from "./languages";
 import { onLook } from "./look";
 import { ensureTheme, THEME } from "./panes/File";
 import { onScheme } from "./theme";
-
-/// Tags people write on a fence that name a language Monaco has under
-/// another name, or none.
-const ALSO: Record<string, string> = {
-  toml: "ini",
-  zsh: "shell",
-  console: "shell",
-  shellsession: "shell",
-  ps: "powershell",
-  pwsh: "powershell",
-  jsonc: "json",
-  json5: "json",
-};
-
-let names: Map<string, string> | null = null;
-
-/// A fence's tag, `ts` or `TypeScript` or `rs`, as one of Monaco's languages:
-/// by its id, any of its aliases, or a file extension it claims. Null for no
-/// tag, and for one there are no colours for.
-export function languageNamed(tag: string | null | undefined): string | null {
-  const name = tag?.trim().toLowerCase();
-  if (!name) return null;
-  if (!names) {
-    names = new Map();
-    for (const l of monaco.languages.getLanguages()) {
-      for (const n of [l.id, ...(l.aliases ?? []), ...(l.extensions ?? []).map((e) => e.replace(/^\./, ""))]) {
-        const key = n.toLowerCase();
-        if (!names.has(key)) names.set(key, l.id);
-      }
-    }
-  }
-  const id = names.get(ALSO[name] ?? name) ?? null;
-  return id === "plaintext" ? null : id;
-}
 
 /// One run of text and the colour classes it is drawn with.
 type Run = { text: string; className: string };

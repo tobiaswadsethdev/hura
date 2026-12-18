@@ -14,6 +14,12 @@
 //! that lasts a few minutes. [`signed`] puts those in place of the URLs the
 //! author's Markdown names, matched by the upload's id, which both carry.
 //!
+//! **GHE.com** does the same on its own host: an upload is
+//! `{host}/user-attachments/assets/{uuid}`, which sends anybody not signed in
+//! to the login page, and the HTML points at `objects-origin.{host}`, signed
+//! for five minutes, which hands over to a blob store with a signature of its
+//! own (measured 2026-12-18). The handover is followed, with no token.
+//!
 //! **GitHub Enterprise Server** keeps uploads on the server itself, under
 //! `/user-attachments/` or `/storage/user/`, behind the same sign-in as the
 //! rest of it; those are asked for with the tracker's token, which goes to
@@ -47,7 +53,7 @@ pub fn pull_image(stored: &Stored, url: &str) -> Result<Image, String> {
     let source = &stored.source;
     let (host, path) = split(url).ok_or_else(|| format!("`{url}` is not an https address"))?;
     let auth = match source.kind {
-        Kind::GitHub if github_host(&host, path) => String::new(),
+        Kind::GitHub if github_host(&host, path) || signed_host(source, &host) => String::new(),
         Kind::GitHub if enterprise_upload(source, &host, path) => format!("Bearer {token}"),
         Kind::AzureDevOps if azure_attachment(&host, path, source.org.as_deref()) => {
             azure_auth(token)
@@ -183,6 +189,13 @@ fn github_host(host: &str, path: &str) -> bool {
     }
 }
 
+/// Where a GHE.com host keeps its uploads, at addresses it signs: no token
+/// goes there.
+fn signed_host(source: &Source, host: &str) -> bool {
+    source.site.is_some()
+        && own_host(&github_web(source)).is_some_and(|own| host == format!("objects-origin.{own}"))
+}
+
 /// An upload on the tracker's own GitHub Enterprise Server.
 fn enterprise_upload(source: &Source, host: &str, path: &str) -> bool {
     if source.site.is_none() {
@@ -309,26 +322,31 @@ fn attr(tag: &str, name: &str) -> Option<String> {
 }
 
 /// The author's Markdown with each GitHub upload it names replaced by the
-/// signed URL GitHub's own rendering of it has, where it has one.
+/// signed URL GitHub's own rendering of it has, where it has one: on
+/// `private-user-images.githubusercontent.com` for github.com, on
+/// `objects-origin.{host}` for a GHE.com host.
 pub(super) fn signed(markdown: &str, html: &str) -> String {
-    let signed: Vec<String> = srcs(html)
-        .into_iter()
-        .filter(|s| s.starts_with("https://private-user-images.githubusercontent.com/"))
-        .collect();
-    if signed.is_empty() {
-        return markdown.to_string();
-    }
+    let srcs = srcs(html);
     let mut out = markdown.to_string();
-    for url in uploads(markdown) {
+    for (url, host) in uploads(markdown) {
         let Some(id) = url.rsplit('/').next().filter(|id| id.len() >= 16) else {
             continue;
         };
+        let signer = if host == "github.com" {
+            "private-user-images.githubusercontent.com".to_string()
+        } else {
+            format!("objects-origin.{host}")
+        };
         // The signed URL's file is `{n}-{id}.{ext}`.
-        if let Some(to) = signed.iter().find(|s| {
-            s.split('?')
-                .next()
-                .and_then(|p| p.rsplit('/').next())
-                .is_some_and(|file| file.contains(id))
+        if let Some(to) = srcs.iter().find(|s| {
+            split(s).is_some_and(|(h, path)| {
+                h == signer
+                    && path
+                        .split('?')
+                        .next()
+                        .and_then(|p| p.rsplit('/').next())
+                        .is_some_and(|file| file.contains(id))
+            })
         }) {
             out = out.replace(&url, to);
         }
@@ -354,22 +372,24 @@ fn srcs(html: &str) -> Vec<String> {
     out
 }
 
-/// GitHub upload URLs named in some Markdown: the current form and the one
-/// before it, `github.com/{owner}/{repo}/assets/{user}/{uuid}`.
-fn uploads(markdown: &str) -> Vec<String> {
-    let mut out = Vec::new();
+/// GitHub upload URLs named in some Markdown, with their hosts: the current
+/// form, `{host}/user-attachments/assets/{uuid}`, and the one before it,
+/// `{host}/{owner}/{repo}/assets/{user}/{uuid}`.
+fn uploads(markdown: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
     let mut rest = markdown;
-    while let Some(at) = rest.find("https://github.com/") {
+    while let Some(at) = rest.find("https://") {
         let tail = &rest[at..];
         let end = tail
             .find(|c: char| c.is_whitespace() || matches!(c, ')' | '"' | '\'' | '>' | '<' | ']'))
             .unwrap_or(tail.len());
         let url = &tail[..end];
-        let path = &url["https://github.com".len()..];
-        let is_upload = path.starts_with("/user-attachments/assets/")
-            || path.split('/').nth(3) == Some("assets");
-        if is_upload && !out.iter().any(|u| u == url) {
-            out.push(url.to_string());
+        if let Some((host, path)) = split(url) {
+            let is_upload = path.starts_with("/user-attachments/assets/")
+                || path.split('/').nth(3) == Some("assets");
+            if is_upload && !out.iter().any(|(u, _)| u == url) {
+                out.push((url.to_string(), host));
+            }
         }
         rest = &tail[end..];
     }
@@ -411,6 +431,44 @@ mod tests {
         );
         // No rendering, or none signed: as written.
         assert_eq!(signed(&md, ""), md);
+    }
+
+    /// A GHE.com host's upload, signed on its own `objects-origin`, and not
+    /// on anybody else's.
+    #[test]
+    fn a_ghe_com_upload_is_given_its_signed_address() {
+        let id = "7c3e9a10-5b2d-4f6e-9a81-2d4c6b8e0f13";
+        let md = format!("![tab](https://octo.ghe.com/user-attachments/assets/{id})");
+        let html = |host: &str| {
+            format!(
+                "<p><img src=\"https://{host}/github-production-user-asset-6210df/7/20-{id}.png?X-Amz-Expires=300&amp;X-Amz-Signature=ab\" alt=\"tab\"></p>"
+            )
+        };
+        assert_eq!(
+            signed(&md, &html("objects-origin.octo.ghe.com")),
+            format!(
+                "![tab](https://objects-origin.octo.ghe.com/github-production-user-asset-6210df/7/20-{id}.png?X-Amz-Expires=300&X-Amz-Signature=ab)"
+            )
+        );
+        assert_eq!(signed(&md, &html("objects-origin.other.ghe.com")), md);
+        assert_eq!(
+            signed(&md, &html("private-user-images.githubusercontent.com")),
+            md
+        );
+
+        let ghe = Source {
+            kind: Kind::GitHub,
+            site: Some("https://Octo.ghe.com/".into()),
+            ..Default::default()
+        };
+        assert!(signed_host(&ghe, "objects-origin.octo.ghe.com"));
+        assert!(!signed_host(&ghe, "objects-origin.other.ghe.com"));
+        assert!(!signed_host(&ghe, "octo.ghe.com"));
+        let cloud = Source {
+            kind: Kind::GitHub,
+            ..Default::default()
+        };
+        assert!(!signed_host(&cloud, "objects-origin.github.com"));
     }
 
     #[test]

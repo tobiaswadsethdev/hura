@@ -7,9 +7,12 @@
 //! through [`Public`], which sends only HTTPS, and only to a host whose
 //! every address is a public one.
 //!
-//! **No redirect is followed**, or a public host could answer with one to an
-//! address inside: a redirect is an answer, which the tracker code reads as a
-//! failure.
+//! **No redirect is followed here**, or a public host could answer with one
+//! to an address inside: a redirect is an answer, which the tracker code reads
+//! as a failure. The one exception is the tracker code's own: an image at a
+//! signed address, fetched with no credential, whose redirect it follows by
+//! sending another request, which comes back through here and is checked
+//! like any other.
 //!
 //! What this does not close: the host is resolved again by the client that
 //! sends the request, so a name that answers differently the second time
@@ -27,6 +30,14 @@ impl Transport for Public {
     fn send(&self, request: &HttpRequest) -> Result<(u16, Vec<u8>), String> {
         allowed(&request.url)?;
         self.0.send(request)
+    }
+
+    fn send_located(
+        &self,
+        request: &HttpRequest,
+    ) -> Result<(u16, Vec<u8>, Option<String>), String> {
+        allowed(&request.url)?;
+        self.0.send_located(request)
     }
 }
 

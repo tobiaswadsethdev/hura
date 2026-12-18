@@ -53,6 +53,7 @@ import {
   Working,
 } from "./icons";
 import { CommandPalette, type PaletteItem } from "./shell/CommandPalette";
+import { FindBar } from "./Find";
 import { useTriage } from "./triage";
 import { useGroups } from "./groups";
 import { hasLocal, migrateLocal } from "./migrateLocal";
@@ -1931,6 +1932,7 @@ export default function App() {
       </main>
 
       {palette && <CommandPalette items={paletteItems()} onClose={() => setPalette(false)} />}
+      <FindBar />
       {creatingProject && server && (
         <NewProjectDialog
           server={server}

@@ -465,6 +465,7 @@ export function PullPanel({
         ref={panel}
         tabIndex={-1}
         className="screen pull-screen page-screen"
+        data-find="page"
         aria-label={`${pullName(pull)} ${pull.title}`}
         onKeyDown={(e) => {
           if (e.key === "Escape" && !e.defaultPrevented) {
@@ -507,7 +508,7 @@ export function PullPanel({
           </span>
         </header>
 
-        <div ref={body} className={`page-body pull-screen-body${tab === "agent" ? " agent" : ""}`}>
+        <div ref={body} className={`page-body pull-screen-body${tab === "agent" ? " agent" : ""}`} data-find-root>
           <div className="page-hero">
             <div className="page-title-row">
               <h1 className="page-title">

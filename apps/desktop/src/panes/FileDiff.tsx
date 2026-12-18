@@ -142,7 +142,7 @@ export function FileDiffPane({
   const mine = review.filter((c) => c.file === path);
 
   return (
-    <div className="filediff">
+    <div className="filediff" data-find="editor">
       <header>
         <span className="path">{path}</span>
         <span className="sides">
