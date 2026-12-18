@@ -38,7 +38,7 @@ import "@xterm/xterm/css/xterm.css";
 import { withUsableFontMetrics } from "../charSize";
 import { useContextMenu } from "../ContextMenu";
 import { Copy, Latest, Paste, SelectAll } from "../icons";
-import { openExternal } from "../open";
+import { openLink } from "../open";
 import { messageOf } from "../api";
 import { palette } from "../palette";
 import { close, decodeBytes, encodeBytes, nextChannelId, open, terminal } from "../stream";
@@ -269,10 +269,12 @@ export function TerminalPane({
 
     // Ctrl-click (⌘-click) on an address, as terminals do it: a plain click
     // starts a selection, and opening a browser on every click that lands on a
-    // URL is not what anyone clicking in a terminal meant.
+    // URL is not what anyone clicking in a terminal meant. A pull request or
+    // ticket the trackers read, such as the one `gh pr create` just printed,
+    // opens beside the sidebar, as a link anywhere else in the window does.
     xterm.loadAddon(
       new WebLinksAddon((event, uri) => {
-        if (MAC ? event.metaKey : event.ctrlKey) openExternal(uri);
+        if (MAC ? event.metaKey : event.ctrlKey) openLink(uri);
       }),
     );
 

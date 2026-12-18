@@ -392,8 +392,8 @@ export const api = {
   // One of them in full, from the same place with the same token.
   ticket: (tracker: string, key: string) => invoke<Issue>("ticket", { tracker, key }),
   // What a link opens in the window, matched against the trackers it has.
-  trackerLink: (url: string, trackers: Tracker[]) =>
-    invoke<TrackerLink | null>("tracker_link", { url, trackers }),
+  trackerLinks: (url: string, trackers: Tracker[]) =>
+    invoke<TrackerLink[]>("tracker_links", { url, trackers }),
   // A ticket a link opened, as its sidebar row would be.
   linkedTicket: (server: string | null, tracker: string, key: string) =>
     invoke<Task>("linked_ticket", { server, tracker, key }),
