@@ -211,6 +211,19 @@ function catchUp(server: string, name: string) {
   });
 }
 
+/// What the first of `each` that `read` answers for reads, asked in turn, or
+/// null when none of them can.
+async function firstRead<L, T>(each: L[], read: (one: L) => Promise<T>): Promise<T | null> {
+  for (const one of each) {
+    try {
+      return await read(one);
+    } catch {
+      // Not one its token can see; the next may.
+    }
+  }
+  return null;
+}
+
 export default function App() {
   // How wide the sidebars are, how often the list is re-read, and whether the
   // OS is told when an agent waits. This window's own, kept on this machine:
@@ -793,36 +806,43 @@ export default function App() {
   // A link to a ticket or a pull request the trackers read opens here, beside
   // the sidebar, rather than in the browser (see `open.ts`). Its row when the
   // sidebar has one, so the row is marked; otherwise read first, so one the
-  // tracker cannot read still goes to the browser. Through a ref, so the one
-  // listener always sees this render's trackers and rows.
+  // trackers cannot read still goes to the browser. Every tracker that may
+  // read it is asked in turn, the likeliest first: two GitHub tokens on one
+  // host can see different repositories, and only asking says which. Through
+  // a ref, so the one listener always sees this render's trackers and rows.
   const openLink = useRef<(href: string) => Promise<boolean>>(async () => false);
   openLink.current = async (href) => {
     if (!trackers?.length) return false;
-    const link = await api.trackerLink(
+    const links = await api.trackerLinks(
       href,
       trackers.map((t) => t.source),
     );
-    if (!link) return false;
-    if (link.to === "ticket") {
+    const tickets = links.flatMap((l) => (l.to === "ticket" ? [l] : []));
+    const pulls = links.flatMap((l) => (l.to === "pull" ? [l] : []));
+    if (tickets.length) {
       // A card's id is `{account}/{number}`, where its link says `#`.
-      const id = link.kind === "fizzy" ? link.key.replace("#", "/") : link.key;
+      const id = (l: (typeof tickets)[number]) => (l.kind === "fizzy" ? l.key.replace("#", "/") : l.key);
       const task =
-        inbox?.tasks.find((t) => t.tracker === link.tracker && t.id === id) ??
-        (await api.linkedTicket(server, link.tracker, link.key));
+        inbox?.tasks.find((t) => tickets.some((l) => t.tracker === l.tracker && t.id === id(l))) ??
+        (await firstRead(tickets, (l) => api.linkedTicket(server, l.tracker, l.key)));
+      if (!task) return false;
       setShowingPull(null);
       setShowing(task);
-    } else {
-      const pull =
-        inbox?.pulls.find(
-          (p) =>
-            p.tracker === link.tracker &&
-            p.id === link.id &&
-            p.repo.toLowerCase() === link.repo.toLowerCase(),
-        ) ?? (await api.linkedPull(link.tracker, link.repo, link.id));
-      setPrefs({ inboxView: "pulls" });
-      setShowing(null);
-      setShowingPull(pull);
+      return true;
     }
+    if (!pulls.length) return false;
+    const linked = (p: PullRequest) =>
+      pulls.some(
+        (l) => p.tracker === l.tracker && p.id === l.id && p.repo.toLowerCase() === l.repo.toLowerCase(),
+      );
+    const pull =
+      inbox?.pulls.find(linked) ??
+      inbox?.others.find(linked) ??
+      (await firstRead(pulls, (l) => api.linkedPull(l.tracker, l.repo, l.id)));
+    if (!pull) return false;
+    setPrefs({ inboxView: "pulls" });
+    setShowing(null);
+    setShowingPull(pull);
     return true;
   };
   useEffect(() => {

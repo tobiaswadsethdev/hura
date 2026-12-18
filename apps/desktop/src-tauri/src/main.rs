@@ -1788,15 +1788,16 @@ fn pull_auto_merge(
     )
 }
 
-/// What a link in the window opens beside the sidebar: a ticket or a pull
-/// request one of `trackers` reads, or nothing, and the browser has it. The
-/// window's own list of trackers, so a click asks nothing over the network.
+/// What a link in the window may open beside the sidebar: a ticket or a pull
+/// request, as each of `trackers` that may read it, the likeliest first, or
+/// none, and the browser has it. The window's own list of trackers, so a
+/// click asks nothing over the network.
 #[tauri::command]
-fn tracker_link(
+fn tracker_links(
     url: String,
     trackers: Vec<TrackerSource>,
-) -> Option<hura_core::tracker::link::Target> {
-    hura_core::tracker::link::resolve(&trackers, &url)
+) -> Vec<hura_core::tracker::link::Target> {
+    hura_core::tracker::link::resolve_all(&trackers, &url)
 }
 
 /// One ticket in full (description, comments, the people on it), read from
@@ -2369,7 +2370,7 @@ fn main() {
             cloud_connect,
             ticket,
             ticket_image,
-            tracker_link,
+            tracker_links,
             linked_ticket,
             linked_pull,
             pull_image,

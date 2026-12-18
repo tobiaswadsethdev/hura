@@ -12,7 +12,8 @@
 // about first, and opens beside the sidebar instead (see `openLinksWith`).
 // ⌘-click or a middle click still means the browser, as does a link marked
 // `data-browser` -- the one in a ticket's own header, which is there to
-// leave.
+// leave. A terminal's addresses, which open on a ⌘-click (Ctrl elsewhere),
+// are asked about the same way (`openLink`).
 
 import { openUrl } from "@tauri-apps/plugin-opener";
 
@@ -36,6 +37,23 @@ export function openLinksWith(open: Opener | null) {
   opener = open;
 }
 
+/// Open an address beside the sidebar when the window takes it, and in the
+/// browser when not.
+export function openLink(href: string) {
+  if (!EXTERNAL.test(href)) return;
+  if (!opener) return openExternal(href);
+  // A ticket the sidebar has no row for is read before it opens, which
+  // takes a moment: the pointer says so meanwhile.
+  const root = document.documentElement;
+  root.style.cursor = "progress";
+  opener(href)
+    .then(
+      (took) => took || openExternal(href),
+      () => openExternal(href),
+    )
+    .finally(() => (root.style.cursor = ""));
+}
+
 /// Route clicks on external links to `openExternal`, for the life of the
 /// window. Middle-click as well, which a browser would open in a new tab.
 export function routeLinks() {
@@ -48,17 +66,8 @@ export function routeLinks() {
     if (!href || !EXTERNAL.test(href)) return;
     e.preventDefault();
     const elsewhere = middle || e.metaKey || e.ctrlKey || a?.closest("[data-browser]");
-    if (elsewhere || !opener) return openExternal(href);
-    // A ticket the sidebar has no row for is read before it opens, which
-    // takes a moment: the pointer says so meanwhile.
-    const root = document.documentElement;
-    root.style.cursor = "progress";
-    opener(href)
-      .then(
-        (took) => took || openExternal(href),
-        () => openExternal(href),
-      )
-      .finally(() => (root.style.cursor = ""));
+    if (elsewhere) return openExternal(href);
+    openLink(href);
   };
   document.addEventListener("click", onClick);
   document.addEventListener("auxclick", onClick);

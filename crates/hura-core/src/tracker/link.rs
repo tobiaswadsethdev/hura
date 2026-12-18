@@ -50,42 +50,71 @@ pub enum Target {
 /// Which of `trackers` reads what `url` links to, and as what. `None` for
 /// any other link, which is the browser's.
 pub fn resolve(trackers: &[Source], url: &str) -> Option<Target> {
+    resolve_all(trackers, url).into_iter().next()
+}
+
+/// Every one of `trackers` that may read what `url` links to, the likeliest
+/// first: the first is [`resolve`]'s. Two trackers on one GitHub host, with
+/// tokens that see different repositories, both match a link there, and only
+/// asking says which can read it, so the window asks each in turn. Empty for
+/// any other link.
+pub fn resolve_all(trackers: &[Source], url: &str) -> Vec<Target> {
     let url = url.trim();
-    let host = host(url)?;
-    github(trackers, url)
-        .or_else(|| azure(trackers, url))
-        .or_else(|| ticket(trackers, url, &host))
+    let Some(host) = host(url) else {
+        return Vec::new();
+    };
+    let pulls = github(trackers, url);
+    if !pulls.is_empty() {
+        return pulls;
+    }
+    let pulls = azure(trackers, url);
+    if !pulls.is_empty() {
+        return pulls;
+    }
+    ticket(trackers, url, &host)
+}
+
+/// `of` with the ones `first` holds for moved to the front, each part in the
+/// order it was in.
+fn first_where(of: Vec<&Source>, first: impl Fn(&Source) -> bool) -> Vec<&Source> {
+    let (mut front, back): (Vec<_>, Vec<_>) = of.into_iter().partition(|t| first(t));
+    front.extend(back);
+    front
 }
 
 /// A pull request on github.com or a server one of the GitHub trackers is on.
-fn github(trackers: &[Source], url: &str) -> Option<Target> {
-    let link = github_link(url)?;
+fn github(trackers: &[Source], url: &str) -> Vec<Target> {
+    let Some(link) = github_link(url) else {
+        return Vec::new();
+    };
     let on_host: Vec<&Source> = trackers
         .iter()
         .filter(|t| t.kind == Kind::GitHub && host_of(&github_web(t)).as_ref() == Some(&link.host))
         .collect();
     let full = format!("{}/{}", link.owner, link.repo);
-    // The one that names its repository, since that is the token meant for
-    // it; otherwise the first on the host.
-    let t = on_host
-        .iter()
-        .find(|t| {
-            t.repo
-                .as_deref()
-                .is_some_and(|r| r.eq_ignore_ascii_case(&full))
+    // The one that names its repository first, since that is the token meant
+    // for it; then the rest on the host.
+    let names = |t: &Source| {
+        t.repo
+            .as_deref()
+            .is_some_and(|r| r.eq_ignore_ascii_case(&full))
+    };
+    first_where(on_host, names)
+        .into_iter()
+        .map(|t| Target::Pull {
+            tracker: t.name.clone(),
+            kind: Kind::GitHub,
+            repo: full.clone(),
+            id: link.number.to_string(),
         })
-        .or(on_host.first())?;
-    Some(Target::Pull {
-        tracker: t.name.clone(),
-        kind: Kind::GitHub,
-        repo: full,
-        id: link.number.to_string(),
-    })
+        .collect()
 }
 
 /// A pull request in an organisation one of the Azure DevOps trackers reads.
-fn azure(trackers: &[Source], url: &str) -> Option<Target> {
-    let link = azure_link(url)?;
+fn azure(trackers: &[Source], url: &str) -> Vec<Target> {
+    let Some(link) = azure_link(url) else {
+        return Vec::new();
+    };
     let in_org: Vec<&Source> = trackers
         .iter()
         .filter(|t| {
@@ -95,46 +124,53 @@ fn azure(trackers: &[Source], url: &str) -> Option<Target> {
                     .is_some_and(|o| o.eq_ignore_ascii_case(&link.org))
         })
         .collect();
-    // A tracker reads one project's pull requests: the one for the link's,
-    // or else one in its organisation, whose answer says.
-    let t = in_org
-        .iter()
-        .find(|t| {
-            t.project
-                .as_deref()
-                .is_some_and(|p| p.eq_ignore_ascii_case(&link.project))
+    // A tracker reads one project's pull requests: the one for the link's
+    // first, then the rest in its organisation, whose answers say.
+    let names = |t: &Source| {
+        t.project
+            .as_deref()
+            .is_some_and(|p| p.eq_ignore_ascii_case(&link.project))
+    };
+    first_where(in_org, names)
+        .into_iter()
+        .map(|t| Target::Pull {
+            tracker: t.name.clone(),
+            kind: Kind::AzureDevOps,
+            repo: link.repo.clone(),
+            id: link.id.to_string(),
         })
-        .or(in_org.first())?;
-    Some(Target::Pull {
-        tracker: t.name.clone(),
-        kind: Kind::AzureDevOps,
-        repo: link.repo,
-        id: link.id.to_string(),
-    })
+        .collect()
 }
 
 /// A Jira ticket or a Fizzy card, on the site one of those trackers is on.
-fn ticket(trackers: &[Source], url: &str, host: &str) -> Option<Target> {
+fn ticket(trackers: &[Source], url: &str, host: &str) -> Vec<Target> {
     let path = path(url);
-    trackers.iter().find_map(|t| {
-        let key = match t.kind {
-            Kind::Jira if host_of(jira_site(t)).as_deref() == Some(host) => jira_key(url, &path)?,
-            Kind::Fizzy if host_of(&fizzy::site(t)).as_deref() == Some(host) => {
-                match path.as_slice() {
-                    [account, "cards", number, ..] if is_number(account) && is_number(number) => {
-                        format!("{account}#{number}")
-                    }
-                    _ => return None,
+    trackers
+        .iter()
+        .filter_map(|t| {
+            let key = match t.kind {
+                Kind::Jira if host_of(jira_site(t)).as_deref() == Some(host) => {
+                    jira_key(url, &path)?
                 }
-            }
-            _ => return None,
-        };
-        Some(Target::Ticket {
-            tracker: t.name.clone(),
-            kind: t.kind,
-            key,
+                Kind::Fizzy if host_of(&fizzy::site(t)).as_deref() == Some(host) => {
+                    match path.as_slice() {
+                        [account, "cards", number, ..]
+                            if is_number(account) && is_number(number) =>
+                        {
+                            format!("{account}#{number}")
+                        }
+                        _ => return None,
+                    }
+                }
+                _ => return None,
+            };
+            Some(Target::Ticket {
+                tracker: t.name.clone(),
+                kind: t.kind,
+                key,
+            })
         })
-    })
+        .collect()
 }
 
 /// `https://Acme.atlassian.net:443/browse/X` → `acme.atlassian.net:443`: what
@@ -218,5 +254,77 @@ mod tests {
             let want: Option<Target> = serde_json::from_value(case["opens"].clone()).unwrap();
             assert_eq!(resolve(&trackers, url), want, "{url}");
         }
+    }
+
+    fn github(name: &str, site: Option<&str>, repo: Option<&str>) -> Source {
+        serde_json::from_value(serde_json::json!({
+            "kind": "git-hub", "name": name, "site": site, "repo": repo,
+        }))
+        .unwrap()
+    }
+
+    fn trackers_of(targets: Vec<Target>) -> Vec<String> {
+        targets
+            .into_iter()
+            .map(|t| match t {
+                Target::Pull { tracker, .. } | Target::Ticket { tracker, .. } => tracker,
+            })
+            .collect()
+    }
+
+    /// Two tokens on one GHE.com host, one for a team's repositories and one
+    /// for the organisation: a link there is asked of each, so one the first
+    /// cannot see still opens with the other.
+    #[test]
+    fn every_tracker_on_a_github_host_is_asked_the_one_naming_the_repository_first() {
+        let trackers = vec![
+            github("github", None, None),
+            github(
+                "octo-team",
+                Some("https://octo.ghe.com"),
+                Some("octo/team-site"),
+            ),
+            github("octo", Some("https://octo.ghe.com"), None),
+            github(
+                "octo-shop",
+                Some("https://octo.ghe.com/"),
+                Some("octo/Shop"),
+            ),
+        ];
+        let url = "https://octo.ghe.com/octo/shop/pull/11474/files";
+        assert_eq!(
+            trackers_of(resolve_all(&trackers, url)),
+            ["octo-shop", "octo-team", "octo"]
+        );
+        assert_eq!(
+            resolve(&trackers, url),
+            Some(Target::Pull {
+                tracker: "octo-shop".into(),
+                kind: Kind::GitHub,
+                repo: "octo/shop".into(),
+                id: "11474".into(),
+            })
+        );
+        let elsewhere = "https://octo.ghe.com/octo/api/pull/2";
+        assert_eq!(
+            trackers_of(resolve_all(&trackers, elsewhere)),
+            ["octo-team", "octo", "octo-shop"]
+        );
+        assert_eq!(
+            trackers_of(resolve_all(&trackers, "https://github.com/o/r/pull/1")),
+            ["github"]
+        );
+        assert!(resolve_all(&trackers, "https://other.ghe.com/octo/shop/pull/1").is_empty());
+    }
+
+    /// An organisation's trackers, the link's project first.
+    #[test]
+    fn every_azure_tracker_in_the_organisation_is_asked_the_links_project_first() {
+        let cases: Value = serde_json::from_str(include_str!("link-cases.json")).unwrap();
+        let trackers: Vec<Source> = serde_json::from_value(cases["trackers"].clone()).unwrap();
+        let url = "https://dev.azure.com/contoso/Shop/_git/storefront/pullrequest/26056";
+        assert_eq!(trackers_of(resolve_all(&trackers, url)), ["shop", "web"]);
+        assert!(resolve_all(&trackers, "https://example.com/x").is_empty());
+        assert!(resolve_all(&trackers, "not a link").is_empty());
     }
 }
