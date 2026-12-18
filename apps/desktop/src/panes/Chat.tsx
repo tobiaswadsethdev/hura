@@ -1789,7 +1789,7 @@ export function ChatPane({
   const shellRunning = last?.kind === "shell" && last.output === null;
 
   return (
-    <div className="chat-split">
+    <div className="chat-split" data-find="chat">
       <HeldPictures.Provider value={pictures}>
       <Ticking.Provider value={working}>
       <OpenAgent.Provider value={openAgent}>
@@ -1816,6 +1816,7 @@ export function ChatPane({
           >
             <div
               className="chat-scroll"
+              data-find-root
               ref={scroller}
               onScroll={(e) => {
                 const el = e.currentTarget;

@@ -106,7 +106,7 @@ export function Dock({
   if (!open) return null;
 
   return (
-    <aside className="dock" style={{ width }}>
+    <aside className="dock" style={{ width }} data-find="pane">
       {/* T3 Code's right panel strip: the top bar's height, level with the
           header beside it, a tab per pane with its glyph and its name, the one
           showing lifted by a fill. Where the page draws the window's buttons
@@ -145,7 +145,7 @@ export function Dock({
           </button>
         ))}
       </nav>
-      <div className="dock-body">
+      <div className="dock-body" data-find-root>
         {/* Keyed on the worktree so switching tears each down rather than
             repointing it: a file tree half-expanded into one worktree is not a
             file tree into another. */}

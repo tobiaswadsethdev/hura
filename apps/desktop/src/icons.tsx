@@ -63,6 +63,7 @@ import {
   CalendarClock,
   ChevronDown,
   ChevronLeft,
+  ChevronUp,
   ChevronRight,
   Check,
   CheckCheck,
@@ -426,6 +427,9 @@ export const Minus = MinusGlyph;
 export const Close = X;
 export const Back = ArrowLeft;
 export const Find = Search;
+/// Find's step to the match before, and the one after.
+export const FindPrevious = ChevronUp;
+export const FindNext = ChevronDown;
 /// Opening a ticket in the browser. The one icon in the window that means
 /// "this leaves the window".
 export const Elsewhere = ExternalLink;

@@ -1545,6 +1545,17 @@ pub struct HttpRequest {
 /// layer, and how an answer is read, is the same either way.
 pub trait Transport: Send + Sync {
     fn send(&self, request: &HttpRequest) -> Result<(u16, Vec<u8>), String>;
+
+    /// The same, and where a redirect points when the answer is one, for a
+    /// transport that does not follow redirects itself: [`get_bytes`] then
+    /// sends the next request, back through this one. One that does not say
+    /// leaves the redirect an answer, which is read as a failure.
+    fn send_located(
+        &self,
+        request: &HttpRequest,
+    ) -> Result<(u16, Vec<u8>, Option<String>), String> {
+        self.send(request).map(|(code, body)| (code, body, None))
+    }
 }
 
 static TRANSPORT: std::sync::OnceLock<Box<dyn Transport>> = std::sync::OnceLock::new();
@@ -1572,8 +1583,18 @@ fn curl(
 pub const ATTACHMENT_LIMIT: usize = 20 * 1024 * 1024;
 
 /// The body of a `GET` as it came, for what is not JSON: an attachment.
+///
+/// One with no credential follows a few redirects: a signed image's address
+/// may hand over to the store that has it, as a GHE.com host's
+/// `objects-origin` does to a blob store with a signature of its own. curl
+/// follows them itself; through a transport, each is a request of its own,
+/// so a transport that checks where requests go checks every one. One with a
+/// credential follows none, so the credential goes nowhere it was not sent.
 fn get_bytes(url: &str, auth: &str) -> Result<Vec<u8>, String> {
-    let (code, body) = raw(url, auth, "*/*", &[], None)?;
+    let (code, body) = match TRANSPORT.get() {
+        Some(transport) if auth.is_empty() => follow(transport.as_ref(), url)?,
+        _ => raw(url, auth, "*/*", &[], None)?,
+    };
     if !(200..300).contains(&code) {
         // A refusal is JSON, or prose, like any other.
         return answer(&String::from_utf8_lossy(&body), code).map(|_| Vec::new());
@@ -1599,6 +1620,53 @@ fn raw(
     let Some(transport) = TRANSPORT.get() else {
         return run_curl(url, auth, accept, headers, body);
     };
+    transport.send(&request_of(url, auth, accept, headers, body))
+}
+
+/// The most redirects [`follow`] takes: a signed address hands over once.
+const REDIRECTS: usize = 3;
+
+/// A `GET` with no credential, through `transport`, following its redirects
+/// to https addresses.
+fn follow(transport: &dyn Transport, url: &str) -> Result<(u16, Vec<u8>), String> {
+    let mut url = url.to_string();
+    for _ in 0..=REDIRECTS {
+        let (code, body, location) =
+            transport.send_located(&request_of(&url, "", "*/*", &[], None))?;
+        match location {
+            Some(next) if (300..400).contains(&code) => url = redirected(&url, &next)?,
+            _ => return Ok((code, body)),
+        }
+    }
+    Err(format!("{url} redirects more than {REDIRECTS} times"))
+}
+
+/// Where a redirect from `from` to `location` goes: an https address, or a
+/// path on the same host.
+fn redirected(from: &str, location: &str) -> Result<String, String> {
+    if location.starts_with("https://") {
+        return Ok(location.to_string());
+    }
+    let host_end = from
+        .strip_prefix("https://")
+        .and_then(|rest| rest.find('/').map(|i| i + "https://".len()))
+        .unwrap_or(from.len());
+    match location.strip_prefix('/') {
+        Some(path) if !path.starts_with('/') => Ok(format!("{}/{path}", &from[..host_end])),
+        _ => Err(format!(
+            "{from} redirects to {location}, which is not an https address"
+        )),
+    }
+}
+
+/// A request as a transport is given it.
+fn request_of(
+    url: &str,
+    auth: &str,
+    accept: &str,
+    headers: &[&str],
+    body: Option<(&str, &str, &str)>,
+) -> HttpRequest {
     let mut lines = vec![
         format!("Accept: {accept}"),
         // GitHub refuses a request with no user agent.
@@ -1618,14 +1686,13 @@ fn raw(
         }
         None => ("GET", None),
     };
-    let request = HttpRequest {
+    HttpRequest {
         method: method.to_string(),
         url: url.to_string(),
         headers: lines,
         body,
         timeout: TIMEOUT.parse().unwrap_or(20),
-    };
-    transport.send(&request)
+    }
 }
 
 /// One request, with the credential on stdin: its status and its body.
@@ -1879,6 +1946,67 @@ fn string(value: &serde_json::Value, key: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Answers from a list, by URL: a redirect's location, or a body.
+    struct Script(Vec<(&'static str, u16, Option<&'static str>)>);
+
+    impl Transport for Script {
+        fn send(&self, _: &HttpRequest) -> Result<(u16, Vec<u8>), String> {
+            unreachable!("only send_located is asked")
+        }
+
+        fn send_located(&self, r: &HttpRequest) -> Result<(u16, Vec<u8>, Option<String>), String> {
+            assert!(
+                !r.headers.iter().any(|h| h.starts_with("Authorization")),
+                "a redirect is followed with no credential"
+            );
+            let (_, code, location) = self
+                .0
+                .iter()
+                .find(|(url, ..)| *url == r.url)
+                .unwrap_or_else(|| panic!("nothing scripted for {}", r.url));
+            Ok((*code, r.url.as_bytes().to_vec(), location.map(String::from)))
+        }
+    }
+
+    /// A signed image's handover, as GHE.com makes it: each redirect is a
+    /// request of its own, through the transport, to https only.
+    #[test]
+    fn a_signed_address_is_followed_to_the_store_it_hands_over_to() {
+        let signed = "https://objects-origin.octo.ghe.com/assets/1-abc.png?sig=1";
+        let blob = "https://store.blob.example/1-abc.png?sig=2";
+        let script = Script(vec![(signed, 307, Some(blob)), (blob, 200, None)]);
+        assert_eq!(
+            follow(&script, signed).unwrap(),
+            (200, blob.as_bytes().to_vec())
+        );
+
+        // A path is on the same host.
+        let from = "https://a.example/x?y=1";
+        let script = Script(vec![
+            (from, 302, Some("/files/2.png")),
+            ("https://a.example/files/2.png", 200, None),
+        ]);
+        assert_eq!(follow(&script, from).unwrap().0, 200);
+
+        // Not to plain http, nor to a host a `//` names.
+        let script = Script(vec![(from, 302, Some("http://a.example/2.png"))]);
+        assert!(follow(&script, from).is_err());
+        let script = Script(vec![(from, 302, Some("//other.example/2.png"))]);
+        assert!(follow(&script, from).is_err());
+
+        // A loop ends.
+        let script = Script(vec![(from, 302, Some(from))]);
+        assert!(
+            follow(&script, from)
+                .unwrap_err()
+                .contains("redirects more than")
+        );
+
+        // A redirect with nowhere to go is the answer.
+        let script = Script(vec![(from, 302, None)]);
+        assert_eq!(follow(&script, from).unwrap().0, 302);
+    }
 
     fn source(kind: Kind) -> Source {
         Source {

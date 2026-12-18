@@ -16,9 +16,9 @@ import { useEffect, useRef, useState } from "react";
 // `monaco-editor` whole pulls in IntelliSense for TypeScript, CSS, HTML and
 // JSON -- four web workers and about nine megabytes -- to power completions in
 // a viewer that cannot be typed into. `basic-languages` is the highlighting on
-// its own, which is the part a reader wants.
+// its own, which is the part a reader wants; `languages.ts` loads it, with the
+// two grammars it lacks.
 import * as monaco from "monaco-editor/editor/editor.api";
-import "monaco-editor/basic-languages/monaco.contribution";
 // Still one worker: it is what computes a diff, and the diff view is half the
 // reason for an editor here at all.
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
@@ -30,6 +30,7 @@ import { NotText } from "../icons";
 import { palette } from "../palette";
 import { onScheme, scheme } from "../theme";
 import { codeFont, diffOptions, onLook } from "../look";
+import { languageOf } from "../languages";
 import type { FileText } from "../gen/FileText";
 
 (self as unknown as { MonacoEnvironment: unknown }).MonacoEnvironment = {
@@ -53,14 +54,21 @@ export const THEME = "hura";
 /// `vs-dark` or `vs` underneath supplies the syntax rules, which are a palette
 /// of their own and not this window's business. What is overridden is only the
 /// surface: the editor and its gutter, which are the two that sit against the
-/// pane and so the two that showed the seam.
+/// pane and so the two that showed the seam. And a diff's lines, which neither
+/// has a colour for (`languages.ts`): VS Code's own for a file added and one
+/// deleted.
 let defined = false;
 function define(): void {
   const { surface } = palette({ surface: ["--sunken", "#0a0a0a"] });
+  const dark = scheme() === "dark";
   monaco.editor.defineTheme(THEME, {
-    base: scheme() === "dark" ? "vs-dark" : "vs",
+    base: dark ? "vs-dark" : "vs",
     inherit: true,
-    rules: [],
+    rules: [
+      { token: "inserted.diff", foreground: dark ? "81B88B" : "587C0C" },
+      { token: "deleted.diff", foreground: dark ? "C74E39" : "AD0707" },
+      { token: "meta.diff", fontStyle: "bold" },
+    ],
     colors: { "editor.background": surface, "editorGutter.background": surface },
   });
 }
@@ -165,7 +173,7 @@ export function FilePane({
   }
 
   return (
-    <div className="file">
+    <div className="file" data-find="editor">
       {file.truncated && (
         <p className="notice">
           Showing the first part of {path}; it is {size(file.bytes)} ·{" "}
@@ -192,39 +200,4 @@ function size(bytes: number): string {
   if (bytes < 1024) return `${bytes} bytes`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
-
-/// Monaco's own id for the language, from the extension.
-///
-/// A short list rather than a complete one: an unknown extension gets no
-/// highlighting, which is exactly what it should get, and a table of two
-/// hundred entries would be two hundred chances to be subtly wrong.
-export function languageOf(path: string): string {
-  const ext = path.split(".").pop()?.toLowerCase() ?? "";
-  const known: Record<string, string> = {
-    rs: "rust",
-    ts: "typescript",
-    tsx: "typescript",
-    js: "javascript",
-    jsx: "javascript",
-    json: "json",
-    css: "css",
-    html: "html",
-    md: "markdown",
-    py: "python",
-    sh: "shell",
-    bash: "shell",
-    yaml: "yaml",
-    yml: "yaml",
-    toml: "ini",
-    sql: "sql",
-    cs: "csharp",
-    go: "go",
-    java: "java",
-    c: "c",
-    h: "c",
-    cpp: "cpp",
-    hpp: "cpp",
-  };
-  return known[ext] ?? "plaintext";
 }

@@ -200,6 +200,7 @@ export function TicketPanel({
         ref={panel}
         tabIndex={-1}
         className="screen ticket-screen page-screen"
+        data-find="page"
         aria-label={`${task.key} ${task.title}`}
         onKeyDown={(e) => {
           if (e.key === "Escape" && !e.defaultPrevented) {
@@ -245,7 +246,7 @@ export function TicketPanel({
           </span>
         </header>
 
-        <div className="page-body">
+        <div className="page-body" data-find-root>
           <div className="page-hero">
             <div className="page-title-row">
               <h1 className="page-title">

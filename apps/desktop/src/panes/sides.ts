@@ -10,7 +10,8 @@
 import * as monaco from "monaco-editor/editor/editor.api";
 
 import type { FileDiff } from "../gen/FileDiff";
-import { ensureTheme, languageOf, THEME } from "./File";
+import { ensureTheme, THEME } from "./File";
+import { languageOf } from "../languages";
 import { codeFont, diffOptions } from "../look";
 
 /// The code face and size as chosen in Settings, when an editor is made.
