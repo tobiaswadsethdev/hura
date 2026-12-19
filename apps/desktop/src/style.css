@@ -4847,6 +4847,27 @@ html.broken-font-metrics .page-screen { line-height: normal; }
   border-color: color-mix(in srgb, var(--bad) 35%, transparent);
 }
 .state-pill.draft, .state-pill.stage.todo { color: var(--dim); background: var(--selected); border-color: var(--line-strong); }
+/* A worktree's, in the sidebar's words and the states' colours. */
+.state-pill.is-working { color: var(--working); background: color-mix(in srgb, var(--working) 12%, transparent); border-color: color-mix(in srgb, var(--working) 35%, transparent); }
+.state-pill.is-attention { color: var(--attention); background: color-mix(in srgb, var(--attention) 14%, transparent); border-color: color-mix(in srgb, var(--attention) 40%, transparent); }
+.state-pill.is-failed { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); border-color: color-mix(in srgb, var(--bad) 35%, transparent); }
+
+/* A worktree's head (`shell/SessionHero.tsx`): the page hero, tighter, since
+   the conversation is under it rather than a page to read. Level with the
+   tabs under it rather than centred, as the conversation's column is not the
+   page's. */
+.session-page { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.session-hero { flex: none; max-width: none; margin: 0; padding: 16px 24px 12px; }
+.session-hero .page-title { font-size: 22px; }
+.session-hero .page-meta { margin-top: 8px; font-size: 13px; }
+.session-hero .page-meta .hint { font-size: 13px; }
+.session-hero .state-pill { height: 24px; padding: 0 10px; font-size: 12.5px; }
+.session-hero .state-pill .lucide { width: 13px; height: 13px; }
+.page-meta .detail-chip { display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 12px; line-height: 20px; background: none; text-decoration: none; }
+.page-meta .detail-chip .lucide { width: 12px; height: 12px; }
+.page-meta .detail-chip.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+.page-meta .detail-chip.link { color: var(--text); cursor: pointer; }
+.page-meta .detail-chip.link:hover { background: var(--hover); border-color: var(--hover-line); }
 .page-meta .stage-select.state-pill { padding: 0 8px 0 11px; gap: 4px; font-family: var(--font-ui); box-shadow: none; min-height: 0; width: auto; }
 
 /* Its branches, as the identifiers they are, base first as GitHub has it. */

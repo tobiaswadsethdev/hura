@@ -80,6 +80,7 @@ import { forgetChat, sayFirst } from "./panes/Chat";
 import { CHAT, NewWorktreeDraft, reviewInBackground } from "./NewWorktree";
 import { fit, type Folding, useRoom } from "./layout";
 import { Sidebar } from "./shell/Sidebar";
+import { SessionHero } from "./shell/SessionHero";
 import { WorkspaceHeader } from "./shell/WorkspaceHeader";
 import { SCRIPT_GLYPHS, ScriptsControl } from "./shell/ScriptsControl";
 import { DEFAULTS, LIMITS, type Prefs, usePrefs } from "./prefs";
@@ -1565,7 +1566,16 @@ export default function App() {
                 </button>
               </Empty>
             ) : session && server ? (
-              <>
+              // The worktree as a page: its head, then its tabs under it.
+              <div className="session-page">
+                <SessionHero
+                  // What the agent is doing, as the sidebar says it, rather
+                  // than the record's own state.
+                  session={live.find((s) => s.name === session.name) ?? session}
+                  poll={polls[session.name] ?? null}
+                  pull={sessionPull(session, inbox?.pulls ?? [])}
+                  onPull={showPull}
+                />
                 <Tabs
                   server={server}
                   name={session.name}
@@ -1698,7 +1708,7 @@ export default function App() {
                       .catch((e) => setError(messageOf(e)));
                   }}
                 />
-              </>
+              </div>
             ) : projects.length === 0 ? (
               // A glyph that is the button that fixes it, which is as close as an
               // empty state gets to explaining itself: the mark here and the mark

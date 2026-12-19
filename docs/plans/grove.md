@@ -51,12 +51,23 @@ of the window can grow into it.
   question, About's mark and the sidebar's name. On the phone, large titles
   (through the navigation bar's appearance, `Titles.useSerif()`) and a
   ticket's or pull request's title are in New York.
-- [ ] **2. The session as a page.** The header over the conversation becomes
+- [x] **2. The session as a page.** The header over the conversation becomes
   the hero (title, state, branch, model, sandbox, and Open pull request),
   with the tabs under it. The right panel's tabs move into the page's:
   Changes, Sandbox and Ports are tabs, and the Conversation tab keeps a facts
   column (this session, network, policy) that can fold away. Shells stay in
   the drawer, with Shell as a tab that opens it.
+  *Done:* the head (`shell/SessionHero.tsx`), between the header and the
+  tabs: the title in the serif with the slug beside it, then where it stands
+  as a pill in the sidebar's words and the states' colours, its branch and
+  what it grew from, the diff, the model, sandboxed or not, and its pull
+  request and ticket as chips that open them. The breadcrumb and the panel's
+  toggles stay in the header over it, as the pull request's page keeps its
+  bar. *Changed on the way:* the panel stays beside the conversation as the
+  page's side column, as a pull request's facts are, rather than its tabs
+  moving into the page's. Folded into tabs, the files, the diff and the
+  sandbox's activity could no longer be read beside the conversation, and
+  reading them beside it is what the panel is for.
 - [ ] **3. The sidebar.** Rows as the pages have them: the state as a pill on
   the right rather than a glyph, with the primary New session button.
 - [ ] **4. The phone's canvas.** The Grove canvas and its glow behind the

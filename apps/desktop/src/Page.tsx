@@ -85,6 +85,16 @@ export function CopyButton({ text, title }: { text: string; title: string }) {
 
 /// A control's label, as wide as it is when the control is chosen and drawn
 /// bolder, so choosing one does not move the ones beside it.
+/// A branch, as the identifier it is: a pull request's, a worktree's.
+export function BranchChip({ name, title, copyable }: { name: string; title: string; copyable?: boolean }) {
+  return (
+    <span className="branch-chip" title={title}>
+      <code>{name}</code>
+      {copyable && <CopyButton text={name} title="Copy the Branch's Name" />}
+    </span>
+  );
+}
+
 export function Steady({ text }: { text: string }) {
   return (
     <span className="steady" data-text={text}>

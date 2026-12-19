@@ -815,7 +815,7 @@ const DROP =
 /// to say (ready, or idle), whose row shows its age instead. Waiting, it says
 /// on what where the agent tells: a question or a plan is read before it is
 /// answered, so it is not said as a prompt to wave through.
-function statusOf(state: Session["state"], asking: string | null = null): { label: string; icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>; className: string } | null {
+export function statusOf(state: Session["state"], asking: string | null = null): { label: string; icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>; className: string } | null {
   switch (state) {
     case "creating":
     case "seeding":
