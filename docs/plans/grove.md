@@ -63,11 +63,15 @@ of the window can grow into it.
   what it grew from, the diff, the model, sandboxed or not, and its pull
   request and ticket as chips that open them. The breadcrumb and the panel's
   toggles stay in the header over it, as the pull request's page keeps its
-  bar. *Changed on the way:* the panel stays beside the conversation as the
-  page's side column, as a pull request's facts are, rather than its tabs
-  moving into the page's. Folded into tabs, the files, the diff and the
-  sandbox's activity could no longer be read beside the conversation, and
-  reading them beside it is what the panel is for.
+  bar. *Merged, but beside rather than behind:* the panel's views did not
+  become tabs in place of the conversation, since the files, the diff and
+  the sandbox's activity are read beside it. Instead the panel is a column
+  of the page, as a pull request's facts are of its: the head runs across
+  both columns, the panel's tabs (Files, Git, Sandbox, Ports, Facts) sit in
+  the same row as the worktree's and are drawn as they are, and the panel
+  no longer stands at the window's full height with a strip of its own in
+  the title bar. Its width, its handle and its toggle in the header are as
+  they were.
   *The tabs* under the head are the page's: a label after its mark (the
   agent's on a conversation, a file's kind, a diff, a shell, a preview) and a
   rule in the primary under the open one, the cross only on the open one and

@@ -1495,8 +1495,8 @@ export default function App() {
             workspace renders: a screen has to be able to fill the middle
             without the middle being torn down to make room. */}
         <div className="workspace" hidden={covered}>
-          {/* The conversation's column, T3 Code's: the header over it and the
-              tabs under that. The panel stands beside it at full height. */}
+          {/* The header, then the worktree's page under it: its head, and the
+              tabs and the panel side by side under that. */}
           <div className="workspace-main">
           <WorkspaceHeader
             sidebarOpen={fitted.tree !== null}
@@ -1514,7 +1514,7 @@ export default function App() {
             titleHint={!creatingIn && session?.title ? session.name : undefined}
             panel={hasDock ? { open: dockOpen, keys: keysOf("panel"), onToggle: () => toggle("dock") } : null}
             inbox={{ open: inboxOpen, keys: keysOf("tickets"), onToggle: () => toggle("inbox") }}
-            atEdge={!(hasDock && dockOpen) && !inboxOpen}
+            atEdge={!inboxOpen}
           >
             {!creatingIn && session?.project && server && !preparing && !gone && (
               <ScriptsControl server={server} project={session.project} onRun={runScript} />
@@ -1566,7 +1566,10 @@ export default function App() {
                 </button>
               </Empty>
             ) : session && server ? (
-              // The worktree as a page: its head, then its tabs under it.
+              // The worktree as a page: its head across the whole of it, then
+              // two columns under it, as a pull request's page has its
+              // conversation and its facts: what is open, in its tabs, and
+              // the panel, in its own, the two strips one row.
               <div className="session-page">
                 <SessionHero
                   // What the agent is doing, as the sidebar says it, rather
@@ -1576,6 +1579,7 @@ export default function App() {
                   pull={sessionPull(session, inbox?.pulls ?? [])}
                   onPull={showPull}
                 />
+                <div className="session-columns">
                 <Tabs
                   server={server}
                   name={session.name}
@@ -1708,6 +1712,40 @@ export default function App() {
                       .catch((e) => setError(messageOf(e)));
                   }}
                 />
+                {/* Between the editor and the dock, so a drag on it takes width
+                    from the middle and gives it to the right, which is why
+                    this one `grows="left"`. */}
+                {fitted.dock !== null && (
+                  <Split
+                    label="Dock width"
+                    value={fitted.dock}
+                    min={LIMITS.dockWidth.min}
+                    max={widest(LIMITS.dockWidth, fitted.dock)}
+                    reset={DEFAULTS.dockWidth}
+                    grows="left"
+                    onChange={(dockWidth) => resize({ dockWidth })}
+                  />
+                )}
+                <Dock
+                  width={fitted.dock ?? prefs.dockWidth}
+                  open={dockOpen}
+                  server={server}
+                  session={session}
+                  usage={(selected ? polls[selected]?.usage : undefined) ?? null}
+                  listening={(selected ? polls[selected]?.ports : undefined) ?? []}
+                  refreshMs={REFRESH_MS}
+                  onOpenFile={(path) => openTab(session.name, { kind: "file", path })}
+                  onOpenDiff={(path, against: Against, line?: number) =>
+                    openTab(session.name, {
+                      kind: "filediff",
+                      path,
+                      against,
+                      ...(line && { reveal: { line, at: Date.now() } }),
+                    })
+                  }
+                  onPreview={(port, url) => openTab(session.name, { kind: "preview", port, url })}
+                />
+                </div>
               </div>
             ) : projects.length === 0 ? (
               // A glyph that is the button that fixes it, which is as close as an
@@ -1735,43 +1773,6 @@ export default function App() {
             )}
           </div>
           </div>
-          {hasDock && session && server && (
-            <>
-            {/* Between the editor and the dock, so a drag on it takes width
-                from the middle and gives it to the right, which is why
-                this one `grows="left"`. */}
-            {fitted.dock !== null && (
-              <Split
-                label="Dock width"
-                value={fitted.dock}
-                min={LIMITS.dockWidth.min}
-                max={widest(LIMITS.dockWidth, fitted.dock)}
-                reset={DEFAULTS.dockWidth}
-                grows="left"
-                onChange={(dockWidth) => resize({ dockWidth })}
-              />
-            )}
-            <Dock
-              width={fitted.dock ?? prefs.dockWidth}
-              open={dockOpen}
-              server={server}
-              session={session}
-              usage={(selected ? polls[selected]?.usage : undefined) ?? null}
-              listening={(selected ? polls[selected]?.ports : undefined) ?? []}
-              refreshMs={REFRESH_MS}
-              onOpenFile={(path) => openTab(session.name, { kind: "file", path })}
-              onOpenDiff={(path, against: Against, line?: number) =>
-                openTab(session.name, {
-                  kind: "filediff",
-                  path,
-                  against,
-                  ...(line && { reveal: { line, at: Date.now() } }),
-                })
-              }
-              onPreview={(port, url) => openTab(session.name, { kind: "preview", port, url })}
-            />
-            </>
-          )}
         </div>
 
         {screen === "search" && (

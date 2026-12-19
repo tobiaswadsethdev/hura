@@ -955,7 +955,10 @@ main { display: flex; flex: 1; min-height: 0; }
 /* the dock: what is true about this worktree, always on screen              */
 /* ------------------------------------------------------------------------- */
 
-/* The width is an inline style, like the tree's. See there. */
+/* The width is an inline style, like the tree's. See there. Under the
+   worktree's head now, as a pull request's facts are under its: a column of
+   the page beside what is open (`.session-columns`), with a hairline between
+   and its tabs level with theirs. */
 .dock {
   flex: none;
   display: flex;
@@ -963,6 +966,20 @@ main { display: flex; flex: 1; min-height: 0; }
   border-left: 1px solid var(--line);
   background: var(--bg);
   min-height: 0;
+}
+.session-columns { flex: 1; min-height: 0; display: flex; }
+.session-columns > .editor { min-width: 0; }
+.dock-tabs { padding: 0 8px; }
+.dock-count {
+  min-width: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--selected);
+  color: var(--dim);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 /* The scrollbar's room always kept, in place of most of the right padding,
    so opening a folder that makes the tree scroll does not narrow it (see

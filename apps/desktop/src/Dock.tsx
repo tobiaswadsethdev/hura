@@ -107,44 +107,29 @@ export function Dock({
 
   return (
     <aside className="dock" style={{ width }} data-find="pane">
-      {/* T3 Code's right panel strip: the top bar's height, level with the
-          header beside it, a tab per pane with its glyph and its name, the one
-          showing lifted by a fill. Where the page draws the window's buttons
-          and nothing stands right of the panel, it stops short of them: a
-          margin and not padding, or tabs scrolled along would pass under the
-          buttons. With the tickets column open, `--window-controls` is nothing
-          here (see `style.css`). */}
-      <nav
-        ref={strip}
-        data-tw
-        data-tauri-drag-region="deep"
-        className="flex h-(--topbar) shrink-0 items-center gap-1 overflow-x-auto px-2 [scrollbar-width:none] in-[.frameless]:mr-(--window-controls) [&::-webkit-scrollbar]:hidden"
-        aria-label="What is true about this worktree"
-      >
-        {views.map(({ key, label, icon: Mark }) => (
-          <button
-            key={key}
-            className={cn(
-              "inline-flex h-6 max-w-36 shrink-0 cursor-pointer items-center gap-1.5 rounded-md pl-1.5 text-xs",
-              bare ? "pr-1.5" : "pr-2",
-              key === view
-                ? "bg-accent text-foreground"
-                : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-            )}
-            title={bare ? label : undefined}
-            aria-label={bare ? label : undefined}
-            // Which one is showing, not a control held down.
-            aria-current={key === view ? "page" : undefined}
-            onClick={() => setView(key)}
-          >
-            <Mark className="size-3 shrink-0" />
-            {!bare && <span className="truncate">{label}</span>}
-            {key === "ports" && listening.length > 0 && (
-              <span className="text-muted-foreground tabular-nums">{listening.length}</span>
-            )}
-          </button>
-        ))}
-      </nav>
+      {/* The panel's tabs, in the page's row: level with the worktree's tabs
+          beside them and drawn as they are, a mark and a name with a rule
+          under the one showing, so the two strips read as one row of the
+          page with the columns under it. */}
+      <div className="tabs dock-tabs">
+        <nav ref={strip} className="tabs-strip" aria-label="What is true about this worktree">
+          {views.map(({ key, label, icon: Mark }) => (
+            <span key={key} className={cn("tab", key === view && "on")}>
+              <button
+                title={bare ? label : undefined}
+                aria-label={bare ? label : undefined}
+                // Which one is showing, not a control held down.
+                aria-current={key === view ? "page" : undefined}
+                onClick={() => setView(key)}
+              >
+                <Mark aria-hidden className="tab-mark" />
+                {!bare && label}
+                {key === "ports" && listening.length > 0 && <span className="dock-count">{listening.length}</span>}
+              </button>
+            </span>
+          ))}
+        </nav>
+      </div>
       <div className="dock-body" data-find-root>
         {/* Keyed on the worktree so switching tears each down rather than
             repointing it: a file tree half-expanded into one worktree is not a
