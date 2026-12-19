@@ -1164,8 +1164,18 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
    the colour of what it says: the worktree on it (in its agent's colour, a
    click away), conflicts, the checks, comments with their count, a fork, the
    ticket. A sentence of words, cut short, was what the line used to be. */
-.inbox-marks { flex: none; display: inline-flex; align-items: center; gap: 8px; color: var(--dimmer); }
-.inbox-marks > * { display: inline-flex; align-items: center; }
+/* In fixed places, as a table's columns, so each kind of mark lines up
+   down the list whichever a row has: a pull request's worktree, conflicts,
+   checks and comments; a ticket's worktree and comments. What is rarer
+   (a fork, the ticket, opening in the browser) comes before them, in a
+   place as wide as it needs. An empty place is a gap. */
+.inbox-marks { flex: none; display: grid; grid-auto-flow: column; align-items: center; column-gap: 6px; color: var(--dimmer); }
+.inbox-marks.pull { grid-template-columns: auto 18px 18px 18px 34px; }
+.inbox-marks.ticket { grid-template-columns: auto 18px 34px; }
+.inbox-slot { display: inline-flex; align-items: center; justify-content: center; min-width: 0; height: 20px; }
+.inbox-slot.extra { justify-content: flex-end; gap: 6px; }
+.inbox-slot.count { justify-content: flex-start; }
+.inbox-slot > * { display: inline-flex; align-items: center; }
 .inbox-marks svg { width: 14px; height: 14px; }
 .inbox-count { gap: 3px; font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .inbox-count svg { width: 13px; height: 13px; }
@@ -1176,7 +1186,8 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 .inbox-marks .is-bad { color: var(--bad); }
 /* Start, out of the way until the row is wanted. Visible to the keyboard
    always: a control that appears only on hover is one Tab cannot find. */
-.inbox-start { flex: none; width: 22px; height: 22px; }
+.inbox-start { flex: none; width: 18px; height: 18px; padding: 0; }
+.inbox-start svg { width: 14px; height: 14px; }
 @media (hover: hover) {
   .inbox-row .inbox-start { opacity: 0; transition: opacity 120ms, background-color 150ms, color 150ms; }
   .inbox-row:hover .inbox-start,
