@@ -440,7 +440,7 @@ body { user-select: none; }
 /* With nothing paired and the servers screen open, that screen is the whole
    window and its head is the title bar, with the traffic lights at its left
    on macOS, where the sidebar's head would otherwise have had them. */
-.mac .app > .screen > .screen-head { padding-left: 86px; }
+.mac:not(.fullscreen) .app > .screen > .screen-head { padding-left: 86px; }
 
 /* On macOS the window is transparent (see `tauri.macos.conf.json`) so the
    system's sidebar material could show through. T3 Code's sidebar is the

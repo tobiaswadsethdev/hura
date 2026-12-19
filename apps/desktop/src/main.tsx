@@ -1,4 +1,6 @@
 import React from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import ReactDOM from "react-dom/client";
 import { LucideProvider } from "lucide-react";
 
@@ -36,6 +38,20 @@ import "./tailwind.css";
 // page draws the window's buttons as well: see `shell/WindowControls.tsx`.
 if (navigator.userAgent.includes("Mac")) document.documentElement.classList.add("mac");
 else if (FRAMELESS) document.documentElement.classList.add("frameless");
+// Full screen on macOS hides the traffic lights, and the room kept for them
+// at the head's left would be an empty corner: `fullscreen` on <html> gives
+// it back. Asked again whenever the window changes size, which going in and
+// out of full screen does.
+if (navigator.userAgent.includes("Mac") && isTauri()) {
+  const window = getCurrentWindow();
+  const mark = () =>
+    void window
+      .isFullscreen()
+      .then((full) => document.documentElement.classList.toggle("fullscreen", full))
+      .catch(() => {});
+  mark();
+  void window.onResized(mark);
+}
 // The palette, for the same reason: chosen before anything is drawn, or a light
 // window opens dark for a frame. See `theme.ts`.
 // A theme taken in from VS Code is in its own light or dark.
