@@ -493,19 +493,17 @@ function TicketRow({
     >
       {/* A row, as a session's in the sidebar (docs/design/lists.html,
           "A · Rows"): what it is in the colour of where it stands, the
-          title, and its age; under them the key, the status as a pill, and
-          the rest. */}
+          title, and its status as a pill in the corner; under them one line
+          that never wraps: the key, its age, and the rest. */}
       <Tracker className={`inbox-lead ${statusTone(task.status)}`} aria-hidden />
       <p className="inbox-row-title">{task.title}</p>
-      {updated && (
-        <span className="inbox-age" title={task.updated ?? undefined}>
-          {updated}
-        </span>
-      )}
+      <span className={`inbox-status ${statusTone(task.status)}`} title={task.status}>
+        {task.status}
+      </span>
       <div className="inbox-meta">
         <span className="inbox-key">{task.key}</span>
         {!readsHere && <Elsewhere className="inbox-out" aria-label="Opens in the browser" />}
-        <span className={`inbox-status ${statusTone(task.status)}`}>{task.status}</span>
+        {updated && <span title={`Updated ${task.updated ?? ""}`}>{short(updated)}</span>}
         {task.item_type && <span className="inbox-type">{task.item_type}</span>}
         {comments > 0 && (
           <span
@@ -614,6 +612,7 @@ function PullRow({
   const updated = ago(pull.updated);
   const Mark = pull.draft ? PullDraft : PullRequest;
   const open = () => onShow(pull);
+  const review = ReviewWord({ pull });
 
   return (
     <li
@@ -632,19 +631,21 @@ function PullRow({
       }}
     >
       {/* A row, as a ticket's: the forge's mark in the colour of where it
-          stands, the title and its age; under them the number, who is
-          asking, the checks, and where its reviews stand as a pill. */}
+          stands, the title, and where its reviews stand as a pill in the
+          corner; under them one line that never wraps: the number, who is
+          asking, its age, the checks and the rest, and its worktree. */}
       <Mark className={`inbox-lead ${pull.draft ? "is-dim" : "is-ok"}`} aria-label={pull.draft ? "Draft" : "Pull request"} />
       <p className="inbox-row-title">{pull.title}</p>
-      {updated && (
-        <span className="inbox-age" title={pull.updated ?? undefined}>
-          {pull.kind === "azure-dev-ops" ? `opened ${updated}` : updated}
-        </span>
-      )}
+      {review ?? <span />}
       <div className="inbox-meta">
-        <span className="inbox-key">{pullName(pull)}</span>
+        {/* The repository gives way before its number does. */}
+        <span className="inbox-repo">{pull.repo.split("/").pop() ?? pull.repo}</span>
+        <span className="inbox-key">{pull.key}</span>
         {/* Who is asking, on the ones waiting on you. Yours, you know. */}
         {pull.relation !== "created" && pull.author && <span>{pull.author}</span>}
+        {updated && (
+          <span title={`${pull.kind === "azure-dev-ops" ? "Opened" : "Updated"} ${pull.updated ?? ""}`}>{short(updated)}</span>
+        )}
         <ChecksMark checks={pull.checks} />
         {ticket && (
           <button
@@ -663,7 +664,6 @@ function PullRow({
           </span>
         )}
         {pull.fork && <span title="Opened from a fork">fork</span>}
-        <ReviewWord pull={pull} />
         {pickable && (
           <button
             className="quiet inbox-pick"
@@ -698,6 +698,11 @@ function PullRow({
   );
 }
 
+/// An age as a row's line says it: `3h`, the "ago" left to the tooltip.
+function short(ago: string): string {
+  return ago.replace(/ ago$/, "");
+}
+
 /// Where a ticket stands, from its status's words, since trackers name their
 /// own: under way is the working blue, waiting on a review the attention
 /// amber, done green, blocked red, and anything else grey. Prefixed, since
@@ -730,22 +735,27 @@ export function ChecksMark({ checks }: { checks: Pull["checks"] }) {
 /// its colour for the two that decide something, approved and changes
 /// requested, and outlined for the rest, so those two are seen down a list
 /// at a glance. On the ones waiting on you the answer is you.
+/// Where its reviews stand, in a word that fits the corner of its row, and
+/// the whole of it in the tooltip.
 export function ReviewWord({ pull }: { pull: Pull }) {
-  const pill = (Icon: typeof Review, word: string, tone = "") => (
-    <span className={`inbox-review${tone ? ` ${tone}` : ""}`}>
+  const pill = (Icon: typeof Review, word: string, said: string, tone = "") => (
+    <span className={`inbox-review${tone ? ` ${tone}` : ""}`} title={said}>
       <Icon aria-hidden />
       {word}
     </span>
   );
-  if (pull.relation === "matched") return pill(Review, "Ready");
-  if (pull.relation === "assigned") return pill(Review, pull.review_requested ? "Review requested" : "Assigned");
+  if (pull.relation === "matched") return pill(Review, "Ready", "Ready to be picked for review");
+  if (pull.relation === "assigned")
+    return pull.review_requested
+      ? pill(Review, "Review", "Your review is requested")
+      : pill(Review, "Assigned", "Assigned to you");
   switch (pull.review) {
     case "approved":
-      return pill(Chosen, "Approved", "ok");
+      return pill(Chosen, "Approved", "Approved", "ok");
     case "changes-requested":
-      return pill(Diff, "Changes requested", "bad");
+      return pill(Diff, "Changes", "Changes requested", "bad");
     case "pending":
-      return pill(Review, "In review");
+      return pill(Review, "In review", "Reviews under way");
     default:
       return null;
   }

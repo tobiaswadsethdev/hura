@@ -1108,7 +1108,8 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 :is(.inbox-lead, .inbox-status).is-attention { color: var(--attention); }
 :is(.inbox-lead, .inbox-status).is-ok { color: var(--ok); }
 :is(.inbox-lead, .inbox-status).is-bad { color: var(--bad); }
-.inbox-age { align-self: start; margin-top: 2px; font-size: 11.5px; color: var(--dimmer); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The corner: where it stands, the one thing the column is scanned for. */
+.inbox-row > :is(.inbox-review, .inbox-status) { align-self: start; margin-top: 1px; max-width: 112px; }
 .inbox-row > .inbox-meta { grid-column: 2 / 4; }
 .inbox-row > .inbox-refused { grid-column: 2 / 4; }
 .inbox-key { flex: none; font-variant-numeric: tabular-nums; font-size: 11.5px; color: var(--text); }
@@ -1117,7 +1118,6 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 /* The ticket's status as a pill tinted with where it stands. */
 .inbox-status {
   flex: none;
-  max-width: 50%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1143,20 +1143,30 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+/* One line, never wrapped: what does not fit is cut short, the worktree's
+   name first, rather than a pill dropping to a line of its own. */
 .inbox-meta {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 2px 8px;
+  flex-wrap: nowrap;
+  gap: 8px;
+  min-width: 0;
   min-height: 20px;
+  overflow: hidden;
+  white-space: nowrap;
   font-size: 11.5px;
   color: var(--secondary-label);
 }
 .inbox-meta .inbox-key { color: var(--secondary-label); font-size: 11.5px; }
-/* Where its reviews stand, after the rest, at the line's end. */
-.inbox-meta .inbox-review { margin-left: auto; }
-/* Whatever comes after it keeps beside it rather than splitting the room. */
-.inbox-meta .inbox-review ~ :is(.inbox-worktree, .inbox-pick, .inbox-start) { margin-left: 0; }
+.inbox-meta > * { flex: none; }
+/* What gives way when the line is short: the repository's name and the
+   ticket's type. The number, the counts and the worktree working on it stay
+   whole; who commented last is in the count's tooltip. */
+.inbox-meta > :is(.inbox-repo, .inbox-type) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.inbox-meta .inbox-commenter { display: none; }
+.inbox-repo { min-width: 3ch; }
+.inbox-repo + .inbox-key { margin-left: -4px; }
+.inbox-meta > .inbox-worktree { flex: none; max-width: 45%; }
 .inbox-comments { display: inline-flex; align-items: center; gap: 3px; }
 .inbox-comments .lucide { width: 11px; height: 11px; }
 .inbox-conflicts { color: var(--bad); }
