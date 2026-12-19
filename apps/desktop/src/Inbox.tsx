@@ -771,7 +771,7 @@ function short(ago: string): string {
 /// own: under way is the working blue, waiting on a review the attention
 /// amber, done green, blocked red, and anything else grey. Prefixed, since
 /// a bare `.working` is the spinner's class.
-function statusTone(status: string): string {
+export function statusTone(status: string): string {
   const s = status.toLowerCase();
   if (/block/.test(s)) return "is-bad";
   if (/done|closed|resolved|complete|merged/.test(s)) return "is-ok";
@@ -814,7 +814,7 @@ export function ChecksMark({ checks }: { checks: Pull["checks"] }) {
 /// Where its reviews stand, as a short word in its colour on the row's line,
 /// beside the marks' columns, and the whole of it in the tooltip: what you are waiting on, in amber; changes
 /// asked for, in red; approved, in green; under way, in the plain grey.
-function reviewOf(pull: Pull): { word: string; said: string; tone: string } | null {
+export function reviewOf(pull: Pull): { word: string; said: string; tone: string } | null {
   if (pull.relation === "matched") return { word: "To pick", said: "Ready to be picked for review", tone: "is-attention" };
   if (pull.relation === "assigned")
     return pull.review_requested

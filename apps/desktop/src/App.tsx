@@ -60,7 +60,7 @@ import { hasLocal, migrateLocal } from "./migrateLocal";
 import { noteServerOffset } from "./repeats";
 import { type Script, useScripts } from "./scripts";
 import { pullName } from "./inboxNotify";
-import { InboxBar, pullProjects, pullSession, samePull, sessionPull, ticketSession } from "./Inbox";
+import { InboxBar, pullProjects, pullSession, reviewOf, samePull, sessionPull, statusTone, ticketSession } from "./Inbox";
 import { IntegrationsScreen } from "./Integrations";
 import { ServersScreen } from "./Connect";
 import type { ConfiguredTracker } from "./gen/ConfiguredTracker";
@@ -97,7 +97,7 @@ import { Split } from "./Split";
 import type { Against } from "./gen/Against";
 import type { QueueView } from "./gen/QueueView";
 import { keyOf, Tabs, type Tab } from "./Tabs";
-import { group, Tree } from "./Tree";
+import { group, statusOf, Tree } from "./Tree";
 import { UpdateBadge } from "./Update";
 import { AboutScreen } from "./About";
 import { refreshPreviews } from "./previews";
@@ -223,6 +223,33 @@ async function firstRead<L, T>(each: L[], read: (one: L) => Promise<T>): Promise
     }
   }
   return null;
+}
+
+
+/// A worktree's state for the command palette, as the sidebar says it: its
+/// dot, and the word at the end while it has one.
+function paletteState(s: Session, asking: string | null): PaletteItem["state"] {
+  const status = statusOf(s.state, asking);
+  if (!status) return { word: "", dot: true };
+  const tone: NonNullable<PaletteItem["state"]>["tone"] =
+    status.label === "Failed" ? "bad" : s.state === "waiting" ? "attention" : "working";
+  return { word: status.label, tone, dot: true };
+}
+
+/// The inbox's tones (`is-working` and so on) as the palette's.
+function toneOf(tone: string): NonNullable<PaletteItem["state"]>["tone"] {
+  switch (tone) {
+    case "is-working":
+      return "working";
+    case "is-attention":
+      return "attention";
+    case "is-ok":
+      return "ok";
+    case "is-bad":
+      return "bad";
+    default:
+      return undefined;
+  }
 }
 
 export default function App() {
@@ -1232,6 +1259,7 @@ export default function App() {
         hint: [s.project, s.repo ? (polls[s.name]?.branch ?? s.work_branch) : null].filter(Boolean).join(" · "),
         keywords: `${s.name} ${s.task ?? ""}`,
         icon: Branch,
+        state: paletteState(s, polls[s.name]?.status?.detail ?? null),
         run: () => {
           setScreen(null);
           goToWorktree(s.name);
@@ -1264,6 +1292,7 @@ export default function App() {
         label: t.title,
         hint: t.key,
         icon: Tracker,
+        state: { word: t.status, tone: toneOf(statusTone(t.status)) },
         run: () => {
           setShowingPull(null);
           setShowing(t);
@@ -1277,6 +1306,10 @@ export default function App() {
         label: pr.title,
         hint: pullName(pr),
         icon: PullGlyph,
+        state: (() => {
+          const r = reviewOf(pr);
+          return r ? { word: r.word, tone: toneOf(r.tone) } : undefined;
+        })(),
         run: () => showPull(pr),
       });
     }

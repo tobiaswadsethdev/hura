@@ -1,5 +1,7 @@
-// The command palette, T3 Code's: one box to go anywhere and do anything,
-// opened with Command+K (Ctrl+K elsewhere). What is typed narrows a list in
+// The command palette: one box to go anywhere and do anything, opened with
+// Command+K (Ctrl+K elsewhere). In the menus' floating material, its rows
+// saying where a worktree, a ticket or a pull request stands as the sidebar
+// and the inbox do. What is typed narrows a list in
 // groups (worktrees, projects, tickets and pull requests, things to do), the
 // arrows move through it, Enter does the one lit, and Esc puts it away.
 //
@@ -20,10 +22,22 @@ export type PaletteItem = {
   /// More words it answers to, besides the label and the hint.
   keywords?: string;
   icon?: ComponentType<{ className?: string }>;
+  /// Where it stands, as the sidebar and the inbox say it: a word at the
+  /// end in its colour, and for a worktree its dot in the icon's place.
+  /// `tone` is one of the states: working, attention, ok, bad.
+  state?: { word: string; tone?: "working" | "attention" | "ok" | "bad"; dot?: boolean };
   /// A shortcut to show at the end.
   keys?: string;
   run: () => void;
 };
+
+/// A state's colour, as Tailwind's theme names it.
+const TONE = {
+  working: "text-info-foreground",
+  attention: "text-warning-foreground",
+  ok: "text-success-foreground",
+  bad: "text-error-foreground",
+} as const;
 
 /// How well `q` fits: the label starting with it, a word in it starting with
 /// it, it anywhere, then its letters in order. Lower is better; null is no.
@@ -75,15 +89,15 @@ export function CommandPalette({ items, onClose }: { items: PaletteItem[]; onClo
   return (
     <div
       data-tw
-      className="fixed inset-0 z-[1500] flex items-start justify-center bg-black/40 pt-[14vh]"
+      className="fixed inset-0 z-[1500] flex items-start justify-center bg-(--scrim) pt-[14vh] backdrop-blur-[2px]"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
         role="dialog"
         aria-label="Command palette"
-        className="flex max-h-[60vh] w-[min(600px,calc(100vw-48px))] flex-col overflow-hidden rounded-2xl bg-popover text-sm shadow-[0_24px_72px_-20px_rgb(0_0_0/0.6)] ring-1 ring-border backdrop-blur-xl"
+        className="flex max-h-[60vh] w-[min(620px,calc(100vw-48px))] flex-col overflow-hidden rounded-(--r-lg) bg-(--menu) text-[13.5px] shadow-(--float-shadow) backdrop-blur-xl"
       >
-        <label className="flex h-12 shrink-0 items-center gap-2.5 border-b border-border px-4">
+        <label className="flex h-[52px] shrink-0 items-center gap-3 border-b border-border px-4">
           <Find className="size-4 shrink-0 text-muted-foreground" />
           <input
             ref={input}
@@ -108,30 +122,49 @@ export function CommandPalette({ items, onClose }: { items: PaletteItem[]; onClo
             }}
           />
         </label>
-        <div ref={list} className="min-h-0 flex-1 overflow-y-auto p-1.5" role="listbox" aria-label="Results">
+        <div ref={list} className="min-h-0 flex-1 overflow-y-auto p-1.5 [&::-webkit-scrollbar-track]:my-3" role="listbox" aria-label="Results">
           {shown.length === 0 && <p className="px-3 py-6 text-center text-muted-foreground">Nothing fits that.</p>}
           {shown.map((item, index) => (
             <div key={item.id}>
               {(index === 0 || shown[index - 1].group !== item.group) && (
-                <div className="px-2.5 pt-2.5 pb-1 text-xs font-medium text-muted-foreground">{item.group}</div>
+                <div className="px-2.5 pt-3 pb-1 text-[11.5px] font-semibold text-muted-foreground">{item.group}</div>
               )}
               <button
                 data-index={index}
                 role="option"
                 aria-selected={index === active}
                 className={cn(
-                  "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-left",
-                  index === active ? "bg-accent text-foreground" : "text-foreground/90",
+                  "flex h-9 w-full cursor-pointer items-center gap-3 rounded-(--r-md) px-2.5 text-left",
+                  index === active ? "bg-foreground/8 text-foreground" : "text-foreground/90",
                 )}
                 onMouseMove={() => index !== active && setActive(index)}
                 onClick={() => run(item)}
               >
-                {item.icon && <item.icon className="size-4 shrink-0 text-muted-foreground" />}
+                {item.state?.dot ? (
+                  // A worktree's state as the sidebar's dot, in the icon's place.
+                  <span aria-hidden className={cn("grid size-4 shrink-0 place-items-center", item.state.tone && TONE[item.state.tone])}>
+                    <span
+                      className={cn(
+                        "size-2 rounded-full",
+                        item.state.tone
+                          ? "bg-current shadow-[0_0_0_3px_color-mix(in_srgb,currentColor_22%,transparent)]"
+                          : "border-[1.5px] border-muted-foreground/60",
+                      )}
+                    />
+                  </span>
+                ) : (
+                  item.icon && <item.icon className="size-4 shrink-0 text-muted-foreground" />
+                )}
                 <span className="min-w-0 shrink truncate">{item.label}</span>
                 {item.hint && <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{item.hint}</span>}
                 {!item.hint && <span className="flex-1" />}
+                {item.state && item.state.word && (
+                  <span className={cn("shrink-0 text-xs font-semibold", item.state.tone ? TONE[item.state.tone] : "text-muted-foreground")}>
+                    {item.state.word}
+                  </span>
+                )}
                 {item.keys && (
-                  <kbd className="shrink-0 rounded bg-foreground/7 px-1.5 font-sans text-xs font-medium text-muted-foreground">
+                  <kbd className="shrink-0 rounded-[5px] bg-foreground/8 px-1.5 font-sans text-xs leading-[18px] font-medium text-muted-foreground ring-1 ring-foreground/8 ring-inset">
                     {item.keys}
                   </kbd>
                 )}
@@ -139,7 +172,21 @@ export function CommandPalette({ items, onClose }: { items: PaletteItem[]; onClo
             </div>
           ))}
         </div>
+        {/* How it is driven, said once at its foot. */}
+        <div className="flex h-9 shrink-0 items-center gap-4 border-t border-border px-4 text-xs text-muted-foreground">
+          <span><Key>↑↓</Key> move</span>
+          <span><Key>↵</Key> open</span>
+          <span><Key>esc</Key> close</span>
+        </div>
       </div>
     </div>
+  );
+}
+
+function Key({ children }: { children: string }) {
+  return (
+    <kbd className="mr-1 rounded-[4px] bg-foreground/8 px-1 font-sans text-[11px] leading-4 font-medium text-muted-foreground">
+      {children}
+    </kbd>
   );
 }
