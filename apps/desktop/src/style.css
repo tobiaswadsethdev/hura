@@ -772,7 +772,7 @@ main { display: flex; flex: 1; min-height: 0; }
    shells, and the shell showing. Its toggle is the last thing in the tab
    strip above, pushed to the end. */
 .tabs .tabs-drawer { margin-left: auto; }
-.tabs .tabs-drawer.on { color: var(--text); background: var(--selected); }
+.tabs .tabs-drawer.on { color: var(--text); }
 .drawer {
   position: relative;
   flex: none;
@@ -785,30 +785,60 @@ main { display: flex; flex: 1; min-height: 0; }
 .drawer[hidden] { display: none; }
 .drawer-grip { position: absolute; top: -3px; left: 0; right: 0; height: 6px; z-index: 2; cursor: row-resize; }
 .drawer-grip:hover { background: color-mix(in srgb, var(--accent) 40%, transparent); }
-.drawer-tabs { display: flex; flex: none; align-items: center; gap: 4px; height: 36px; padding: 0 12px 0 20px; }
-.drawer-tabs > .tabs-strip { align-items: center; gap: 4px; }
-.drawer-tab { display: inline-flex; flex: none; align-items: center; height: 24px; border-radius: var(--r-sm); color: var(--dim); }
-.drawer-tab:hover { background: rgb(var(--fg) / 0.03); color: var(--text); }
-.drawer-tab.on { background: rgb(var(--fg) / 0.045); color: var(--text); }
+/* The shells' tabs, as the worktree's are (`.tabs .tab`): a label, and a
+   rule under the open one in the primary rather than a filled box. */
+.drawer-tabs {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  gap: 2px;
+  height: 34px;
+  padding: 0 12px 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+.drawer-tabs > .tabs-strip { align-items: stretch; gap: 2px; }
+.drawer-tab { position: relative; display: inline-flex; flex: none; align-items: center; color: var(--dim); transition: color 150ms; }
+.drawer-tab::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: transparent;
+  transition: background-color 150ms;
+}
+.drawer-tab:hover { color: var(--text); }
+.drawer-tab:hover::after { background: var(--line-strong); }
+.drawer-tab.on { color: var(--text); }
+.drawer-tab.on::after { background: var(--primary); }
 .drawer-tab button {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 24px;
-  padding: 0 4px 0 8px;
+  gap: 7px;
+  height: 100%;
+  padding: 0 2px 0 8px;
   background: none;
   border: none;
   color: inherit;
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
 }
-.drawer-tab button svg { width: 12px; height: 12px; }
-.drawer-tab .close { padding: 0 6px 0 2px; opacity: 0.6; }
-.drawer-tab .close:hover { opacity: 1; }
+.drawer-tab button svg { width: 13px; height: 13px; color: var(--dimmer); }
+.drawer-tab.on button svg, .drawer-tab:hover button svg { color: inherit; }
+/* As a worktree tab's: on the open one and under the pointer, red there. */
+.drawer-tab .close { height: 22px; align-self: center; padding: 0 6px 0 2px; visibility: hidden; }
+.drawer-tab .close svg { color: var(--dimmer); }
+.drawer-tab.on .close, .drawer-tab:hover .close, .drawer-tab .close:focus-visible { visibility: visible; }
+.drawer-tab .close:hover svg { color: var(--bad); }
 .drawer-add {
   display: inline-flex;
   flex: none;
+  align-self: center;
   align-items: center;
   justify-content: center;
   width: 24px;
@@ -822,7 +852,7 @@ main { display: flex; flex: 1; min-height: 0; }
 }
 .drawer-add:hover { background: var(--hover); color: var(--text); }
 .drawer-add svg { width: 14px; height: 14px; }
-.drawer-hide { margin-left: auto; }
+.drawer-hide { margin-left: auto; align-self: center; }
 .tab-body[hidden] { display: none; }
 
 /* The three panes that are a whole surface rather than something laid out on
@@ -3753,6 +3783,10 @@ button.chat-file .lucide { flex: none; color: var(--dim); }
   margin-left: 28px;
   padding: 4px 0 8px;
 }
+/* Each block its own height, the body scrolling past them: a block that
+   scrolls itself may otherwise shrink to nothing in a column, and a tall
+   image after a tool's input squeezed the input to a sliver. */
+.chat-tool-body > * { flex: none; }
 
 .chat-command,
 .chat-output,
@@ -3816,10 +3850,10 @@ button.chat-file .lucide { flex: none; color: var(--dim); }
   border-left: 1px solid var(--line-strong);
 }
 
-/* A run of a turn's steps folded into one row, T3 Code's work log: what it
-   came to, in the quieter grey, a chevron after it, and a hairline under it
-   that sets the work off from what Claude said next. */
-.chat-steps { border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); padding: 4px 0 8px; }
+/* A run of a turn's steps folded into one row: what it came to, in the
+   quieter grey, and a chevron after it. No rule under it; the grey and the
+   timeline when open set the work off from what Claude said next. */
+.chat-steps { padding: 2px 0 4px; }
 .chat-steps-head {
   display: inline-flex;
   align-items: center;
