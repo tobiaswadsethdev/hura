@@ -1854,7 +1854,7 @@ export function ChatPane({
                   ) : null)}
                 <Downloader.Provider value={fetchFile}>
                 <Pictures.Provider value={readPicture}>
-                  <Items items={items} receipts={receipts} />
+                  <Items items={items} receipts={receipts} agent={agent} />
                   <Writing live={view.live} entries={view.entries} />
                 </Pictures.Provider>
                 </Downloader.Provider>

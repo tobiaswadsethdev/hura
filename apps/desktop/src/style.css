@@ -3851,12 +3851,44 @@ button.chat-file .lucide { flex: none; color: var(--dim); }
 .chat-steps-head .mark { display: inline-flex; align-items: center; gap: 6px; flex: none; margin-left: 6px; }
 .chat-steps.running .mark { color: var(--working); }
 .chat-steps-head .failed { color: var(--bad); font-size: 12px; }
+/* A turn's steps hang from a timeline: a hairline down their left, and a
+   dot at each, filled in the working blue while it runs and red when it
+   failed (docs/design/chat.html, "A · One card"). */
 .chat-steps-body {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 2px;
   margin: 6px 0 0;
+  padding-left: 18px;
 }
+.chat-steps-body::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 10px;
+  bottom: 10px;
+  width: 1px;
+  background: var(--line-strong);
+}
+.chat-steps-body > * { position: relative; }
+.chat-steps-body > *::before {
+  content: "";
+  position: absolute;
+  left: -18px;
+  top: 8px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid var(--dimmer);
+  background: var(--bg);
+  box-sizing: border-box;
+}
+.chat-steps-body > .chat-tool.running::before { border-color: var(--working); background: color-mix(in srgb, var(--working) 35%, var(--bg)); }
+.chat-steps-body > .chat-tool.failed::before { border-color: var(--bad); }
+/* Who answers, over the first thing they do after your message. */
+.chat-turn-head { display: flex; align-items: center; gap: 7px; margin: 4px 0 2px; color: var(--text); font-size: 12.5px; font-weight: 600; }
+.chat-turn-mark { width: 14px; height: 14px; }
 /* A turn under way, under its folded steps: the step it is on, and what the
    agent thought or said before it, as a row of the work log in the same
    grey, cut at four lines as T3 Code's live thought is. */

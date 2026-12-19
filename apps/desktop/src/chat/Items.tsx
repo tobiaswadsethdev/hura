@@ -13,7 +13,7 @@
 // A row a search led to is marked, and brought into view once it is drawn:
 // see `Found`.
 
-import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, Fragment, memo, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useContextMenu } from "../ContextMenu";
 import { baseName, Downloader, downloadItems, pathsIn } from "../Download";
@@ -39,6 +39,7 @@ import {
   Twisty,
   Working,
 } from "../icons";
+import { AgentMark, agentOf } from "../agents";
 import { Markdown } from "../Markdown";
 import { leadingCommand } from "./commands";
 import { since, Ticking, useNow } from "./elapsed";
@@ -930,14 +931,44 @@ export const ItemView = memo(function ItemView({ item, receipts = "off" }: { ite
   }
 });
 
-export function Items({ items, receipts }: { items: Item[]; receipts?: Receipts }) {
+/// Who answers, over the first thing they do after each of your messages:
+/// the agent's mark and its name, as a thread names its speakers
+/// (docs/design/chat.html, "A · One card").
+function TurnHead({ agent }: { agent: string }) {
+  return (
+    <p className="chat-turn-head">
+      <AgentMark agent={agent} title={false} className="chat-turn-mark" />
+      <span>{agentOf(agent).name}</span>
+    </p>
+  );
+}
+
+/// What the agent does on a turn, as against what you said and the turn's
+/// own end: the things a turn's head goes over.
+const ANSWERS: ReadonlySet<Item["kind"]> = new Set(["steps", "text", "thinking", "tool", "note"]);
+
+export function Items({ items, receipts, agent }: { items: Item[]; receipts?: Receipts; agent?: string }) {
   const found = useContext(Found);
+  // The conversation's own list, given its agent, heads each turn; a fold's
+  // or a subagent's, inside one, does not.
+  let heading = agent !== undefined;
   return (
     <>
       {items.map((item) => {
+        if (item.kind === "prompt") heading = agent !== undefined;
+        const head = heading && ANSWERS.has(item.kind) && agent !== undefined;
+        if (head) heading = false;
         const view = (
           <ItemView key={item.key} item={item} receipts={item.kind === "prompt" ? receipts : undefined} />
         );
+        if (head) {
+          return (
+            <Fragment key={item.key}>
+              <TurnHead agent={agent} />
+              {found?.key === item.key ? <FoundRow nonce={found.nonce}>{view}</FoundRow> : view}
+            </Fragment>
+          );
+        }
         return found?.key === item.key ? (
           <FoundRow key={item.key} nonce={found.nonce}>
             {view}

@@ -79,6 +79,16 @@ of the window can grow into it.
   scrolls sideways and that fades at an edge with more past it, with new and
   the drawer's toggle kept after it; the open tab is scrolled into view. The
   drawer's shells take the same strip.
+  *The conversation and its composer* (docs/design/chat.html, "A · One
+  card"): the composer is one card, as the phone's. Along its top the work
+  beside the conversation, one or two as chips and more as the newest and a
+  summary that opens a tray of all of them; Claude's question and an
+  earlier message being edited are sections of the card. Its footer is the
+  phone's: + (attach, send later, put aside), the model and the mode as
+  pills, the context and the round button, the pills down to their marks in
+  a narrow column. The pull request's bar left the conversation for the
+  head. In the thread, each of the agent's turns is headed with its mark
+  and name, and a turn's steps hang from a timeline.
 - [x] **3. The sidebar.** Rows as the pages have them: the state as a pill on
   the right rather than a glyph, with the primary New session button.
   *Done:* a row's state is a pill tinted with its own colour, and New
