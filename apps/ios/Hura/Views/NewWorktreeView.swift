@@ -43,7 +43,6 @@ struct NewWorktreeView: View {
     /// opened as one.
     @State private var chatting: Bool
     @State private var options: NewOptions?
-    @State private var facts: Facts?
     @State private var task = ""
     @State private var name = ""
     @State private var base = ""
@@ -111,8 +110,7 @@ struct NewWorktreeView: View {
                         composer
                         status
                     }
-                    details
-                    extras
+                    setup
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 16)
@@ -138,7 +136,7 @@ struct NewWorktreeView: View {
     // MARK: The headline
 
     /// "What should we build in ‹project›?", the project a menu of the
-    /// server's others, as T3 Code's is. A pull request's draft is its
+    /// server's others. A pull request's draft is its
     /// repository's, so it stays put.
     private var headline: some View {
         // A ticket's or a pull request's work is in its repository.
@@ -148,11 +146,11 @@ struct NewWorktreeView: View {
         let place = current?.name ?? "without a project"
         // The chevron and the mark held to the name by a space that does not
         // break, so a long name never leaves them on a line of their own.
-        let words = Text(lead).foregroundStyle(.dim)
-            + Text(place).foregroundStyle(.ink)
+        let words = Text(lead)
+            + Text(place).fontWeight(.bold)
             + Text(choosable ? "\u{00A0}\(Image(systemName: "chevron.down"))" : "").font(.headline)
                 .foregroundStyle(.dimmer)
-            + Text("?").foregroundStyle(.dim)
+            + Text("?")
         return Menu {
             ForEach(server.projects) { p in
                 Button {
@@ -171,8 +169,12 @@ struct NewWorktreeView: View {
                 }
             }
         } label: {
+            // In the titles' serif, as the desktop's headline and the
+            // phone's large titles are.
             words
-                .font(.title2.weight(.semibold))
+                .font(.title.weight(.medium))
+                .fontDesign(.serif)
+                .foregroundStyle(.ink)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -210,7 +212,7 @@ struct NewWorktreeView: View {
                 .padding(.horizontal, 14)
                 .padding(.top, 14)
                 .padding(.bottom, 10)
-            HStack(spacing: 2) {
+            HStack(spacing: 6) {
                 if options?.taskFiles == true { attachMenu }
                 ControlMenu(label: agentInterface == "terminal" ? "Terminal" : "Chat",
                             glyph: agentInterface == "terminal" ? .agentTerminal : .chat) {
@@ -258,8 +260,8 @@ struct NewWorktreeView: View {
                     .padding(.vertical, 8)
             }
         }
-        .card(radius: Radius.composer)
-        .contentShape(RoundedRectangle(cornerRadius: Radius.composer))
+        .card(radius: 22)
+        .contentShape(RoundedRectangle(cornerRadius: 22))
         .onTapGesture { typing = true }
         .onAppear { if origin == nil { typing = true } }
     }
@@ -275,12 +277,11 @@ struct NewWorktreeView: View {
             Image(systemName: "plus")
                 .font(.body.weight(.medium))
                 .foregroundStyle(Color.ink)
-                .frame(width: 30, height: 30)
-                .background(Color.surface2, in: Circle())
+                .frame(width: 34, height: 34)
+                .background(Color.hover, in: Circle())
                 .contentShape(Circle())
         }
         .accessibilityLabel("Attach files")
-        .padding(.trailing, 4)
         .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: 10, matching: .images)
         .onChange(of: photos) {
             let picked = photos
@@ -439,7 +440,22 @@ struct NewWorktreeView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 4)
-        .card()
+    }
+
+    /// Where it runs and what it is given, as one card under the box, as the
+    /// desktop's: the place, then (a sandbox's) toolchains, credentials,
+    /// skills and MCP servers under a hairline.
+    private var setup: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Where it runs")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.dim)
+                .padding(.horizontal, 14)
+                .padding(.top, 12)
+            details
+            extras
+        }
+        .card(radius: 18)
     }
 
     /// What the sandbox is given beyond the checkout, each kind only when the
@@ -486,7 +502,7 @@ struct NewWorktreeView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(14)
-                .card()
+                .overlay(alignment: .top) { Rectangle().fill(Color.line).frame(height: 0.5) }
             }
         } else if options == nil {
             WaitingRow()
@@ -530,24 +546,18 @@ struct NewWorktreeView: View {
         // That server's answers, not this one's: its options and the checkout
         // are fetched again for the project there.
         options = nil
-        facts = nil
         moved = s.id == opened.id ? nil : s
         picked = there
     }
 
-    /// The error, or what stays behind on the server's checkout, or when a
-    /// later start comes.
+    /// The error, or when a later start comes.
     @ViewBuilder
     private var status: some View {
-        let drift = facts.flatMap(driftWords)
-        let lines = error != nil || drift != nil || when == .queue || when == .repeat
+        let lines = error != nil || when == .queue || when == .repeat
         if lines {
             VStack(alignment: .leading, spacing: 4) {
                 if let error {
                     Text(error).foregroundStyle(.bad)
-                }
-                if let drift {
-                    Label(drift, glyph: .warning)
                 }
                 switch when {
                 case .now, .at: EmptyView()
@@ -654,7 +664,6 @@ struct NewWorktreeView: View {
 
     private func load() async {
         error = nil
-        facts = nil
         do {
             let o: NewOptions
             if let options { o = options } else { o = try await server.api.newOptions() }
@@ -673,7 +682,6 @@ struct NewWorktreeView: View {
                     self.error = error.userMessage
                 }
             }
-            facts = checkout?.facts
             let chosen = DraftDefaults(project: current?.defaults ?? .init(), options: o, checkout: checkout, pullBase: pullBase)
             // A review's drafts come from the chat host's tools, which a
             // terminal agent does not have.
@@ -826,15 +834,16 @@ private struct ControlMenu<Content: View>: View {
 
     var body: some View {
         Menu(content: content) {
+            // A pill, as the session composer's model and mode are.
             HStack(spacing: 5) {
-                if let glyph { Image(glyph: glyph) } else if let systemImage { Image(systemName: systemImage) }
-                Text(label).lineLimit(1)
+                if let glyph { Image(glyph: glyph).foregroundStyle(.dim) } else if let systemImage { Image(systemName: systemImage).foregroundStyle(.dim) }
+                Text(label).lineLimit(1).foregroundStyle(.ink)
             }
             .font(.subheadline.weight(.medium))
-            .foregroundStyle(.dim)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .contentShape(Rectangle())
+            .padding(.horizontal, 11)
+            .frame(height: 34)
+            .background(Color.hover, in: Capsule())
+            .contentShape(Capsule())
         }
     }
 }
@@ -1112,18 +1121,6 @@ func clockDifference(serverOffset: Int, localOffset: Int = TimeZone.current.seco
     return words.joined(separator: " ") + (minutes > 0 ? " ahead" : " behind")
 }
 
-/// What stays behind on the server's checkout: the sandbox clones the
-/// remote, so uncommitted work and unpushed commits do not come with it.
-/// Worth saying before the session starts rather than after the agent has
-/// failed to find them. nil when nothing does.
-func driftWords(_ facts: Facts) -> String? {
-    var bits: [String] = []
-    if facts.uncommitted > 0 { bits.append("\(facts.uncommitted) uncommitted") }
-    if let n = facts.unpushed, n > 0 { bits.append("\(n) unpushed") }
-    if !facts.baseOnRemote { bits.append("branch not pushed") }
-    guard !bits.isEmpty else { return nil }
-    return bits.joined(separator: " · ") + ", left behind"
-}
 
 /// The task a pull request starts with: `pullTask` in the desktop's
 /// NewWorktree.tsx.

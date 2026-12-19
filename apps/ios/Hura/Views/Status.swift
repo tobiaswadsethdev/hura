@@ -34,6 +34,32 @@ struct StatusBadge: View {
     }
 }
 
+/// A session's state as the desktop's sidebar and the Live Activity draw it:
+/// a dot in its colour, ringed while it works or waits on you, plain when it
+/// failed, and hollow when it has nothing to say. A shape every row has, so
+/// the list lines up down its left.
+struct StateDot: View {
+    /// The session's state, the agent's own in place of `ready` (`liveState`).
+    let state: String
+    var asking: String?
+
+    var body: some View {
+        let word = stateWord(state, asking: asking)
+        ZStack {
+            if let word {
+                if !["failed", "dead"].contains(state) {
+                    Circle().fill(word.color.opacity(0.25)).frame(width: 14, height: 14)
+                }
+                Circle().fill(word.color).frame(width: 8, height: 8)
+            } else {
+                Circle().strokeBorder(Color.dim.opacity(0.7), lineWidth: 1.5).frame(width: 8, height: 8)
+            }
+        }
+        .frame(width: 14, height: 14)
+        .accessibilityLabel(word?.label ?? "Idle")
+    }
+}
+
 /// What an agent is doing, as one mark: the desktop's sidebar column
 /// (`StateDot` in `icons.tsx`). A still dashed circle while it works or while the
 /// sandbox is still being made; a question mark, in amber, while it waits on

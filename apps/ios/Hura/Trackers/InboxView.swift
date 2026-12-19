@@ -198,7 +198,7 @@ struct InboxView: View {
                             .cardSwipe(trailing: [
                                 CardAction(label: "Start", systemImage: "play", tint: .ok) { starting = .ticket(t) },
                             ])
-                            .canvasRow(.card)
+                            .canvasRow(.slim)
                             .contextMenu { rowMenu(on, url: t.url, copy: t.key) }
                     }
                 }
@@ -223,7 +223,7 @@ struct InboxView: View {
                                 CardAction(label: "Review", systemImage: "eye") { starting = .pull(p, review: true) },
                                 CardAction(label: "Work", systemImage: "hammer", tint: .ok) { starting = .pull(p, review: false) },
                             ])
-                            .canvasRow(.card)
+                            .canvasRow(.slim)
                             .contextMenu {
                                 if pickable(p), let t = p.ticket {
                                     Button("Pick It (\(t.key))", systemImage: "hand.raised") { pick(p) }
@@ -291,100 +291,189 @@ struct InboxView: View {
     }
 }
 
-/// A ticket as a worktree's card: its title at full weight with how long
-/// since it changed, and under it its key, its status, the tracker, its
-/// comments, and the worktree already on it.
+/// A ticket, as the desktop's inbox draws one (docs/design/inbox.html,
+/// layout 3): its mark ringed in the colour of where it stands, the title on
+/// one line with how long since it changed, and under them its key and its
+/// status as a word in that colour, then the rest as marks in fixed places so
+/// they line up down the list: the worktree on it, the comments. On the
+/// canvas with a hairline, as a server's sessions are.
 struct TicketRow: View {
     let task: TrackerTask
     let session: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(task.title)
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(.ink)
-                    .lineLimit(2)
-                Spacer(minLength: 8)
-                Text(ago(task.updated))
-                    .font(.footnote.monospacedDigit())
-                    .foregroundStyle(.dimmer)
-                    .accessibilityLabel("Changed \(ago(task.updated)) ago")
-            }
-            HStack(spacing: 6) {
-                Text(task.key).fontWeight(.medium).lineLimit(1).layoutPriority(1)
-                WordChip(task.status)
-                Text(task.tracker).lineLimit(1)
-                if let n = task.comments, n > 0 {
-                    // Somebody else's last word is what you would open it for.
-                    Label("\(n)", glyph: task.lastCommentMine ? .comment : .commentNew)
-                        .labelStyle(.tight)
-                        .foregroundStyle(task.lastCommentMine ? Color.dim : Color.ink)
-                        .accessibilityLabel(task.lastCommentMine ? "\(n) comments" : "\(n) comments, the last by \(task.lastCommenter ?? "someone else")")
+        let tone = statusTone(task.status)
+        InboxLine(
+            lead: {
+                Image(glyph: .tracker)
+                    .font(.footnote)
+                    .foregroundStyle(tone)
+                    .frame(width: 30, height: 30)
+                    .overlay(Circle().strokeBorder(tone, lineWidth: 1.5))
+            },
+            title: task.title,
+            age: ago(task.updated),
+            said: {
+                Text(task.key)
+                Text("·").foregroundStyle(.dimmer)
+                Text(task.status).fontWeight(.semibold).foregroundStyle(tone)
+            },
+            marks: {
+                Slot { if let session { OnWorktree(name: session) } }
+                Slot(width: 34, alignment: .leading) {
+                    if let n = task.comments, n > 0 {
+                        // Somebody else's last word is what you would open it for.
+                        Label("\(n)", glyph: task.lastCommentMine ? .comment : .commentNew)
+                            .labelStyle(.tight)
+                            .foregroundStyle(task.lastCommentMine ? Color.dim : Color.ink)
+                            .accessibilityLabel(task.lastCommentMine ? "\(n) comments" : "\(n) comments, the last by \(task.lastCommenter ?? "someone else")")
+                    }
                 }
-                Spacer(minLength: 6)
-                if let session { OnWorktree(name: session) }
             }
-            .font(.footnote)
-            .foregroundStyle(.dim)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
+        )
     }
 }
 
-/// A pull request as a worktree's card: its title with its checks and how
-/// long since it changed, and under it its number, who opened it, where it
-/// goes, how its review stands, and the worktree already on it.
+/// A pull request, as the desktop's inbox draws one: who opened it, with the
+/// forge's mark on their initials in the colour of where it stands; the title
+/// on one line and its age; and under them its number and where its reviews
+/// stand as a word in that colour, then the marks in fixed places: the
+/// worktree on it, conflicts, the checks, the comments.
 struct PullRow: View {
     let pull: PullRequestSummary
     let session: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(pull.title)
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(.ink)
-                    .lineLimit(2)
-                Spacer(minLength: 8)
-                HStack(spacing: 6) {
-                    ChecksMark(checks: pull.checks)
-                    Text(ago(pull.updated))
+        InboxLine(
+            lead: {
+                Text(initials(pull.author))
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.dim)
+                    .frame(width: 30, height: 30)
+                    .background(Color.surface2, in: Circle())
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(glyph: .pullRequest)
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(pull.draft ? Color.dim : Color.ok)
+                            .padding(2.5)
+                            .background(Color.canvas, in: Circle())
+                            .offset(x: 3, y: 3)
+                    }
+                    .accessibilityLabel("By \(pull.author)")
+            },
+            title: pull.title,
+            age: ago(pull.updated),
+            said: {
+                Text(pull.key)
+                if let word = reviewSaid {
+                    Text("·").foregroundStyle(.dimmer)
+                    Text(word.0).fontWeight(.semibold).foregroundStyle(word.1)
+                }
+            },
+            marks: {
+                Slot { if let session { OnWorktree(name: session) } }
+                Slot {
+                    if pull.conflicts {
+                        Image(glyph: .warning).foregroundStyle(Color.bad).accessibilityLabel("Conflicts")
+                    }
+                }
+                Slot { ChecksMark(checks: pull.checks) }
+                Slot(width: 34, alignment: .leading) {
+                    if let n = pull.comments, n > 0 {
+                        Label("\(n)", glyph: .comment).labelStyle(.tight).accessibilityLabel("\(n) comments")
+                    }
+                }
+            }
+        )
+    }
+
+    /// Where its reviews stand, in a word: the desktop's.
+    private var reviewSaid: (String, Color)? {
+        if pull.relation == "matched" { return ("To pick", .attention) }
+        if pull.relation == "assigned" { return (pull.reviewRequested ? "Review" : "Assigned", .attention) }
+        switch pull.review {
+        case "approved": return ("Approved", .ok)
+        case "changes-requested": return ("Changes", .bad)
+        case .some: return ("In review", .dim)
+        case nil: return nil
+        }
+    }
+}
+
+/// The shape a ticket and a pull request share: the lead, the title and its
+/// age, and one line of what it is and where it stands, the marks in fixed
+/// places at its end; a hairline under it.
+private struct InboxLine<Lead: View, Said: View, Marks: View>: View {
+    @ViewBuilder var lead: Lead
+    let title: String
+    let age: String
+    @ViewBuilder var said: Said
+    @ViewBuilder var marks: Marks
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 11) {
+            lead.padding(.top, 1)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(title)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.ink)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text(age)
                         .font(.footnote.monospacedDigit())
                         .foregroundStyle(.dimmer)
-                        .accessibilityLabel("Changed \(ago(pull.updated)) ago")
+                        .accessibilityLabel("Changed \(age) ago")
                 }
-                .fixedSize()
+                HStack(spacing: 6) {
+                    HStack(spacing: 5) { said }
+                        .lineLimit(1)
+                    Spacer(minLength: 6)
+                    HStack(spacing: 6) { marks }
+                }
+                .font(.footnote)
+                .foregroundStyle(.dim)
             }
-            HStack(spacing: 6) {
-                Image(glyph: .pullRequest).font(.caption2)
-                Text(pull.key).fontWeight(.medium).fixedSize()
-                if pull.draft { WordChip("draft") }
-                Text(pull.author).lineLimit(1)
-                if let t = pull.ticket { Text(t.key).fontWeight(.medium).fixedSize() }
-                Text(pull.branch).lineLimit(1).truncationMode(.middle)
-                if pull.conflicts {
-                    Image(glyph: .warning).foregroundStyle(Color.warn).accessibilityLabel("Conflicts")
-                }
-                Spacer(minLength: 6)
-                if pull.relation == "matched" {
-                    Text("ready").fixedSize()
-                } else if let r = pull.review {
-                    ReviewWord(review: r).fixedSize()
-                }
-                if let session { OnWorktree(name: session) }
-            }
-            .font(.footnote)
-            .foregroundStyle(.dim)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Color.line).frame(height: 0.5).padding(.leading, 47)
+        }
+        .contentShape(Rectangle())
     }
+}
+
+/// One of the marks' fixed places: as wide as a mark, or `width`, whether
+/// the row has one there or not, so each kind lines up down the list.
+private struct Slot<Content: View>: View {
+    var width: CGFloat = 16
+    var alignment: Alignment = .center
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        content.frame(width: width, alignment: alignment)
+    }
+}
+
+/// Where a ticket stands, from its status's words, as the desktop colours
+/// it: under way blue, waiting on a review amber, done green, blocked red,
+/// anything else grey.
+func statusTone(_ status: String) -> Color {
+    let s = status.lowercased()
+    if s.contains("block") { return .bad }
+    if ["done", "closed", "resolved", "complete", "merged"].contains(where: s.contains) { return .ok }
+    if ["review", "qa", "test", "verif"].contains(where: s.contains) { return .attention }
+    if ["progress", "doing", "develop", "active", "started", "working"].contains(where: s.contains) { return .working }
+    return .dim
+}
+
+/// Up to two letters of a name or a login: `tobias-wadseth` is TW.
+func initials(_ name: String) -> String {
+    let words = name.split(whereSeparator: { " ._-".contains($0) }).prefix(2)
+    let letters = words.compactMap(\.first).map { String($0).uppercased() }.joined()
+    return letters.isEmpty ? "?" : letters
 }
 
 /// A pull request's review in a word, in the colour of what it means for
@@ -398,17 +487,14 @@ struct ReviewWord: View {
     }
 }
 
-/// The worktree already on a ticket or a pull request: its branch mark and
-/// name, as a worktree's card shows its branch.
+/// The worktree already on a ticket or a pull request, as a mark in its
+/// place: the branch, the name in its accessibility label.
 private struct OnWorktree: View {
     let name: String
 
     var body: some View {
-        Label(name, glyph: .branch)
-            .labelStyle(.tight)
+        Image(glyph: .branch)
             .foregroundStyle(.ink)
-            .lineLimit(1)
-            .truncationMode(.middle)
             .accessibilityLabel("Worktree \(name) is on it")
     }
 }
