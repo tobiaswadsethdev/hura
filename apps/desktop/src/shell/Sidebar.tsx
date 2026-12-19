@@ -108,7 +108,7 @@ export function Sidebar({
         </Button>
         <button
           className={cn(
-            "flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-sm font-medium tracking-tight hover:bg-sidebar-row-hover",
+            "flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 font-display text-[15px] font-semibold hover:bg-sidebar-row-hover",
             aboutOn && "bg-sidebar-row-active",
           )}
           title="About hura"

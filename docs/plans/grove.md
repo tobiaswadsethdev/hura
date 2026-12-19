@@ -37,14 +37,20 @@ of the window can grow into it.
 
 ## Phases
 
-- [ ] **0. The palette.** Grove's values in place of T3 Code's, in both
+- [x] **0. The palette.** Grove's values in place of T3 Code's, in both
   themes: `style.css`'s tokens, `Theme.swift`, and the phone's accent colour
   in the asset catalogue. No layout change. Check the terminal, Monaco and the
   diff (which copy the palette through `palette.ts`), and the contrast of the
   states on both canvases.
-- [ ] **1. The type.** The serif for titles: the page hero, the brand in the
+- [x] **1. The type.** The serif for titles: the page hero, the brand in the
   sidebar's head, a screen's title, and the phone's large titles. A bundled
   serif for Windows and Linux.
+  *Done:* `--font-title` (Tailwind's `font-display`) is `ui-serif`, New York
+  in WebKit on a Mac, then Source Serif 4 with its optical sizes, bundled.
+  It sets the page hero, a page's section heads, the new worktree's
+  question, About's mark and the sidebar's name. On the phone, large titles
+  (through the navigation bar's appearance, `Titles.useSerif()`) and a
+  ticket's or pull request's title are in New York.
 - [ ] **2. The session as a page.** The header over the conversation becomes
   the hero (title, state, branch, model, sandbox, and Open pull request),
   with the tabs under it. The right panel's tabs move into the page's:

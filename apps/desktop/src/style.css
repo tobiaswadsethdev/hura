@@ -243,6 +243,15 @@
   --font-mono:
     ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", "Adwaita Mono",
     "Liberation Mono", Menlo, Consolas, monospace;
+  /* Titles, and nothing smaller: a page's hero, the new worktree's question,
+     a page's section heads and the name in the sidebar. Grove's serif (see
+     docs/plans/grove.md). `ui-serif` is New York in WebKit on a Mac, as the
+     phone's titles are; no other engine knows it, and everywhere else it is
+     Source Serif 4, bundled (see `main.tsx`), so Windows and Linux draw the
+     same titles. */
+  --font-title:
+    ui-serif, "Source Serif 4 Variable", "Iowan Old Style", Charter, Georgia,
+    serif;
 }
 
 * { box-sizing: border-box; }
@@ -3086,7 +3095,7 @@ img.zoomable { cursor: zoom-in; }
 /* ------------------------------------------------------------------------- */
 
 .about-hero { display: flex; align-items: baseline; gap: 10px; margin: 8px 0 18px; }
-.about-mark { font-size: 26px; font-weight: 700; letter-spacing: -0.03em; }
+.about-mark { font-family: var(--font-title); font-size: 26px; font-weight: 600; letter-spacing: 0; }
 .version-chip {
   font-variant-numeric: tabular-nums;
   font-size: 11px;
@@ -4537,7 +4546,7 @@ p.chat-quiet { margin: 0; font-size: 12px; }
    page scrolling only when More makes it taller than the window. */
 .draft-page { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
 .draft-stage { display: flex; flex-direction: column; margin: auto 0; padding: 40px 0; }
-/* T3 Code's: 30 pixels, regular, drawn tight, the project in medium. */
+/* 30 pixels in the titles' serif, the project in medium. */
 .draft-headline {
   display: flex;
   flex-wrap: wrap;
@@ -4547,10 +4556,11 @@ p.chat-quiet { margin: 0; font-size: 12px; }
   margin: 0 auto 16px;
   padding: 0 var(--lane-gutter);
   color: var(--text);
+  font-family: var(--font-title);
   font-size: 30px;
   font-weight: 400;
   line-height: 1.25;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.005em;
   text-align: center;
 }
 .draft-q { margin-left: -8px; }
@@ -4790,10 +4800,11 @@ html.broken-font-metrics .page-screen { line-height: normal; }
   flex: 1;
   min-width: 0;
   margin: 0;
+  font-family: var(--font-title);
   font-size: 26px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1.25;
-  letter-spacing: -0.01em;
+  letter-spacing: 0;
   color: var(--text);
   overflow-wrap: anywhere;
 }
@@ -4975,7 +4986,7 @@ html.broken-font-metrics .page-screen { line-height: normal; }
 /* A section of the reading column: a heading with its filters. */
 .page-section { display: flex; flex-direction: column; gap: 12px; }
 .page-section-head { display: flex; align-items: center; gap: 10px; }
-.page-section-head h2 { flex: 1; margin: 0; font-size: 18px; font-weight: 600; }
+.page-section-head h2 { flex: 1; margin: 0; font-family: var(--font-title); font-size: 18px; font-weight: 600; }
 .page-section-head h2 .count { color: var(--dimmer); font-weight: 400; font-variant-numeric: tabular-nums; }
 .page-section > .hint { margin: 0; color: var(--dimmer); font-size: 12px; }
 .page-empty { margin: 4px 0; color: var(--dimmer); font-size: 14px; }

@@ -94,6 +94,18 @@ enum Radius {
     static let composer: CGFloat = 16
 }
 
+enum Titles {
+    /// Large titles in New York, Grove's serif, as the desktop's page titles
+    /// are; the inline title stays in the system's sans. Through the bar's
+    /// appearance, since SwiftUI has no say over the navigation title's
+    /// face. Called once at launch.
+    @MainActor static func useSerif() {
+        let base = UIFont.preferredFont(forTextStyle: .largeTitle).fontDescriptor
+        guard let serif = base.withDesign(.serif)?.withSymbolicTraits(.traitBold) else { return }
+        UINavigationBar.appearance().largeTitleTextAttributes = [.font: UIFont(descriptor: serif, size: 0)]
+    }
+}
+
 extension View {
     /// A card in T3 Code's shape: the surface, 12 round, with a hairline.
     func card(radius: CGFloat = Radius.card, fill: Color = .surface) -> some View {
@@ -218,6 +230,7 @@ struct DetailHeader<Chips: View>: View {
                 .foregroundStyle(.dim)
                 Text(title)
                     .font(.title3.weight(.semibold))
+                    .fontDesign(.serif)
                     .foregroundStyle(.ink)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)

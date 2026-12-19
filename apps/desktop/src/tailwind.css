@@ -30,6 +30,7 @@
 
 @theme inline {
   --font-sans: var(--font-ui);
+  --font-display: var(--font-title);
 
   --color-background: var(--bg);
   --color-foreground: var(--text);

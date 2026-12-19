@@ -82,6 +82,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
         NotificationCategories.register()
+        Titles.useSerif()
         liveActivities.start()
         Task { await model.registerForPushIfAllowed() }
         return true
