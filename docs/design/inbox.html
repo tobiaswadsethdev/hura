@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>hura desktop: the tickets and pull requests column, rethought</title>
+<style>
+/* Three layouts for one ticket or pull request in the column at the
+   window's right, at its real width (340px). ?theme=dark|light */
+:root { --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, sans-serif; --font-mono: ui-monospace, "SF Mono", Menlo, monospace; }
+[data-theme="dark"] {
+  --wall: radial-gradient(120% 90% at 20% 0%, #163a2a 0%, #07130d 60%);
+  --bg: #0b1711; --surface: #13261c; --text: #f3ead7; --dim: #a09e8f; --dimmer: #686b60; --secondary: #8d8d80;
+  --line: rgb(243 234 215 / .085); --line-strong: rgb(243 234 215 / .14); --hover: rgb(243 234 215 / .05); --selected: rgb(243 234 215 / .09);
+  --working: #8ad8ff; --attention: #f0b45a; --ok: #7bd69f; --bad: #ff7b6b;
+  color-scheme: dark;
+}
+[data-theme="light"] {
+  --wall: radial-gradient(120% 90% at 20% 0%, #e7dcc3 0%, #cfc0a0 70%);
+  --bg: #fbf7ee; --surface: #fffdf8; --text: #14261c; --dim: #636d63; --dimmer: #959b92; --secondary: #636d63;
+  --line: rgb(20 38 28 / .1); --line-strong: rgb(20 38 28 / .17); --hover: rgb(20 38 28 / .045); --selected: rgb(20 38 28 / .075);
+  --working: #1f6fb0; --attention: #a86200; --ok: #1d7a4b; --bad: #c03a2b;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--wall); min-height: 100vh; color: var(--text); font: 13px/1.4 var(--font-ui); -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; align-items: center; }
+svg.i { width: 14px; height: 14px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.switcher { position: sticky; top: 0; z-index: 10; margin: 14px 0 0; display: flex; gap: 2px; padding: 4px; border-radius: 10px; background: rgb(20 20 20 / .72); backdrop-filter: blur(20px); }
+.switcher button { font: 12px var(--font-ui); padding: 4px 10px; border-radius: 6px; color: #bbb; background: none; border: 0; cursor: pointer; }
+.switcher button.on { background: rgb(255 255 255 / .16); color: #fff; }
+.stage { display: flex; gap: 26px; margin: 18px 0 40px; align-items: flex-start; }
+.col { width: 340px; }
+.col h2 { margin: 0 0 4px; font: 600 15px var(--font-ui); }
+[data-theme="light"] .col h2, [data-theme="light"] .col p.what { color: #111; }
+.col p.what { margin: 0 0 12px; font-size: 12px; line-height: 1.5; opacity: .75; min-height: 54px; }
+.panel { background: var(--bg); border-radius: 12px; box-shadow: 0 30px 70px -20px rgb(0 0 0 / .6), 0 0 0 1px var(--line); overflow: hidden; }
+.head { height: 42px; display: flex; align-items: center; gap: 2px; padding: 0 10px; border-bottom: 1px solid var(--line); }
+.head span { padding: 4px 10px; border-radius: 7px; color: var(--dim); font-size: 12px; font-weight: 500; }
+.head span.on { background: var(--selected); color: var(--text); }
+.list { padding: 6px 6px 10px; }
+.group { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; color: var(--dim); font-size: 11.5px; font-weight: 600; margin-top: 4px; }
+.group .c { margin-left: auto; color: var(--dimmer); font-weight: 500; }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .att { color: var(--attention); } .wk { color: var(--working); } .dimc { color: var(--dimmer); }
+.av { width: 18px; height: 18px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 8.5px; font-weight: 700; color: #fff; flex: none; }
+.dot { width: 7px; height: 7px; border-radius: 50%; flex: none; display: inline-block; }
+
+/* 1 · Stacked */
+.s { padding: 9px 10px 10px; border-radius: 10px; }
+.s:hover { background: var(--hover); }
+.s.on { background: var(--surface); box-shadow: 0 0 0 1px var(--line-strong); }
+.s .over { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--secondary); }
+.s .over .age { margin-left: auto; color: var(--dimmer); }
+.s .t { font-size: 13.5px; font-weight: 550; margin: 3px 0 7px; line-height: 1.35; }
+.s .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 7px; background: var(--hover); color: var(--dim); font-size: 11.5px; font-weight: 500; white-space: nowrap; }
+.chip svg { width: 12px; height: 12px; }
+.chip.att { background: color-mix(in srgb, var(--attention) 14%, transparent); color: var(--attention); }
+.chip.bad { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+.chip.ok { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
+.chip.wk { background: color-mix(in srgb, var(--working) 14%, transparent); color: var(--working); }
+.chip.ws { font-family: var(--font-mono); font-size: 11px; }
+
+/* 2 · One line */
+.o { display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 10px; border-radius: 8px; }
+.o:hover { background: var(--hover); }
+.o.on { background: var(--selected); }
+.o .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 500; }
+.o .k { color: var(--dimmer); font-size: 11.5px; font-variant-numeric: tabular-nums; flex: none; }
+.o .end { display: inline-flex; align-items: center; gap: 7px; flex: none; }
+
+/* 3 · No pills */
+.n { display: grid; grid-template-columns: 26px 1fr auto; column-gap: 10px; padding: 9px 10px; border-radius: 10px; }
+.n:hover { background: var(--hover); }
+.n.on { background: var(--surface); box-shadow: 0 0 0 1px var(--line-strong); }
+.n .lead { grid-row: span 2; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 10.5px; font-weight: 700; color: #fff; position: relative; margin-top: 1px; }
+.n .lead .b { position: absolute; right: -3px; bottom: -3px; width: 14px; height: 14px; border-radius: 50%; background: var(--bg); display: grid; place-items: center; }
+.n .lead .b svg { width: 10px; height: 10px; stroke-width: 2.4; }
+.n .t { font-size: 13.5px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.n .age { color: var(--dimmer); font-size: 11.5px; align-self: center; }
+.n .m { grid-column: 2 / 4; font-size: 12px; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.n .m b { font-weight: 600; }
+.n .m .sep { color: var(--dimmer); margin: 0 4px; }
+</style>
+</head>
+<body data-theme="dark">
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="pr" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="19" r="2"/><path d="M6 7v10M18 17V9a3 3 0 0 0-3-3h-4"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="diff" viewBox="0 0 24 24"><path d="M12 4v8M8 8h8M8 18h8"/></symbol>
+  <symbol id="cm" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
+  <symbol id="ring" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" stroke-dasharray="3 3"/></symbol>
+  <symbol id="tag" viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="7.5" r="1.2"/></symbol>
+  <symbol id="hand" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z"/></symbol>
+</svg>
+
+<div class="switcher"><button data-v="dark">Dark</button><button data-v="light">Light</button></div>
+
+<div class="stage">
+  <!-- 1 · Stacked -->
+  <div class="col">
+    <h2>1 · Stacked</h2>
+    <p class="what">Where it lives is a small label over the title. The title gets the whole width. Everything that is state sits under it as chips, which may wrap, because a row of chips wrapping is how chips look.</p>
+    <div class="panel">
+      <div class="head"><span>Tickets 4</span><span class="on">Pull requests 6</span></div>
+      <div class="list">
+        <div class="group">Waiting on me<span class="c">2</span></div>
+        <div class="s"><div class="over"><svg class="i ok"><use href="#pr"/></svg>storefront #233<span class="dimc">·</span>sam<span class="age">3h</span></div><div class="t">Search: debounce the filter input</div><div class="chips"><span class="chip att"><svg class="i"><use href="#eye"/></svg>Your review</span><span class="chip ok"><svg class="i"><use href="#check"/></svg>Checks</span><span class="chip"><svg class="i"><use href="#cm"/></svg>4</span></div></div>
+        <div class="group">Created by me<span class="c">2</span></div>
+        <div class="s on"><div class="over"><svg class="i ok"><use href="#pr"/></svg>storefront #231<span class="age">1h</span></div><div class="t">Price rounding: round once, after tax</div><div class="chips"><span class="chip wk"><svg class="i"><use href="#ring"/></svg>Checks running</span><span class="chip ws"><span class="dot" style="background:var(--attention)"></span>price-rounding</span><span class="chip"><svg class="i"><use href="#cm"/></svg>2</span></div></div>
+        <div class="s"><div class="over"><svg class="i ok"><use href="#pr"/></svg>storefront #229<span class="age">20h</span></div><div class="t">Cart: keep saved carts across sessions</div><div class="chips"><span class="chip bad"><svg class="i"><use href="#diff"/></svg>Changes requested</span><span class="chip bad">Conflicts</span><span class="chip ws"><span class="dot" style="background:var(--working)"></span>saved-carts</span></div></div>
+        <div class="group">Tickets, for comparison<span class="c">1</span></div>
+        <div class="s"><div class="over"><svg class="i wk"><use href="#tag"/></svg>SHOP-412<span class="dimc">·</span>Bug<span class="age">2h</span></div><div class="t">Checkout total rounds before tax instead of after</div><div class="chips"><span class="chip wk">In Progress</span><span class="chip ws"><span class="dot" style="background:var(--attention)"></span>price-rounding</span><span class="chip"><svg class="i"><use href="#cm"/></svg>3</span></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2 · One line -->
+  <div class="col">
+    <h2>2 · One line</h2>
+    <p class="what">A dense list, as Linear's or Mail's: one line each, the title, and on the right only marks, in their colours: where its reviews stand, the worktree on it as a dot, who it's from. Everything else is in the tooltip and the panel it opens in.</p>
+    <div class="panel">
+      <div class="head"><span>Tickets 4</span><span class="on">Pull requests 6</span></div>
+      <div class="list">
+        <div class="group">Waiting on me<span class="c">2</span></div>
+        <div class="o"><svg class="i ok"><use href="#pr"/></svg><span class="t">Search: debounce the filter input</span><span class="end"><svg class="i att"><use href="#eye"/></svg><span class="av" style="background:#6b7f9e">S</span><span class="k">3h</span></span></div>
+        <div class="o"><svg class="i ok"><use href="#pr"/></svg><span class="t">Payments: retry declined 3DS once</span><span class="end"><svg class="i att"><use href="#eye"/></svg><span class="av" style="background:#6b7f9e">S</span><span class="k">1d</span></span></div>
+        <div class="group">Created by me<span class="c">2</span></div>
+        <div class="o on"><svg class="i ok"><use href="#pr"/></svg><span class="t">Price rounding: round once, after tax</span><span class="end"><span class="dot" style="background:var(--attention)" title="price-rounding: awaiting input"></span><svg class="i wk"><use href="#ring"/></svg><span class="k">1h</span></span></div>
+        <div class="o"><svg class="i ok"><use href="#pr"/></svg><span class="t">Cart: keep saved carts across sessions</span><span class="end"><span class="dot" style="background:var(--working)"></span><svg class="i bad"><use href="#diff"/></svg><span class="k">20h</span></span></div>
+        <div class="group">Everyone else<span class="c">3</span></div>
+        <div class="o"><svg class="i ok"><use href="#pr"/></svg><span class="t">Docs: the checkout flow, step by step</span><span class="end"><svg class="i dimc"><use href="#eye"/></svg><span class="av" style="background:#8a5a2b">A</span><span class="k">5h</span></span></div>
+        <div class="o"><svg class="i dimc"><use href="#pr"/></svg><span class="t" style="color:var(--dim)">Inventory: reserve stock when the cart opens</span><span class="end"><svg class="i bad"><use href="#x"/></svg><span class="av" style="background:#6b7f9e">S</span><span class="k">1d</span></span></div>
+        <div class="o"><svg class="i ok"><use href="#pr"/></svg><span class="t">Upgrade the payment SDK</span><span class="end"><svg class="i ok"><use href="#check"/></svg><span class="av" style="background:#8a5a2b">A</span><span class="k">2d</span></span></div>
+        <div class="group">Tickets, for comparison<span class="c">2</span></div>
+        <div class="o"><svg class="i wk"><use href="#tag"/></svg><span class="t">Checkout total rounds before tax instead of after</span><span class="end"><span class="dot" style="background:var(--attention)"></span><span class="k">SHOP-412</span></span></div>
+        <div class="o"><svg class="i att"><use href="#tag"/></svg><span class="t">Order confirmation email shows the wrong currency</span><span class="end"><span class="k">SHOP-377</span></span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3 · No pills -->
+  <div class="col">
+    <h2>3 · No pills</h2>
+    <p class="what">Who it's from leads, with the forge's mark on their picture in the colour of where it stands. The title on one line, and under it one sentence where a state is a word in its colour, not an outlined pill: "#229 · Changes requested · on saved-carts".</p>
+    <div class="panel">
+      <div class="head"><span>Tickets 4</span><span class="on">Pull requests 6</span></div>
+      <div class="list">
+        <div class="group">Waiting on me<span class="c">2</span></div>
+        <div class="n"><span class="lead" style="background:#6b7f9e">S<span class="b ok"><svg class="i"><use href="#pr"/></svg></span></span><span class="t">Search: debounce the filter input</span><span class="age">3h</span><span class="m">#233<span class="sep">·</span><b class="att">Your review</b><span class="sep">·</span><span class="ok">✓ checks</span><span class="sep">·</span>4 comments</span></div>
+        <div class="n"><span class="lead" style="background:#6b7f9e">S<span class="b ok"><svg class="i"><use href="#pr"/></svg></span></span><span class="t">Payments: retry declined 3DS once</span><span class="age">1d</span><span class="m">#227<span class="sep">·</span><b class="att">Your review</b><span class="sep">·</span><span class="ok">✓ checks</span></span></div>
+        <div class="group">Created by me<span class="c">2</span></div>
+        <div class="n on"><span class="lead" style="background:#2f6d53">T<span class="b ok"><svg class="i"><use href="#pr"/></svg></span></span><span class="t">Price rounding: round once, after tax</span><span class="age">1h</span><span class="m">#231<span class="sep">·</span><span class="wk">checks running</span><span class="sep">·</span>on <b class="att">price-rounding</b></span></div>
+        <div class="n"><span class="lead" style="background:#2f6d53">T<span class="b ok"><svg class="i"><use href="#pr"/></svg></span></span><span class="t">Cart: keep saved carts across sessions</span><span class="age">20h</span><span class="m">#229<span class="sep">·</span><b class="bad">Changes requested</b><span class="sep">·</span><span class="bad">conflicts</span><span class="sep">·</span>on <b class="wk">saved-carts</b></span></div>
+        <div class="group">Tickets, for comparison<span class="c">2</span></div>
+        <div class="n"><span class="lead" style="background:transparent;color:var(--working);box-shadow:inset 0 0 0 1.5px currentColor"><svg class="i"><use href="#tag"/></svg></span><span class="t">Checkout total rounds before tax instead of after</span><span class="age">2h</span><span class="m">SHOP-412<span class="sep">·</span><b class="wk">In Progress</b><span class="sep">·</span>Bug<span class="sep">·</span>on <b class="att">price-rounding</b></span></div>
+        <div class="n"><span class="lead" style="background:transparent;color:var(--attention);box-shadow:inset 0 0 0 1.5px currentColor"><svg class="i"><use href="#tag"/></svg></span><span class="t">Order confirmation email shows the wrong currency</span><span class="age">2d</span><span class="m">SHOP-377<span class="sep">·</span><b class="att">In Review</b><span class="sep">·</span>Bug<span class="sep">·</span>1 comment</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+const q = new URLSearchParams(location.search);
+if (q.get("theme")) document.body.dataset.theme = q.get("theme");
+const sync = () => document.querySelectorAll(".switcher button").forEach((b) => b.classList.toggle("on", b.dataset.v === document.body.dataset.theme));
+document.querySelector(".switcher").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; document.body.dataset.theme = b.dataset.v; sync(); });
+sync();
+</script>
+</body>
+</html>
