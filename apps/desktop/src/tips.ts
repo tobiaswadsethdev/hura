@@ -96,8 +96,14 @@ export function installTooltips() {
     "pointerover",
     (e) => {
       const at = e.target as Element | null;
-      if (!at || (target && target.contains(at))) return;
-      const el = at.closest?.("[title]");
+      if (!at) return;
+      // The nearest title wins: a control inside one that has a title of its
+      // own -- a branch chip's copy button -- takes over from it, or it keeps
+      // its title and the system draws that too. Still inside the one held,
+      // with nothing nearer, it stays: what `closest` finds then is past it,
+      // since its own title is held here.
+      const el = at.closest?.("[title]") ?? null;
+      if (target && target.contains(at) && (!el || el.contains(target))) return;
       if (el) arm(el);
       else hide();
     },
