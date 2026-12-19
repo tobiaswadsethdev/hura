@@ -208,7 +208,7 @@ struct PullView: View {
         // A pull request has the whole screen; back is the way to the tabs.
         .toolbar(.hidden, for: .tabBar)
         .navigationBarTitleDisplayMode(.inline)
-        .pullTitle(detail?.title ?? pull.title, repo: detail?.repo ?? pull.repo)
+        .barTitle(detail?.title ?? pull.title, under: detail?.repo ?? pull.repo)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
@@ -1216,12 +1216,13 @@ struct PullFileDiffView: View {
 /// A pull request opened from a worktree that is on it rather than from the
 /// inbox: the same screen, starting its own work where the inbox would.
 extension View {
-    /// Its title and where it is, as GitHub's app heads the screen. On iOS 26
+    /// A screen's title and where it is -- a pull request's repository, a
+    /// session's project and branch -- as GitHub's app heads one. On iOS 26
     /// the bar's own title and subtitle, which it truncates short of its
     /// buttons; a title view there took the width of its whole title, running
     /// under the menu button and off the screen.
     @ViewBuilder
-    func pullTitle(_ title: String, repo: String) -> some View {
+    func barTitle(_ title: String, under repo: String) -> some View {
         if #available(iOS 26, *) {
             navigationTitle(title).navigationSubtitle(repo)
         } else {

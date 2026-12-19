@@ -110,6 +110,14 @@ struct WorktreeView: View {
     /// only its repository to go by.
     private var project: String? { session.map { $0.project ?? $0.repo } }
 
+    /// Under the title, the project and the branch, where the branch says
+    /// something a chat on no branch would not.
+    private var breadcrumb: String {
+        guard let session else { return "" }
+        return [session.project, session.workBranch.isEmpty || session.isChatOnly ? nil : session.workBranch]
+            .compactMap { $0 }.joined(separator: " / ")
+    }
+
     var body: some View {
         Group {
             if hasWorkspace, let tab {
@@ -118,12 +126,13 @@ struct WorktreeView: View {
                 // is black on black; otherwise both follow the appearance.
                 let dark = tab.isTerminal && terminalsDark
                 content(tab).id(tab)
-                    .safeAreaInset(edge: .top, spacing: 0) {
+                    // A bar rather than an inset, so the transcript fades
+                    // under the strip and the title as it does under a pull
+                    // request's.
+                    .glassBar(edge: .top) {
                         if tabs.count > 1 { tabStrip(dark: dark) }
                     }
-                    .toolbarBackground(dark ? Color(uiColor: TerminalLook(.dark).background) : Color.canvas, for: .navigationBar)
-                    .toolbarBackground(.visible, for: .navigationBar)
-                    .toolbarColorScheme(dark ? .dark : nil, for: .navigationBar)
+                    .terminalBar(dark)
             } else if hasWorkspace, !listed, tabs.isEmpty {
                 Spinner().foregroundStyle(Color.dim)
             } else if hasWorkspace, listed, tabs.isEmpty {
@@ -132,7 +141,7 @@ struct WorktreeView: View {
                 details
             }
         }
-        .navigationTitle(label)
+        .barTitle(label, under: breadcrumb)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
         .sheet(isPresented: $showingSide, onDismiss: closeSide) { sideSheet }
@@ -293,8 +302,9 @@ struct WorktreeView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
         }
-        .background(dark ? Color(uiColor: TerminalLook(.dark).background) : Color.canvas)
-        .overlay(alignment: .bottom) { Rectangle().fill(Color.line).frame(height: 1) }
+        // Over a terminal kept dark, the terminal's colour, as its bar is;
+        // otherwise nothing of its own, under the bar's glass.
+        .background(dark ? Color(uiColor: TerminalLook(.dark).background) : .clear)
         .environment(\.colorScheme, dark ? .dark : colorScheme)
     }
 
@@ -328,24 +338,6 @@ struct WorktreeView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        // T3 Code's breadcrumb, stacked for a phone: the title, and under it
-        // the project and the branch.
-        ToolbarItem(placement: .principal) {
-            VStack(spacing: 0) {
-                Text(label)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.ink)
-                if let session {
-                    Text([session.project, session.workBranch.isEmpty || session.isChatOnly ? nil : session.workBranch]
-                        .compactMap { $0 }.joined(separator: " / "))
-                        .font(.caption2)
-                        .foregroundStyle(Color.dim)
-                }
-            }
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .accessibilityElement(children: .combine)
-        }
         if session?.isLive == true {
             ToolbarItem(placement: .primaryAction) {
                 Button { showingDock = true } label: {
@@ -659,6 +651,22 @@ struct WorktreeView: View {
     private func act(_ work: @escaping () async throws -> Void) {
         Task {
             do { try await work() } catch { self.error = error.userMessage }
+        }
+    }
+}
+
+private extension View {
+    /// The bar over a terminal kept dark in a light app is dark with it, or
+    /// its title is black on black. Anything else has the system's bar, as
+    /// a pull request has: glass that the content fades under.
+    @ViewBuilder
+    func terminalBar(_ dark: Bool) -> some View {
+        if dark {
+            toolbarBackground(Color(uiColor: TerminalLook(.dark).background), for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
+                .toolbarColorScheme(.dark, for: .navigationBar)
+        } else {
+            self
         }
     }
 }
