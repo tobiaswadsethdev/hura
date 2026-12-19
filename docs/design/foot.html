@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>hura desktop: the sidebar's foot</title>
+<style>
+/* The foot of the sidebar: today against two directions, at the sidebar's
+   real width (280px), each with its menu open beside it. ?theme=dark|light */
+:root { --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, sans-serif; --font-mono: ui-monospace, "SF Mono", Menlo, monospace; }
+[data-theme="dark"] {
+  --wall: radial-gradient(120% 90% at 20% 0%, #163a2a 0%, #07130d 60%);
+  --side: #0b1711; --surface: #13261c; --menu: rgb(19 38 28 / .96);
+  --text: #f3ead7; --dim: #a09e8f; --dimmer: #686b60; --secondary: #8d8d80;
+  --line: rgb(243 234 215 / .085); --line-strong: rgb(243 234 215 / .14); --hover: rgb(243 234 215 / .05); --selected: rgb(243 234 215 / .09);
+  --working: #8ad8ff; --attention: #f0b45a; --ok: #7bd69f; --bad: #ff7b6b;
+  color-scheme: dark;
+}
+[data-theme="light"] {
+  --wall: radial-gradient(120% 90% at 20% 0%, #e7dcc3 0%, #cfc0a0 70%);
+  --side: #f6f0e3; --surface: #fffdf8; --menu: rgb(255 253 248 / .97);
+  --text: #14261c; --dim: #636d63; --dimmer: #959b92; --secondary: #636d63;
+  --line: rgb(20 38 28 / .1); --line-strong: rgb(20 38 28 / .17); --hover: rgb(20 38 28 / .045); --selected: rgb(20 38 28 / .075);
+  --working: #1f6fb0; --attention: #a86200; --ok: #1d7a4b; --bad: #c03a2b;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--wall); min-height: 100vh; color: var(--text); font: 13px/1.4 var(--font-ui); -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; align-items: center; }
+svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.switcher { position: sticky; top: 0; z-index: 10; margin: 14px 0 0; display: flex; gap: 2px; padding: 4px; border-radius: 10px; background: rgb(20 20 20 / .72); backdrop-filter: blur(20px); }
+.switcher button { font: 12px var(--font-ui); padding: 4px 10px; border-radius: 6px; color: #bbb; background: none; border: 0; cursor: pointer; }
+.switcher button.on { background: rgb(255 255 255 / .16); color: #fff; }
+.stage { display: flex; gap: 40px; margin: 22px 0 40px; align-items: flex-start; }
+.col { width: 300px; }
+.col h2 { margin: 0 0 4px; font: 600 15px var(--font-ui); }
+.col p.what { margin: 0 0 14px; font-size: 12px; line-height: 1.5; opacity: .75; min-height: 90px; }
+[data-theme="light"] .col :is(h2, p.what) { color: #111; }
+.side { width: 280px; height: 460px; border-radius: 12px; background: var(--side); box-shadow: 0 30px 70px -20px rgb(0 0 0 / .6), 0 0 0 1px var(--line); display: flex; flex-direction: column; overflow: visible; position: relative; }
+.rows { flex: 1; padding: 10px 8px; overflow: hidden; border-radius: 12px 12px 0 0; }
+.row { display: grid; grid-template-columns: 12px 1fr auto; column-gap: 10px; padding: 8px 9px; border-radius: 10px; }
+.row .d { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; background: var(--dimmer); }
+.row .t { font-weight: 600; font-size: 13.5px; }
+.row .s { font-size: 11.5px; font-weight: 600; }
+.row .m { grid-column: 2 / 4; font-size: 11.5px; color: var(--secondary); font-family: var(--font-mono); }
+.group { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; color: var(--dim); font-weight: 600; font-size: 12px; }
+.group .g { width: 18px; height: 18px; border-radius: 5px; background: var(--selected); display: grid; place-items: center; font-size: 9.5px; color: var(--dim); }
+
+/* Today */
+.foot-now { display: flex; align-items: center; gap: 4px; padding: 8px 10px 10px; }
+.foot-now .b { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 9px; color: var(--dim); position: relative; }
+.foot-now .b.on { background: var(--selected); color: var(--text); }
+.foot-now .b .n { position: absolute; top: 1px; right: 0; min-width: 16px; height: 16px; border-radius: 8px; background: var(--selected); color: var(--dim); font-size: 10px; display: grid; place-items: center; }
+
+/* Shared: the menu */
+.menu { position: absolute; left: 8px; bottom: 54px; width: 240px; padding: 5px; border-radius: 12px; background: var(--menu); box-shadow: 0 0 0 1px var(--line-strong), 0 18px 44px -18px rgb(0 0 0 / .8); backdrop-filter: blur(20px); z-index: 2; }
+.menu .who { display: flex; align-items: center; gap: 10px; padding: 8px 9px 10px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.menu .who b { display: block; font-size: 13px; }
+.menu .who span { font-size: 11.5px; color: var(--dim); }
+.menu .it { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 9px; border-radius: 7px; color: var(--text); }
+.menu .it:hover, .menu .it.h { background: var(--selected); }
+.menu .it svg { color: var(--dim); }
+.menu .it kbd { margin-left: auto; font: 11px var(--font-ui); color: var(--dimmer); }
+.menu .sep { height: 1px; background: var(--line); margin: 4px 6px; }
+.menu .label { padding: 6px 9px 3px; font-size: 11px; font-weight: 600; color: var(--dimmer); }
+.menu .srv { display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 9px; border-radius: 7px; }
+.menu .srv .dot { width: 7px; height: 7px; border-radius: 50%; }
+.menu .srv .c { margin-left: auto; color: var(--ok); font-size: 12px; }
+.av { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 10.5px; font-weight: 700; color: #fff; background: linear-gradient(135deg, #2f6d53, #b59a68); flex: none; }
+
+/* A · Two rows */
+.inbox2 { display: flex; gap: 4px; padding: 8px 8px 4px; border-top: 1px solid var(--line); }
+.tog { white-space: nowrap; gap: 7px; padding: 0 9px; }
+.inbox2 .tog .n { margin-left: 0; }
+.side.a .menu { bottom: 100px; }
+.tog { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: 8px; color: var(--dim); font-weight: 500; }
+.tog:hover { background: var(--hover); }
+.tog.on { background: var(--selected); color: var(--text); }
+.tog .n { margin-left: auto; min-width: 20px; height: 18px; padding: 0 6px; border-radius: 9px; font-size: 11px; font-weight: 700; display: grid; place-items: center; background: var(--selected); color: var(--dim); }
+.tog .n.hot { background: color-mix(in srgb, var(--attention) 18%, transparent); color: var(--attention); }
+.me { display: flex; align-items: center; gap: 10px; margin: 0 8px 8px; padding: 6px 8px; border-radius: 10px; }
+.me:hover, .me.on { background: var(--hover); }
+.me .w { flex: 1; min-width: 0; }
+.me .w b { display: block; font-size: 13px; font-weight: 600; }
+.me .w span { display: flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--dim); }
+.me .w span i { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.me .chev { color: var(--dimmer); }
+
+/* B · One row */
+.foot-b { display: flex; align-items: center; gap: 6px; padding: 8px; border-top: 1px solid var(--line); }
+.foot-b .me { margin: 0; flex: 1; min-width: 0; padding: 5px 6px; }
+.foot-b .me .w b { font-size: 12.5px; }
+.ib { position: relative; width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; color: var(--dim); }
+.ib.on { background: var(--selected); color: var(--text); }
+.ib .n { position: absolute; top: 2px; right: 1px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; font-size: 10px; font-weight: 700; display: grid; place-items: center; background: var(--selected); color: var(--dim); box-shadow: 0 0 0 2px var(--side); }
+.ib .n.hot { background: var(--attention); color: #1b1200; }
+</style>
+</head>
+<body data-theme="dark">
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></symbol>
+  <symbol id="tag" viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="7.5" r="1.2"/></symbol>
+  <symbol id="pr" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="19" r="2"/><path d="M6 7v10M18 17V9a3 3 0 0 0-3-3h-4"/></symbol>
+  <symbol id="find" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="gauge" viewBox="0 0 24 24"><path d="M4 16a8 8 0 1 1 16 0M12 16l4-5"/></symbol>
+  <symbol id="plug" viewBox="0 0 24 24"><path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5"/></symbol>
+  <symbol id="more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="19" cy="12" r="1.2" fill="currentColor"/></symbol>
+  <symbol id="server" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/></symbol>
+  <symbol id="user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+  <symbol id="chev" viewBox="0 0 24 24"><path d="m7 15 5-5 5 5"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+</svg>
+
+<div class="switcher"><button data-v="dark">Dark</button><button data-v="light">Light</button></div>
+
+<div class="stage">
+  <!-- Today -->
+  <div class="col">
+    <h2>Today</h2>
+    <p class="what">One row of eight icons, of which six fit: Settings, Tickets, Pull Requests, Search, Usage and Integrations, with Servers and Account in "···". All the same weight, the counts as grey circles, and nothing says which server you're on or who you are.</p>
+    <div class="side">
+      <div class="rows">
+        <div class="group"><span class="g">HA</span>hura</div>
+        <div class="row"><span class="d" style="background:var(--working)"></span><span class="t">docs-search</span><span class="s" style="color:var(--working)">Working</span><span class="m"></span></div>
+        <div class="row"><span class="d" style="background:var(--attention)"></span><span class="t">relay-tls</span><span class="s" style="color:var(--attention)">Needs you</span><span class="m">relay-tls-rotation</span></div>
+        <div class="row"><span class="d"></span><span class="t">ios-widgets</span><span class="s" style="color:var(--dimmer);font-weight:400">1d</span><span class="m"></span></div>
+      </div>
+      <div class="foot-now">
+        <span class="b"><svg class="i"><use href="#gear"/></svg></span>
+        <span class="b"><svg class="i"><use href="#tag"/></svg><span class="n">4</span></span>
+        <span class="b on"><svg class="i"><use href="#pr"/></svg><span class="n">4</span></span>
+        <span class="b"><svg class="i"><use href="#find"/></svg></span>
+        <span class="b"><svg class="i"><use href="#gauge"/></svg></span>
+        <span class="b"><svg class="i"><use href="#plug"/></svg></span>
+        <span class="b"><svg class="i"><use href="#more"/></svg></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- A · Two rows -->
+  <div class="col">
+    <h2>A · Inbox, then you</h2>
+    <p class="what">Two rows. First the inbox, the thing you reach for most: "Tickets" and "Pull requests" as labelled toggles, the count in amber when something waits on you. Under it, where you are: your picture, the server and whether it's connected. A click opens a menu with the servers to switch between, then Usage, Integrations, Settings and Account. Conversation search stays on ⌘K and in the palette.</p>
+    <div class="side a">
+      <div class="rows">
+        <div class="group"><span class="g">HA</span>hura</div>
+        <div class="row"><span class="d" style="background:var(--working)"></span><span class="t">docs-search</span><span class="s" style="color:var(--working)">Working</span><span class="m"></span></div>
+        <div class="row"><span class="d" style="background:var(--attention)"></span><span class="t">relay-tls</span><span class="s" style="color:var(--attention)">Needs you</span><span class="m">relay-tls-rotation</span></div>
+      </div>
+      <div class="menu">
+        <div class="who"><span class="av">TW</span><div><b>Tobias Wadseth</b><span>tobias@… · hura cloud</span></div></div>
+        <div class="label">Servers</div>
+        <div class="srv h" style="background:var(--selected)"><span class="dot" style="background:var(--ok)"></span>devbox<span class="c">✓</span></div>
+        <div class="srv"><span class="dot" style="background:var(--dimmer)"></span><span style="color:var(--dim)">build-mac</span></div>
+        <div class="it"><svg class="i"><use href="#plus"/></svg>Pair a server…</div>
+        <div class="sep"></div>
+        <div class="it"><svg class="i"><use href="#find"/></svg>Search conversations<kbd>⌘⇧F</kbd></div>
+        <div class="it"><svg class="i"><use href="#gauge"/></svg>Usage</div>
+        <div class="it"><svg class="i"><use href="#plug"/></svg>Integrations</div>
+        <div class="it"><svg class="i"><use href="#gear"/></svg>Settings<kbd>⌘,</kbd></div>
+      </div>
+      <div class="inbox2">
+        <span class="tog"><svg class="i"><use href="#tag"/></svg>Tickets<span class="n">4</span></span>
+        <span class="tog on"><svg class="i"><use href="#pr"/></svg>Pull requests<span class="n hot">2</span></span>
+      </div>
+      <div class="me on"><span class="av">TW</span><span class="w"><b>devbox</b><span><i></i>Connected · Tobias</span></span><svg class="i chev"><use href="#chev"/></svg></div>
+    </div>
+  </div>
+
+  <!-- B · One row -->
+  <div class="col">
+    <h2>B · You, then the inbox</h2>
+    <p class="what">One row, for a shorter foot. Where you are on the left (your picture, the server and its dot) opens the same menu. On the right, the two inbox toggles as icons, the count in a solid amber badge when something waits on you, so it reads from across the screen like an app's badge.</p>
+    <div class="side">
+      <div class="rows">
+        <div class="group"><span class="g">HA</span>hura</div>
+        <div class="row"><span class="d" style="background:var(--working)"></span><span class="t">docs-search</span><span class="s" style="color:var(--working)">Working</span><span class="m"></span></div>
+        <div class="row"><span class="d" style="background:var(--attention)"></span><span class="t">relay-tls</span><span class="s" style="color:var(--attention)">Needs you</span><span class="m">relay-tls-rotation</span></div>
+        <div class="row"><span class="d"></span><span class="t">ios-widgets</span><span class="s" style="color:var(--dimmer);font-weight:400">1d</span><span class="m"></span></div>
+      </div>
+      <div class="foot-b">
+        <div class="me"><span class="av">TW</span><span class="w"><b>devbox</b><span><i></i>Connected</span></span><svg class="i chev"><use href="#chev"/></svg></div>
+        <span class="ib"><svg class="i"><use href="#tag"/></svg><span class="n">4</span></span>
+        <span class="ib on"><svg class="i"><use href="#pr"/></svg><span class="n hot">2</span></span>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+const q = new URLSearchParams(location.search);
+if (q.get("theme")) document.body.dataset.theme = q.get("theme");
+const sync = () => document.querySelectorAll(".switcher button").forEach((b) => b.classList.toggle("on", b.dataset.v === document.body.dataset.theme));
+document.querySelector(".switcher").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; document.body.dataset.theme = b.dataset.v; sync(); });
+sync();
+</script>
+</body>
+</html>
