@@ -197,7 +197,7 @@ struct ServerView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.canvas)
+        .groveCanvas()
         .environment(\.editMode, $editMode)
         .navigationTitle(server.record.name)
         .scrollDismissesKeyboard(.immediately)
@@ -733,10 +733,11 @@ extension View {
         listRowInsets(fit.insets)
             .listRowSeparator(.hidden)
             .listRowBackground(
-                // A group's worktrees hang off a line under its chevron, as
-                // T3 Code's nested folders do. Each row draws its piece, so
-                // the line runs on through the gaps between the cards.
-                Color.canvas.overlay(alignment: .leading) {
+                // A group's worktrees hang off a line under its chevron.
+                // Each row draws its piece, so the line runs on through the
+                // gaps between the cards. Clear, so the canvas's glow runs
+                // on behind the rows rather than stopping at each.
+                Color.clear.overlay(alignment: .leading) {
                     if fit == .inGroup {
                         Rectangle().fill(Color.line).frame(width: 1).padding(.leading, 21)
                     }

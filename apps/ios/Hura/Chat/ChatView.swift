@@ -247,9 +247,9 @@ struct ChatView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
             }
         }
-        // T3 Code's canvas: black in dark, near white in light, with the
-        // cards and your bubble a step up from it.
-        .background(Color.canvas)
+        // Grove's canvas, lit from the top, with the cards and your bubble a
+        // step up from it.
+        .groveCanvas()
         .sheet(item: $following) { f in AgentScreen(chat: chat, id: f.id) }
         .sheet(item: $followingCommand) { f in
             if let tailFile { CommandScreen(chat: chat, id: f.id, tail: tailFile) }

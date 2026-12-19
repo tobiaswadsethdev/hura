@@ -83,7 +83,7 @@ struct InboxView: View {
         // section heads.
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.canvas)
+        .groveCanvas()
         .overlay {
             if trackers.trackers.isEmpty {
                 ContentUnavailableView {

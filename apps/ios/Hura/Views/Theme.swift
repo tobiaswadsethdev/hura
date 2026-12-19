@@ -51,6 +51,15 @@ extension Color {
     static let ok = Color(dark: 0x7BD69F, light: 0x1D7A4B)
     static let bad = Color(dark: 0xFF7B6B, light: 0xC03A2B)
     static let warn = Color(dark: 0xF39A4A, light: 0xB25300)
+    /// A card laid on the canvas: the ink at a low alpha in dark, paper a
+    /// little see-through in light, so the canvas's glow shows through it as
+    /// it does through the glass over it. `.surface` stays opaque, for what
+    /// floats over other content (a sheet, a menu, the composer).
+    static let cardTint = Color(UIColor { $0.isDark ? UIColor(hex: 0xF3EAD7, alpha: 0.06) : UIColor(hex: 0xFFFFFF, alpha: 0.72) })
+    /// The glow the canvas is lit by from the top: the pod's green in dark,
+    /// a warmer cream in light.
+    static let canvasGlow = Color(dark: 0x1B4A34, light: 0xF1E6CC)
+
     /// The stop button's fill, a little deeper than `.bad`.
     static let stop = Color(dark: 0xEF5548, light: 0xD23A2A)
 
@@ -108,7 +117,7 @@ enum Titles {
 
 extension View {
     /// A card in T3 Code's shape: the surface, 12 round, with a hairline.
-    func card(radius: CGFloat = Radius.card, fill: Color = .surface) -> some View {
+    func card(radius: CGFloat = Radius.card, fill: Color = .cardTint) -> some View {
         background(fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.line, lineWidth: 1))
     }
@@ -128,7 +137,7 @@ struct CanvasForm<Content: View>: View {
     var body: some View {
         Form {
             Group { content }
-                .listRowBackground(Color.surface)
+                .listRowBackground(Color.cardTint)
         }
         .canvasBackground()
     }
@@ -139,8 +148,33 @@ extension View {
     /// background, with its controls in the accent.
     func canvasBackground() -> some View {
         scrollContentBackground(.hidden)
-            .background(Color.canvas.ignoresSafeArea())
+            .groveCanvas()
             .tint(.accentColor)
+    }
+
+    /// Grove's canvas behind a screen, to its edges: see `GroveCanvas`.
+    func groveCanvas() -> some View {
+        background(GroveCanvas().ignoresSafeArea())
+    }
+}
+
+/// The canvas a screen is drawn on: `.canvas`, lit from above the top edge by
+/// `.canvasGlow`, as the icon's pod is lit from its heart. The glass bars and
+/// the tinted cards over it take its colour, which is most of what makes the
+/// phone Grove's rather than the system's grey. Gone by a screen's middle, so
+/// whatever fades into `.canvas` lower down (the composer's edge) meets it.
+struct GroveCanvas: View {
+    var body: some View {
+        Color.canvas.overlay {
+            GeometryReader { g in
+                RadialGradient(
+                    colors: [Color.canvasGlow, Color.canvasGlow.opacity(0)],
+                    center: UnitPoint(x: 0.5, y: -0.08),
+                    startRadius: 0,
+                    endRadius: max(g.size.width * 1.1, 420)
+                )
+            }
+        }
     }
 }
 

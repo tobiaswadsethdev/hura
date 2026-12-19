@@ -119,7 +119,7 @@ struct NewWorktreeView: View {
                 .padding(.bottom, 40)
             }
             .scrollDismissesKeyboard(.interactively)
-            .background(Color.canvas.ignoresSafeArea())
+            .groveCanvas()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }

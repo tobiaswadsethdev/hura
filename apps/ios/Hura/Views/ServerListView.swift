@@ -29,7 +29,7 @@ struct ServerListView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(Color.canvas)
+            .groveCanvas()
             .overlay {
                 if model.servers.isEmpty {
                     ContentUnavailableView {

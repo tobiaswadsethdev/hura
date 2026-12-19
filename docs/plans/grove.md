@@ -73,9 +73,16 @@ of the window can grow into it.
   *Done:* a row's state is a pill tinted with its own colour, and New
   Worktree (New Chat outside a project) is a full-width primary button under
   the search, in place of the icon beside it.
-- [ ] **4. The phone's canvas.** The Grove canvas and its glow behind the
+- [x] **4. The phone's canvas.** The Grove canvas and its glow behind the
   lists, the conversation and the detail screens. Cards as a translucent tint
   (`.card()`), and large titles in New York.
+  *Done:* `GroveCanvas` (`.groveCanvas()`, and `canvasBackground()` through
+  it) is the canvas lit from above the top by `.canvasGlow`, behind the
+  servers, a server's worktrees, the inbox, the conversation, usage, the
+  new worktree, the scripts and a project's defaults. `.card()` and a
+  `CanvasForm`'s rows are `.cardTint`, the ink at 6% in dark and paper at 72%
+  in light, and the worktree list's rows are clear, so the glow runs on
+  behind them. `.surface` stays opaque for what floats.
 - [ ] **5. The phone's glass.** On iOS 26: `TabView` with `Tab(role:
   .search)` and `.tabBarMinimizeBehavior(.onScrollDown)`, toolbar buttons in
   shared glass, permission choices as `.glassProminent` and `.glass`, the
