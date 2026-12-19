@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Liquid Glass where the system has it, and a material in its shape where it
-/// doesn't: the app still runs on iOS 17, whose controls are flat.
+/// doesn't: before iOS 26 the system's controls are flat.
 extension View {
     /// Glass behind the view, in `shape`. An interactive one answers a touch
     /// as the system's own glass buttons do.

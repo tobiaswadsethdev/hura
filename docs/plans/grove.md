@@ -31,7 +31,7 @@ of the window can grow into it.
 | **The states** | Working is the pod's glow (`#8ad8ff`), needs you is amber, done is green and failed is coral-red, each in a deeper shade on light. As before, nothing else may use them. |
 | **The layout (desktop)** | The page: what the pull request and ticket views have now. A hero with the title, its state as a pill, the branch, the model and the sandbox; tabs under it; cards in a reading column; facts in a column on the right. A session becomes one: Conversation, Changes, Sandbox, Ports and Shell are its tabs, and what the sandbox did shows as facts beside the conversation. |
 | **The type** | The UI stays in the system's sans (Mona Sans off a Mac). Titles (a page's hero, the brand) are set in a serif: New York on Apple platforms. Elsewhere we need a bundled OFL serif, still to be chosen (Source Serif 4 is the first candidate). |
-| **The phone** | Grove glass. The system's iOS 26 parts are used as they are: a `TabView` with search as its own tab, glass toolbars, swipe actions, sheets and `.glassProminent` buttons. They sit over a Grove canvas (green-black, lit from the top by the glow) with translucent tinted cards, so the glass takes on the colour. On iOS 17 the same layout falls back to a material, as `Glass.swift` already does. |
+| **The phone** | Grove glass. The system's iOS 26 parts are used as they are: a `TabView` with search as its own tab, glass toolbars, swipe actions, sheets and `.glassProminent` buttons. They sit over a Grove canvas (green-black, lit from the top by the glow) with translucent tinted cards, so the glass takes on the colour. Before iOS 26 the same layout falls back to a material, as `Glass.swift` does; the app needs iOS 18. |
 | **The tokens are still the contract** | Every colour comes from the custom properties at the top of `style.css` and from `Theme.swift`, under the same names. The first phase changes only their values, so the whole window turns at once and nothing moves. |
 | **Kept from T3 Code** | The features and the behaviour: the composer and its footer, the work log, the queue, steer, `@` mentions, the drawer, the tooltips. Only the look changes. |
 
@@ -128,8 +128,7 @@ of the window can grow into it.
 - [x] **5. The phone's glass.** On iOS 26: `TabView` with `Tab(role:
   .search)` and `.tabBarMinimizeBehavior(.onScrollDown)`, toolbar buttons in
   shared glass, permission choices as `.glassProminent` and `.glass`, the
-  pull request's segmented control and its bottom bar of actions. The
-  iOS 17 fallback is checked as well.
+  pull request's segmented control and its bottom bar of actions.
   *Done:* from iOS 18 the tabs are `Tab`s and Search has the search role,
   which iOS 26 draws as its own glass button, and the bar folds away on
   scrolling down; on 17 the same four as items. `prominentButton()` is
@@ -148,8 +147,13 @@ of the window can grow into it.
 - [ ] **6. The rest,** screen by screen in both themes on both apps:
   settings, the create forms, dialogs, empty states, the widgets and the
   notification's look.
-  *Done so far:* the Live Activity's tints are the states' Grove colours,
-  waiting for an answer in the accent. Checked against `fake-hurad`: the
+  *Done so far:* the Live Activity in the app's shape: one row a session,
+  its state as the sidebar's dot, the counts in the sidebar's words ("1
+  working · 1 needs you"), Allow as the cream primary and Deny a quiet coral;
+  the Dynamic Island marks it with the dot; and as the `.small` family on
+  CarPlay's dashboard and the Watch's Smart Stack, the counts and the session
+  that matters, with no buttons. For that the app needs iOS 18, as the
+  families are iOS 18's and a widget can't take them only where they exist. Checked against `fake-hurad`: the
   desktop's workspace in dark and light, and on the phone the servers, a
   server's worktrees, the inbox, a conversation with a permission prompt
   and one with a question, and a pull request, in both. *Still to do:*

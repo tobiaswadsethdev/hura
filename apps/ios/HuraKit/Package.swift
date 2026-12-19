@@ -4,7 +4,7 @@ import PackageDescription
 
 let package = Package(
     name: "HuraKit",
-    platforms: [.iOS(.v17), .macOS(.v14)],
+    platforms: [.iOS(.v18), .macOS(.v14)],
     products: [
         .library(name: "HuraKit", targets: ["HuraKit"]),
     ],

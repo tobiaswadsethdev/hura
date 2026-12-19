@@ -189,8 +189,9 @@ answered elsewhere, the app posts a notification saying so instead.
 
 ### Live Activities
 
-On iOS 17.2 and later, a session's turn also shows on the Lock Screen and in
-the Dynamic Island: working, waiting on a permission (with **Allow** and
+A session's turn also shows on the Lock Screen and in
+the Dynamic Island, and as a smaller card on CarPlay's dashboard and the
+Watch's Smart Stack (with no buttons there): working, waiting on a permission (with **Allow** and
 **Deny**, under the same rules as the notification's), waiting on input, done.
 The relay starts each one with ActivityKit's push-to-start and updates and
 ends it with pushes of its own ([docs/relay-api.md](../../docs/relay-api.md#live-activities));

@@ -16,7 +16,8 @@ struct SessionActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: SessionActivityAttributes.self) { context in
             LockScreenView(shown: Shown(context))
-                .activityBackgroundTint(Color.black.opacity(0.82))
+                // Grove's green-black, as the app's canvas.
+                .activityBackgroundTint(Color(red: 0.043, green: 0.090, blue: 0.067).opacity(0.9))
                 .activitySystemActionForegroundColor(.white)
                 .widgetURL(SessionActivity.url(serverID: context.attributes.serverID,
                                                session: context.attributes.session))
@@ -259,29 +260,15 @@ struct Answers: View {
     }
 }
 
-/// The phase as one mark, as the app draws it: T3 Code's dashed circle while
-/// Claude works, and its own icons otherwise.
+/// The phase as one mark, as the app and the desktop draw a session's state:
+/// a dot in its colour (`StateDot`).
 struct PhaseMark: View {
     let phase: SessionPhase
     let size: CGFloat
 
     var body: some View {
-        Group {
-            if phase == .working {
-                Image(systemName: "circle.dashed")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: size, height: size)
-            } else {
-                Image(phase.glyph)
-                    .resizable()
-                    .scaledToFit()
-                    .fontWeight(.semibold)
-                    .frame(width: size, height: size)
-            }
-        }
-        .foregroundStyle(phase.color)
-        .accessibilityLabel(phase.label)
+        StateDot(phase: phase, stale: false, size: size * 0.55)
+            .frame(width: size, height: size)
     }
 }
 
@@ -297,23 +284,16 @@ extension SessionPhase {
         }
     }
 
-    /// The app's colours: yellow while working, purple while waiting on you,
-    /// green when done, red when failed.
-    var color: Color {
-        switch self {
-        case .working: .yellow
-        case .permission, .input: Color(red: 0.75, green: 0.45, blue: 1.0)
-        case .done: .green
-        case .failed: .red
-        case .ended: .gray
-        }
-    }
+    /// The app's colours, Grove's states (`PhaseTint`): the glow blue while
+    /// working, amber while waiting on you, green when done, coral when it
+    /// failed.
+    var color: Color { PhaseTint.of(self, stale: false) }
 
     var label: String {
         switch self {
         case .working: "Working"
-        case .permission: "Permission"
-        case .input: "Needs you"
+        case .permission: "Needs you"
+        case .input: "Awaiting input"
         case .done: "Done"
         case .failed: "Failed"
         case .ended: "Ended"
