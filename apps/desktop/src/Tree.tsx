@@ -394,7 +394,7 @@ export function Tree({
     <nav className="flex min-h-0 flex-1 flex-col overflow-y-scroll pt-1 pr-0 pb-6 pl-2" aria-label="Projects and worktrees">
       {pinned.length > 0 && (
         <section className="mb-2">
-          <Shelf label="Pinned" />
+          <Shelf label="Pinned" mark={Pin} />
           <ul className="flex flex-col">
             {pinned.map((s) => (
               <Worktree key={s.name} sortable={{}} first last onMove={() => {}} {...card(s, { project: s.project ?? undefined })} />
@@ -668,8 +668,9 @@ export function Tree({
           </section>
         );
       })}
-      {/* Pushed to the foot, T3 Code's shelves: what is put off, and what is
-          done. Shut until opened; a row in either opens its worktree. */}
+      {/* Pushed to the foot, the shelves: what is put off, and what is done,
+          headed as a project is and folded until opened. A row in either
+          opens its worktree. */}
       <div className="mt-auto pt-3">
         {(
           [
@@ -679,7 +680,13 @@ export function Tree({
         ).map(([key, label, list]) =>
           list.length === 0 ? null : (
             <section key={key}>
-              <Shelf label={label} count={list.length} open={shelves[key]} onToggle={() => setShelves((all) => ({ ...all, [key]: !all[key] }))} />
+              <Shelf
+                label={label}
+                mark={key === "snoozed" ? Snooze : Settle}
+                count={list.length}
+                open={shelves[key]}
+                onToggle={() => setShelves((all) => ({ ...all, [key]: !all[key] }))}
+              />
               {shelves[key] && (
                 <ul className="flex flex-col">
                   {list.map((s) => (
@@ -687,12 +694,18 @@ export function Tree({
                       key={s.name}
                       session={s}
                       on={s.name === selected}
+                      mark={key === "snoozed" ? Snooze : Settle}
                       note={
                         key === "snoozed"
-                          ? `back ${startsAt(Math.round((triage[s.name]?.snoozedUntil ?? 0) / 1000))}`
+                          ? until(triage[s.name]?.snoozedUntil ?? 0, now)
                           : age(Math.round((triage[s.name]?.settled ?? now) / 1000))
                       }
-                      undo={key === "snoozed" ? "Wake It" : "Unsettle"}
+                      noteSaid={
+                        key === "snoozed"
+                          ? `Back ${startsAt(Math.round((triage[s.name]?.snoozedUntil ?? 0) / 1000))}`
+                          : `Settled ${new Date(triage[s.name]?.settled ?? now).toLocaleString()}`
+                      }
+                      undo={key === "snoozed" ? "Wake" : "Unsettle"}
                       onUndo={() => onTriage(s.name, key === "snoozed" ? { snoozedUntil: 0 } : { settled: 0 })}
                       onSelect={onSelect}
                     />
@@ -709,18 +722,35 @@ export function Tree({
 
 /// Option and an arrow, which is how a Mac moves a thing in a list a place:
 /// -1 for up, 1 for down, null for any other key.
-/// A shelf's head, T3 Code's section header: its name, how many, and a
-/// chevron when it folds.
-function Shelf({ label, count, open, onToggle }: { label: string; count?: number; open?: boolean; onToggle?: () => void }) {
+/// A shelf's head, as a project's: its mark where a project's monogram is,
+/// its name, how many while folded, and the chevron that folds it. Pinned
+/// has no fold and no count: what is pinned is always shown.
+function Shelf({
+  label,
+  mark: Mark,
+  count,
+  open,
+  onToggle,
+}: {
+  label: string;
+  mark?: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
+  count?: number;
+  open?: boolean;
+  onToggle?: () => void;
+}) {
   const inner = (
     <>
-      <span>{label}</span>
-      <span className="h-px flex-1 bg-sidebar-border/50" aria-hidden />
-      {count !== undefined && <span className="font-normal tabular-nums">{count}</span>}
-      {onToggle && <Disclosure aria-hidden className={cn("size-3 shrink-0 transition-transform", !open && "-rotate-90")} />}
+      {Mark ? <Mark aria-hidden className="size-4 shrink-0 text-sidebar-muted-foreground" /> : null}
+      <span className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90">{label}</span>
+      {count !== undefined && !open && (
+        <span className="shrink-0 text-xs text-sidebar-muted-foreground tabular-nums">{count}</span>
+      )}
+      {onToggle && (
+        <Disclosure aria-hidden className={cn("size-3 shrink-0 text-sidebar-muted-foreground transition-transform", !open && "-rotate-90")} />
+      )}
     </>
   );
-  const cls = "flex h-8 w-full items-center gap-2 rounded-md px-2 text-xs font-medium text-sidebar-muted-foreground";
+  const cls = "flex h-8 w-full items-center gap-2.5 rounded-(--control-radius) px-2.5 text-left";
   return onToggle ? (
     <button className={cn(cls, "cursor-pointer hover:bg-sidebar-row-hover")} aria-expanded={open} onClick={onToggle}>
       {inner}
@@ -730,20 +760,39 @@ function Shelf({ label, count, open, onToggle }: { label: string; count?: number
   );
 }
 
-/// A worktree on a shelf: T3 Code's slim row, its title and the note for the
-/// shelf (when it comes back, how long since it was settled), and the way
-/// off the shelf on hover.
+/// When a snoozed worktree comes back, as short as a row's note can be: in
+/// so many minutes or hours today, the weekday within the week, the date
+/// beyond. The whole time is in the tooltip.
+function until(at: number, now: number): string {
+  const ms = at - now;
+  if (ms <= 0) return "now";
+  if (ms < 60 * 60 * 1000) return `in ${Math.max(1, Math.round(ms / 60_000))}m`;
+  if (ms < 24 * 60 * 60 * 1000) return `in ${Math.round(ms / 3_600_000)}h`;
+  const t = new Date(at);
+  if (ms < 6 * 24 * 60 * 60 * 1000) return t.toLocaleDateString([], { weekday: "short" });
+  return t.toLocaleDateString([], { day: "numeric", month: "short" });
+}
+
+/// A worktree on a shelf, on the rows' grid but one line and quieter: the
+/// shelf's mark in the state dot's place, its title in the dimmer grey, and
+/// on the right the note for the shelf (when it comes back, how long since
+/// it was settled), which gives way to the way off the shelf on hover.
 function ShelfRow({
   session: s,
   on,
+  mark: Mark,
   note,
+  noteSaid,
   undo,
   onUndo,
   onSelect,
 }: {
   session: Session;
   on: boolean;
+  mark: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
   note: string;
+  /// The note in full, for its tooltip.
+  noteSaid: string;
   /// The way off the shelf; none for a shelf a worktree is on by what it is.
   undo?: string;
   onUndo: () => void;
@@ -753,15 +802,25 @@ function ShelfRow({
     <li className="group/shelf relative list-none">
       <button
         className={cn(
-          "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm",
-          on ? "bg-sidebar-row-active text-sidebar-foreground" : "text-sidebar-secondary-label hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
+          "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-[10px] border pr-2.5 pl-2 text-left",
+          on
+            ? "border-card-on-line bg-sidebar-row-active text-sidebar-foreground light:bg-card-rest"
+            : "border-transparent text-sidebar-secondary-label hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
         )}
+        title={[s.project, s.title ? s.name : null].filter(Boolean).join(" · ") || undefined}
         onClick={() => onSelect(s.name)}
       >
-        {s.project ? <ProjectMonogram name={s.project} className="opacity-50 grayscale" /> : <Branch className="size-4 shrink-0" />}
-        <span className="min-w-0 flex-1 truncate">{s.title ?? s.name}</span>
+        <span aria-hidden className="grid size-3 shrink-0 place-items-center">
+          <Mark className="size-3 opacity-70" />
+        </span>
+        <span className="min-w-0 flex-1 truncate text-[13.5px]">{s.title ?? s.name}</span>
         {s.hibernated != null && <AsleepMark className="group-hover/shelf:hidden" />}
-        <span className={cn("shrink-0 text-xs tabular-nums", undo && "group-hover/shelf:hidden")}>{note}</span>
+        <span
+          className={cn("shrink-0 text-[11.5px] tabular-nums text-sidebar-muted-foreground", undo && "group-hover/shelf:hidden")}
+          title={noteSaid}
+        >
+          {note}
+        </span>
         {/* The button below, unseen and in its place while it is shown, so a
             long title is cut short before it rather than under it. */}
         {undo && (
@@ -772,16 +831,16 @@ function ShelfRow({
         )}
       </button>
       {undo && (
-      <button
-        className={cn(
-          SHELF_UNDO,
-          "absolute top-1/2 right-1.5 hidden -translate-y-1/2 cursor-pointer rounded-md text-sidebar-muted-foreground group-hover/shelf:inline-flex hover:text-sidebar-foreground",
-        )}
-        onClick={onUndo}
-      >
-        <Undo className="size-3.5" />
-        {undo}
-      </button>
+        <button
+          className={cn(
+            SHELF_UNDO,
+            "absolute top-1/2 right-1.5 hidden -translate-y-1/2 cursor-pointer rounded-md text-sidebar-muted-foreground group-hover/shelf:inline-flex hover:text-sidebar-foreground",
+          )}
+          onClick={onUndo}
+        >
+          <Undo className="size-3.5" />
+          {undo}
+        </button>
       )}
     </li>
   );

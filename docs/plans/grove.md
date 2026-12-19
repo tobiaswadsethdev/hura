@@ -108,6 +108,13 @@ of the window can grow into it.
   word in its colour rather than a pill ("#229 · Changes requested · on
   saved-carts · checks failing"), cut short at the end, the worktree on it
   early so it is the last to go.
+  *The foot* (docs/design/foot.html, B): where you are, as your initials,
+  the server and whether it answers, opening a menu of the servers and the
+  screens; and the tickets and pull requests as two toggles, the pull
+  requests' count in amber while some wait on you. *The shelves*, Pinned,
+  Snoozed and Settled, are headed as a project is, with their marks, and
+  their rows are on the rows' grid: the shelf's mark in the dot's place and
+  a short note (in 3h, Sun, 1d).
 - [x] **4. The phone's canvas.** The Grove canvas and its glow behind the
   lists, the conversation and the detail screens. Cards as a translucent tint
   (`.card()`), and large titles in New York.

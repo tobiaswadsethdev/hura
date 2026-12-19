@@ -77,6 +77,11 @@ for asleep in sessions:
     if asleep["name"] == os.environ.get("FAKE_ASLEEP"):
         asleep["triage"] = {"settled": now - 86400}
         asleep["hibernated"] = now - 86000
+# And one snoozed until three hours from now, for the Snoozed shelf:
+# FAKE_SNOOZED=docs-search.
+for put_off in sessions:
+    if put_off["name"] == os.environ.get("FAKE_SNOOZED"):
+        put_off["triage"] = {"snoozed_until": now + 3 * 3600}
 
 # The desktop opens on whichever comes first, which is how a screenshot picks one.
 first = os.environ.get("FAKE_FIRST")
