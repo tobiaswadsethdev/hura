@@ -68,6 +68,13 @@ of the window can grow into it.
   moving into the page's. Folded into tabs, the files, the diff and the
   sandbox's activity could no longer be read beside the conversation, and
   reading them beside it is what the panel is for.
+  *The tabs* under the head are the page's: a label after its mark (the
+  agent's on a conversation, a file's kind, a diff, a shell, a preview) and a
+  rule in the primary under the open one, the cross only on the open one and
+  under the pointer. They scroll in a strip of their own that the wheel
+  scrolls sideways and that fades at an edge with more past it, with new and
+  the drawer's toggle kept after it; the open tab is scrolled into view. The
+  drawer's shells take the same strip.
 - [x] **3. The sidebar.** Rows as the pages have them: the state as a pill on
   the right rather than a glyph, with the primary New session button.
   *Done:* a row's state is a pill tinted with its own colour, and New

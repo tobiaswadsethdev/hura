@@ -18,7 +18,8 @@ import { FileDiffPane } from "./panes/FileDiff";
 import type { Against } from "./gen/Against";
 import type { PullRequest as Pull } from "./gen/PullRequest";
 import type { Usage } from "./gen/Usage";
-import { Agent, Chat, Close, DrawerToggle, Plus, PreviewHere, Shell } from "./icons";
+import { FileIcon } from "./fileIcons";
+import { Agent, Chat, Close, Diff, DrawerToggle, Plus, PreviewHere, Shell } from "./icons";
 import { PreviewPane } from "./panes/Preview";
 import { TerminalPane } from "./panes/Terminal";
 import { AgentMark } from "./agents";
@@ -67,10 +68,101 @@ export function labelOf(tab: Tab): string {
       return tab.label;
     case "file":
       return tab.path.split("/").pop() ?? tab.path;
+    // Its mark says it is a diff; see `TabMark`.
     case "filediff":
-      return `${tab.path.split("/").pop() ?? tab.path} ~`;
+      return tab.path.split("/").pop() ?? tab.path;
     case "preview":
       return `localhost:${tab.port}`;
+  }
+}
+
+/// Closing a tab with the middle button, as a browser's tabs close. On the
+/// press as well as the release: where the strip overflows it is a scroller,
+/// and the engine takes a middle press in a scroller to start autoscrolling,
+/// after which no `auxclick` ever comes. Cancelling the press keeps it ours
+/// (and keeps X11 from pasting the selection); the release closes. Only a
+/// release over the tab that was pressed, as a click would be.
+function middleClose(close: (() => void) | null) {
+  if (!close) return {};
+  return {
+    onMouseDown: (e: React.MouseEvent<HTMLElement>) => {
+      if (e.button !== 1) return;
+      e.preventDefault();
+      e.currentTarget.dataset.middle = "1";
+    },
+    onMouseUp: (e: React.MouseEvent<HTMLElement>) => {
+      if (e.button !== 1 || e.currentTarget.dataset.middle !== "1") return;
+      delete e.currentTarget.dataset.middle;
+      e.preventDefault();
+      close();
+    },
+    onMouseLeave: (e: React.MouseEvent<HTMLElement>) => {
+      delete e.currentTarget.dataset.middle;
+    },
+    // What is left of the click: nothing more to do, and nothing to paste.
+    onAuxClick: (e: React.MouseEvent<HTMLElement>) => {
+      if (e.button === 1) e.preventDefault();
+    },
+  };
+}
+
+/// A strip of tabs that scrolls sideways with the wheel, as there is no
+/// vertical scroll in it to give the wheel to, and says by a fade at an edge
+/// that there are more tabs past it.
+function useStrip() {
+  const ref = useRef<HTMLElement>(null);
+  const [edges, setEdges] = useState({ start: false, end: false });
+  const measure = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    const start = el.scrollLeft > 1;
+    const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setEdges((e) => (e.start === start && e.end === end ? e : { start, end }));
+  }, []);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    measure();
+    const wheel = (e: WheelEvent) => {
+      // A vertical wheel only; a trackpad's sideways swipe scrolls as it is.
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || el.scrollWidth <= el.clientWidth) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    };
+    // Not React's: its wheel listener is passive and cannot keep the page
+    // from scrolling too.
+    el.addEventListener("wheel", wheel, { passive: false });
+    el.addEventListener("scroll", measure, { passive: true });
+    const sized = new ResizeObserver(measure);
+    sized.observe(el);
+    return () => {
+      el.removeEventListener("wheel", wheel);
+      el.removeEventListener("scroll", measure);
+      sized.disconnect();
+    };
+  }, [measure]);
+  const className = `${edges.start ? " more-before" : ""}${edges.end ? " more-after" : ""}`;
+  return { ref, className, measure };
+}
+
+/// What a tab is, at its start: the agent's mark on a conversation and the
+/// agent's terminal, a file by its kind, a diff, a preview.
+function TabMark({ tab, agent }: { tab: Tab; agent: string | null | undefined }) {
+  switch (tab.kind) {
+    case "chat":
+      return <AgentMark agent={agent} title={false} className="tab-mark" />;
+    case "terminal":
+      return tab.tmux === null ? (
+        <AgentMark agent={agent} title={false} className="tab-mark" />
+      ) : (
+        <Shell aria-hidden className="tab-mark" />
+      );
+    case "file":
+      return <FileIcon name={tab.path} className="tab-mark" />;
+    case "filediff":
+      return <Diff aria-hidden className="tab-mark diff" />;
+    case "preview":
+      return <PreviewHere aria-hidden className="tab-mark" />;
   }
 }
 
@@ -214,6 +306,22 @@ export function Tabs({
   const shown = shells.find((t) => keyOf(t) === drawer.shell) ?? shells[0] ?? null;
   const shownKey = shown ? keyOf(shown) : null;
   const drawerShown = drawer.open && shells.length > 0;
+
+  // The strips, and the open tab brought into view in them: a tab opened
+  // past the end of a full strip is otherwise opened out of sight.
+  // Only when the open tab or the number of tabs changes, not on a scroll.
+  const { ref: mainRef, className: mainMore, measure: measureMain } = useStrip();
+  const { ref: drawerRef, className: drawerMore, measure: measureDrawer } = useStrip();
+  const mainCount = mains.length;
+  const shellCount = shells.length;
+  useEffect(() => {
+    mainRef.current?.querySelector(".tab.on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    measureMain();
+  }, [mainActive, mainCount, mainRef, measureMain]);
+  useEffect(() => {
+    drawerRef.current?.querySelector(".drawer-tab.on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    measureDrawer();
+  }, [shownKey, shellCount, drawerShown, drawerRef, measureDrawer]);
   // Open with a shell in it: the first one opened if there are none yet.
   const toggleDrawer = useCallback(() => {
     if (drawerShown) setDrawer({ open: false });
@@ -261,7 +369,8 @@ export function Tabs({
 
   return (
     <section className="editor">
-      <nav className="tabs">
+      <div className="tabs">
+        <nav ref={mainRef} className={`tabs-strip${mainMore}`} aria-label="Tabs">
         {mains.map((tab) => {
           const key = keyOf(tab);
           const agent_ = tab.kind === "terminal" && tab.tmux === null;
@@ -312,13 +421,7 @@ export function Tabs({
               // Fires whether the drag ended in a drop or was abandoned, which
               // is what makes it the one place the highlight has to come off.
               onDragEnd={endDrag}
-              onAuxClick={(e) => {
-                if (e.button !== 1 || !close) return;
-                // Middle click pastes the selection on X11 and autoscrolls on
-                // Windows; neither is wanted on a tab.
-                e.preventDefault();
-                close();
-              }}
+              {...middleClose(close)}
             >
               {/* Draggable as well as the pill around it: a button does not
                   always start a drag of its draggable ancestor -- WebKit is the
@@ -330,10 +433,7 @@ export function Tabs({
                 onClick={() => onActivate(key)}
                 title={tab.kind === "preview" ? tab.url : (file ?? undefined)}
               >
-                {/* A conversation, or the agent's own terminal, wears its
-                    agent's mark. */}
-                {(conv !== null || agent_) && <AgentMark agent={agent} title={false} className="tab-mark" />}
-                {tab.kind === "preview" && <PreviewHere aria-hidden className="tab-mark" />}
+                <TabMark tab={tab} agent={agent} />
                 {labelOf(tab)}
               </button>
               {agent_ && (
@@ -367,6 +467,7 @@ export function Tabs({
             </span>
           );
         })}
+        </nav>
         <button
           className="add"
           title={
@@ -390,7 +491,7 @@ export function Tabs({
         >
           <DrawerToggle />
         </button>
-      </nav>
+      </div>
       {failure && <p className="error tabs-failure">{failure}</p>}
 
       {/* Everything closed: the agent and the shells. The sandbox is still
@@ -477,12 +578,17 @@ export function Tabs({
             localStorage.removeItem(DRAWER_KEY);
           }}
         />
-        <nav className="drawer-tabs" aria-label="Shells">
+        <div className="drawer-tabs">
+          <nav ref={drawerRef} className={`tabs-strip${drawerMore}`} aria-label="Shells">
           {shells.map((tab) => {
             const key = keyOf(tab);
             const tmux = tab.kind === "terminal" ? tab.tmux : null;
             return (
-              <span key={key} className={`drawer-tab${key === shownKey ? " on" : ""}`}>
+              <span
+                key={key}
+                className={`drawer-tab${key === shownKey ? " on" : ""}`}
+                {...middleClose(tmux ? () => onCloseShell(tmux) : null)}
+              >
                 <button onClick={() => setDrawer({ shell: key })}>
                   <Shell aria-hidden />
                   {labelOf(tab)}
@@ -499,6 +605,7 @@ export function Tabs({
               </span>
             );
           })}
+          </nav>
           <button className="drawer-add" title="Another Shell" aria-label="New Shell" onClick={onNewShell}>
             <Plus />
           </button>
@@ -510,7 +617,7 @@ export function Tabs({
           >
             <Close />
           </button>
-        </nav>
+        </div>
         {shells.map((tab) => {
           const key = keyOf(tab);
           return (

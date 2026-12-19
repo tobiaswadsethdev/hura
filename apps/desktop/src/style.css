@@ -644,75 +644,111 @@ main { display: flex; flex: 1; min-height: 0; }
 /* ------------------------------------------------------------------------- */
 
 .editor { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--bg); }
+/* The worktree's tabs, under its head (`shell/SessionHero.tsx`), in the
+   page's way (`.page-tabs`): a label with its mark, and a rule under the open
+   one in the primary, rather than a filled pill. The labels start level with
+   the title above them. The tabs scroll in a strip of their own, which the
+   wheel scrolls sideways and which fades at an edge with more past it (see
+   `useStrip` in Tabs.tsx); new and the drawer's toggle stay put after it. */
 .tabs {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 2px;
-  padding: 0 12px 0 20px;
-  height: 38px;
+  padding: 0 12px 0 16px;
+  height: 40px;
   border-bottom: 1px solid var(--line);
   flex: none;
+}
+.tabs-strip {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
+  --fade: 32px;
 }
-.tabs::-webkit-scrollbar { display: none; }
-/* A tab is a pill that fills in when active, rather than a label with a rule
-   under it. Same reason as the worktree card: the fill carries the state at
-   any width, and an underline on a two-character shell name does not. */
+.tabs-strip::-webkit-scrollbar { display: none; }
+.tabs-strip.more-before { mask-image: linear-gradient(to right, transparent, #000 var(--fade)); }
+.tabs-strip.more-after { mask-image: linear-gradient(to right, #000 calc(100% - var(--fade)), transparent); }
+.tabs-strip.more-before.more-after {
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade), #000 calc(100% - var(--fade)), transparent);
+}
 .tabs .tab {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  border-radius: var(--r-md);
-  transition: background-color 150ms;
   flex: none;
+  color: var(--dim);
+  transition: color 150ms;
 }
-.tabs .tab:hover { background: var(--hover); }
-.tabs .tab.on { background: var(--selected); }
-.tabs .tab.on button { color: var(--text); }
+.tabs .tab::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: transparent;
+  transition: background-color 150ms;
+}
+.tabs .tab:hover { color: var(--text); }
+.tabs .tab:hover::after { background: var(--line-strong); }
+.tabs .tab.on { color: var(--text); }
+.tabs .tab.on::after { background: var(--primary); }
 /* Dragged tabs. The one being carried fades; the one it is over takes a rule
    on the edge it would land on -- a line rather than a fill, so it reads as a
    position between two tabs and not as a second selection. */
 .tabs .tab.dragging { opacity: 0.4; }
 .tabs .tab.over { box-shadow: inset 2px 0 0 var(--primary); }
-/* WebKit wants telling that the pill is the thing being dragged, not the text
+/* WebKit wants telling that the tab is the thing being dragged, not the text
    inside it. Without this the drag picks up the label as a selection. */
 .tabs .tab, .tabs .tab button { -webkit-user-drag: element; user-select: none; }
 .tabs button {
   background: none;
   border: none;
   border-radius: var(--r-sm);
-  color: var(--dim);
+  color: inherit;
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
-  padding: 4px 11px;
+  padding: 0 8px;
   cursor: pointer;
   white-space: nowrap;
 }
-/* Tightened only when a close button follows, to close the gap between the
-   label and the cross. A tab without one -- the agent's, and a diff's -- keeps
-   the full 10px, or its label sits hard against the right edge of the pill and
-   reads as right-aligned. */
-.tabs .tab button:not(:last-child) { padding-right: 5px; }
-/* Only shown on a shell and on a file; see Tabs.tsx. Dim until hovered,
-   because closing a shell kills what is running in it. */
+.tabs .tab > button:first-child { display: inline-flex; align-items: center; gap: 7px; height: 100%; }
+.tabs .tab button:not(:last-child) { padding-right: 2px; }
+/* What it is, before its name: dim, and the text's colour when open. */
+.tabs .tab .tab-mark { flex: none; width: 14px; height: 14px; color: var(--dimmer); }
+.tabs .tab.on .tab-mark, .tabs .tab:hover .tab-mark { color: inherit; }
+.tabs .tab .tab-mark.diff { color: var(--warn); }
+/* The cross shows on the open tab and the one under the pointer, as a
+   browser's do, so a strip of them is names rather than crosses. It keeps its
+   room when hidden, so a tab does not widen under the pointer. Dim, and red
+   under the pointer, since closing can end what runs in it. */
 .tabs .close {
   display: inline-flex;
   align-items: center;
-  padding: 5px 7px 5px 2px;
+  height: 22px;
+  padding: 0 6px 0 2px;
   color: var(--dimmer);
+  visibility: hidden;
 }
+.tabs .tab.on .close, .tabs .tab:hover .close, .tabs .close:focus-visible { visibility: visible; }
+.tabs .close svg { width: 13px; height: 13px; }
 .tabs .close:hover { color: var(--bad); }
 .tabs > .add {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  align-self: center;
+  width: 26px;
+  height: 26px;
   flex: none;
   padding: 0;
   color: var(--dim);
-  margin-left: 2px;
+  margin-left: 4px;
 }
 .tabs > .add:hover { background: var(--hover); color: var(--text); }
 /* Every tab stays mounted -- see Tabs.tsx -- so the inactive ones are hidden
@@ -730,11 +766,6 @@ main { display: flex; flex: 1; min-height: 0; }
 .tabs-empty { display: flex; gap: 8px; }
 .tabs-empty button { display: inline-flex; align-items: center; gap: 6px; }
 .tab-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px; }
-/* The agent's mark on its tab, before the label, centred on it. A row rather
-   than a nudge to the baseline: the mark is wrapped in an inline box, whose
-   bottom sat on the baseline and held the mark two pixels high. */
-.tabs .tab > button:first-child { display: inline-flex; align-items: center; }
-.tabs .tab button .tab-mark { flex: none; width: 12px; height: 12px; margin-right: 6px; }
 
 /* The terminal drawer under the conversation, T3 Code's: a hairline across
    its top, a 6 pixel grip on that edge to make it taller, a strip of the
@@ -754,8 +785,8 @@ main { display: flex; flex: 1; min-height: 0; }
 .drawer[hidden] { display: none; }
 .drawer-grip { position: absolute; top: -3px; left: 0; right: 0; height: 6px; z-index: 2; cursor: row-resize; }
 .drawer-grip:hover { background: color-mix(in srgb, var(--accent) 40%, transparent); }
-.drawer-tabs { display: flex; flex: none; align-items: center; gap: 4px; height: 36px; padding: 0 12px 0 20px; overflow-x: auto; scrollbar-width: none; }
-.drawer-tabs::-webkit-scrollbar { display: none; }
+.drawer-tabs { display: flex; flex: none; align-items: center; gap: 4px; height: 36px; padding: 0 12px 0 20px; }
+.drawer-tabs > .tabs-strip { align-items: center; gap: 4px; }
 .drawer-tab { display: inline-flex; flex: none; align-items: center; height: 24px; border-radius: var(--r-sm); color: var(--dim); }
 .drawer-tab:hover { background: rgb(var(--fg) / 0.03); color: var(--text); }
 .drawer-tab.on { background: rgb(var(--fg) / 0.045); color: var(--text); }

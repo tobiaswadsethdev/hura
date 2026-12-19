@@ -9,7 +9,8 @@ inbox. What the screenshots on gethura.app are taken against.
     python3 scripts/fake-hurad.py [port]
 
 The desktop selects the first worktree in the list when it opens; set
-FAKE_FIRST to a session's name to have that one first.
+FAKE_FIRST to a session's name to have that one first. FAKE_CHATS=n opens n
+conversations in each, for a strip of tabs too long for the window.
 
 A terminal shows a canned screen. With FAKE_TMUX=1 it is a real tmux instead,
 on a socket of its own (`tmux -L hura-fake`), set up as hurad sets up the
@@ -338,7 +339,10 @@ SLASH_COMMANDS = [{"name": n, "description": d, "argument_hint": h, "aliases": a
 
 # The conversations opened beside each session's first, by session. A new one
 # (a side chat, or one forked from an earlier message) starts empty here.
+# FAKE_CHATS=n opens n beside every session's, for a strip of tabs that
+# overflows.
 CHATS = {}
+CHAT_COUNT = int(os.environ.get("FAKE_CHATS") or 1)
 # What a shell was opened to run (a project's script), by session and shell.
 SHELL_RUNS = {}
 
@@ -692,7 +696,9 @@ def answer(req):
     if op == "kill-shell":
         SHELLS[name] = [t for t in SHELLS.get(name, []) if t != req.get("tmux")]
         return {"reply": "shells", "shells": SHELLS[name], "agent": True}
-    if op == "chats": return {"reply": "chats", "chats": CHATS.get(name, ["agent"]), "opened": None}
+    if op == "chats":
+        have = CHATS.setdefault(name, ["agent"] + [f"chat-{i}" for i in range(2, CHAT_COUNT + 1)])
+        return {"reply": "chats", "chats": have, "opened": None}
     if op == "new-chat":
         have = CHATS.setdefault(name, ["agent"])
         opened = f"chat-{len(have) + 1}"
