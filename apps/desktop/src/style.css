@@ -2319,6 +2319,104 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 .go.danger:hover:not(:disabled) { background: var(--bad); filter: brightness(1.15); }
 
 .dialog-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+/* The project's scripts (`shell/ScriptsControl.tsx`): the title in the
+   serif with the project beside it, what scripts are for in a sentence, and
+   the scripts as one card of rows -- icon, name, command -- as the new
+   worktree's setup card is. */
+.scripts-dialog { width: 640px; }
+.scripts-dialog .dialog-head { gap: 10px; margin-bottom: 6px; }
+.scripts-dialog .dialog-head .scripts-title { flex: none; font-family: var(--font-title); font-size: 22px; font-weight: 600; }
+.scripts-project {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dim);
+  font-size: 13px;
+}
+.scripts-about { margin: 0 0 16px; color: var(--dim); font-size: 13px; line-height: 1.5; }
+.scripts-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 46vh;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-radius: var(--r-lg);
+  background: var(--card-rest);
+  box-shadow: inset 0 0 0 1px var(--card-line);
+}
+.scripts-list > li + li { border-top: 1px solid var(--line); }
+.scripts-row { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 10px; }
+/* Over the dialog's own fields (`:is(.dialog, .screen) input`): no box
+   here, the card is the box. */
+.scripts-dialog .scripts-row input {
+  width: auto;
+  box-shadow: none;
+  min-width: 0;
+  height: 30px;
+  padding: 0 4px;
+  border: none;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+.scripts-dialog .scripts-row input:focus { background: rgb(var(--fg) / 0.05); box-shadow: none; }
+.scripts-dialog .scripts-row input::placeholder { color: var(--dimmer); }
+.scripts-dialog .scripts-name { flex: none; width: 140px; font-weight: 600; }
+.scripts-dialog .scripts-row input.scripts-command { flex: 1; font-family: var(--font-mono); font-size: 12px; color: var(--dim); }
+.scripts-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: rgb(var(--fg) / 0.06);
+  color: var(--text);
+  cursor: pointer;
+}
+.scripts-icon:hover { background: rgb(var(--fg) / 0.1); }
+.scripts-icon svg { width: 15px; height: 15px; }
+.scripts-first {
+  flex: none;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.scripts-remove { flex: none; color: var(--dimmer); }
+.scripts-remove:hover { color: var(--bad); }
+.scripts-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 14px;
+  border: none;
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.scripts-add:hover { color: var(--text); background: var(--hover); }
+.scripts-add svg { width: 14px; height: 14px; }
+.scripts-half { margin-right: auto; align-self: center; color: var(--attention); font-size: 12px; }
+
 .dialog-head h2 { font-size: 15px; font-weight: 700; margin: 0; flex: 1; }
 :is(.dialog, .screen, .tabs-empty) .quiet {
   /* T3 Code's outline button. A flex row as `.go` is, so an icon in it is

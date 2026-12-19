@@ -32,7 +32,7 @@ struct ScriptsEditor: View {
                         scripts.append(ProjectScript(name: "", command: ""))
                     }
                 } footer: {
-                    Text("Each runs in a new shell in this project's worktrees, from the worktree's menu. Kept on this iPhone.")
+                    Text("Commands you run often in this project, like starting the dev server or running the tests. Each opens a new terminal in the session's worktree, from its ••• menu. Kept on this iPhone.")
                 }
                 .listRowBackground(Color.surface)
             }
