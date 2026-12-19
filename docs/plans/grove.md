@@ -94,6 +94,14 @@ of the window can grow into it.
   *Done:* a row's state is a pill tinted with its own colour, and New
   Worktree (New Chat outside a project) is a full-width primary button under
   the search, in place of the icon beside it.
+  *Then as rows* (docs/design/lists.html, "A · Rows"): a session is a row,
+  the title first, its state as a dot before it and a word where the age
+  would be, and one quiet line under it (the branch, the pull request, the
+  diff, and only the marks that are news). One waiting on you says what it
+  asks in an amber line. Only the open one is a card. Tickets and pull
+  requests are rows in the same shape: a mark in the colour of where it
+  stands, the title and its age, and the key, the status or the review as a
+  pill, and the rest under them.
 - [x] **4. The phone's canvas.** The Grove canvas and its glow behind the
   lists, the conversation and the detail screens. Cards as a translucent tint
   (`.card()`), and large titles in New York.

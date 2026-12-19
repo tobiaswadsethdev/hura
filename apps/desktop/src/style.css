@@ -1081,43 +1081,52 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 }
 .inbox .empty { padding: 24px 14px; }
 
-/* One ticket or pull request: a card, the same as a session's in the
-   sidebar -- a fill and a hairline at rest, firmer under the pointer, and the
-   firmest edge for the one open in the panel. */
-.inbox-rows { list-style: none; margin: 0 0 4px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+/* One ticket or pull request: a row, as a session's in the sidebar
+   (docs/design/lists.html, "A · Rows"): its mark, the title and its age, and
+   one line under them. Only the one open in the panel is a card. */
+.inbox-rows { list-style: none; margin: 0 0 4px; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 .inbox-row {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  column-gap: 9px;
+  row-gap: 3px;
   margin: 0;
-  padding: 10px 12px;
-  background: var(--card-rest);
-  border: 1px solid var(--card-line);
-  border-radius: var(--r-sm);
+  padding: 8px 10px 8px 9px;
+  border: 1px solid transparent;
+  border-radius: 10px;
   cursor: pointer;
 }
 @media (hover: hover) {
-  .inbox-row:hover { background: var(--card-hover); }
+  .inbox-row:hover { background: var(--row-hover); }
   .inbox-row.on:hover { background: var(--row-active); }
 }
 .inbox-row:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }
-.inbox-row.on { background: var(--row-active); border-color: var(--card-on-line); }
+.inbox-row.on { background: var(--row-active); border-color: var(--card-on-line); box-shadow: 0 6px 16px -10px rgb(0 0 0 / 0.5); }
 [data-theme="light"] .inbox-row.on { background: var(--card-rest); }
-.inbox-row-top { display: flex; align-items: center; gap: 6px; min-width: 0; line-height: 18px; }
+.inbox-lead { grid-row: span 2; width: 15px; height: 15px; margin-top: 2px; color: var(--dimmer); }
+:is(.inbox-lead, .inbox-status).is-working { color: var(--working); }
+:is(.inbox-lead, .inbox-status).is-attention { color: var(--attention); }
+:is(.inbox-lead, .inbox-status).is-ok { color: var(--ok); }
+:is(.inbox-lead, .inbox-status).is-bad { color: var(--bad); }
+.inbox-age { align-self: start; margin-top: 2px; font-size: 11.5px; color: var(--dimmer); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.inbox-row > .inbox-meta { grid-column: 2 / 4; }
+.inbox-row > .inbox-refused { grid-column: 2 / 4; }
 .inbox-key { flex: none; font-variant-numeric: tabular-nums; font-size: 11.5px; color: var(--text); }
 .inbox-out { flex: none; width: 11px; height: 11px; color: var(--dimmer); }
 .inbox-type { min-width: 0; font-size: 11px; color: var(--dimmer); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The ticket's status as a pill tinted with where it stands. */
 .inbox-status {
-  margin-left: auto;
   flex: none;
   max-width: 50%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   padding: 0 7px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid color-mix(in srgb, currentColor 32%, transparent);
   border-radius: 999px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
   font-size: 10.5px;
+  font-weight: 600;
   line-height: 16px;
   color: var(--dim);
 }
@@ -1125,8 +1134,9 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
    one hover away. */
 .inbox-row-title {
   margin: 0;
-  font-size: 14px;
-  line-height: 1.4;
+  font-size: 13.5px;
+  font-weight: 550;
+  line-height: 1.35;
   color: var(--text);
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -1137,11 +1147,16 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 2px 10px;
+  gap: 2px 8px;
   min-height: 20px;
-  font-size: 11px;
-  color: var(--dimmer);
+  font-size: 11.5px;
+  color: var(--secondary-label);
 }
+.inbox-meta .inbox-key { color: var(--secondary-label); font-size: 11.5px; }
+/* Where its reviews stand, after the rest, at the line's end. */
+.inbox-meta .inbox-review { margin-left: auto; }
+/* Whatever comes after it keeps beside it rather than splitting the room. */
+.inbox-meta .inbox-review ~ :is(.inbox-worktree, .inbox-pick, .inbox-start) { margin-left: 0; }
 .inbox-comments { display: inline-flex; align-items: center; gap: 3px; }
 .inbox-comments .lucide { width: 11px; height: 11px; }
 .inbox-conflicts { color: var(--bad); }
@@ -1184,11 +1199,7 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 .inbox-pick + .inbox-start { margin-left: 0; }
 .inbox-refused { margin: 2px 0 0; font-size: 11px; color: var(--bad); }
 
-/* A pull request's top line: the forge's mark, repository and number, and on
-   the right its checks and where its reviews stand. */
-.inbox-pull-mark { flex: none; width: 13px; height: 13px; color: var(--ok); }
-.inbox-pull-mark.draft { color: var(--dimmer); }
-.inbox-pull-state { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; flex: none; }
+/* A pull request's checks, as one mark on its line. */
 .inbox-checks { width: 13px; height: 13px; }
 .inbox-checks.ok { color: var(--ok); }
 .inbox-checks.bad { color: var(--bad); }

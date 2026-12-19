@@ -491,15 +491,22 @@ function TicketRow({
         else menuProps.onKeyDown(e);
       }}
     >
-      <div className="inbox-row-top">
+      {/* A row, as a session's in the sidebar (docs/design/lists.html,
+          "A · Rows"): what it is in the colour of where it stands, the
+          title, and its age; under them the key, the status as a pill, and
+          the rest. */}
+      <Tracker className={`inbox-lead ${statusTone(task.status)}`} aria-hidden />
+      <p className="inbox-row-title">{task.title}</p>
+      {updated && (
+        <span className="inbox-age" title={task.updated ?? undefined}>
+          {updated}
+        </span>
+      )}
+      <div className="inbox-meta">
         <span className="inbox-key">{task.key}</span>
         {!readsHere && <Elsewhere className="inbox-out" aria-label="Opens in the browser" />}
+        <span className={`inbox-status ${statusTone(task.status)}`}>{task.status}</span>
         {task.item_type && <span className="inbox-type">{task.item_type}</span>}
-        <span className="inbox-status">{task.status}</span>
-      </div>
-      <p className="inbox-row-title">{task.title}</p>
-      <div className="inbox-meta">
-        {updated && <span title={task.updated ?? undefined}>{updated}</span>}
         {comments > 0 && (
           <span
             className="inbox-comments"
@@ -624,23 +631,21 @@ function PullRow({
         else menuProps.onKeyDown(e);
       }}
     >
-      <div className="inbox-row-top">
-        <Mark className={`inbox-pull-mark${pull.draft ? " draft" : ""}`} aria-label={pull.draft ? "Draft" : "Pull request"} />
-        <span className="inbox-key">{pullName(pull)}</span>
-        <span className="inbox-pull-state">
-          <ChecksMark checks={pull.checks} />
-          <ReviewWord pull={pull} />
-        </span>
-      </div>
+      {/* A row, as a ticket's: the forge's mark in the colour of where it
+          stands, the title and its age; under them the number, who is
+          asking, the checks, and where its reviews stand as a pill. */}
+      <Mark className={`inbox-lead ${pull.draft ? "is-dim" : "is-ok"}`} aria-label={pull.draft ? "Draft" : "Pull request"} />
       <p className="inbox-row-title">{pull.title}</p>
+      {updated && (
+        <span className="inbox-age" title={pull.updated ?? undefined}>
+          {pull.kind === "azure-dev-ops" ? `opened ${updated}` : updated}
+        </span>
+      )}
       <div className="inbox-meta">
-        {updated && (
-          <span title={pull.updated ?? undefined}>
-            {pull.kind === "azure-dev-ops" ? `opened ${updated}` : updated}
-          </span>
-        )}
+        <span className="inbox-key">{pullName(pull)}</span>
         {/* Who is asking, on the ones waiting on you. Yours, you know. */}
         {pull.relation !== "created" && pull.author && <span>{pull.author}</span>}
+        <ChecksMark checks={pull.checks} />
         {ticket && (
           <button
             className="link inbox-ticket"
@@ -658,6 +663,7 @@ function PullRow({
           </span>
         )}
         {pull.fork && <span title="Opened from a fork">fork</span>}
+        <ReviewWord pull={pull} />
         {pickable && (
           <button
             className="quiet inbox-pick"
@@ -690,6 +696,19 @@ function PullRow({
       {refused && <p className="inbox-refused">{refused}</p>}
     </li>
   );
+}
+
+/// Where a ticket stands, from its status's words, since trackers name their
+/// own: under way is the working blue, waiting on a review the attention
+/// amber, done green, blocked red, and anything else grey. Prefixed, since
+/// a bare `.working` is the spinner's class.
+function statusTone(status: string): string {
+  const s = status.toLowerCase();
+  if (/block/.test(s)) return "is-bad";
+  if (/done|closed|resolved|complete|merged/.test(s)) return "is-ok";
+  if (/review|qa|test|verif/.test(s)) return "is-attention";
+  if (/progress|doing|develop|active|started|working/.test(s)) return "is-working";
+  return "is-dim";
 }
 
 /// The checks as one mark. Nothing at all when the forge does not say, rather

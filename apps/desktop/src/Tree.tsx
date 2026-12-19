@@ -370,6 +370,7 @@ export function Tree({
     branch: polls[s.name]?.branch ?? s.work_branch,
     usage: polls[s.name]?.usage ?? null,
     asking: polls[s.name]?.status?.detail ?? null,
+    question: polls[s.name]?.status?.prompt ?? null,
     listening: polls[s.name]?.ports.map((l) => l.port) ?? [],
     waiting: messages.filter((m) => m.session === s.name),
     on: s.name === selected,
@@ -836,6 +837,25 @@ export function statusOf(state: Session["state"], asking: string | null = null):
   }
 }
 
+/// A row's state as a dot in its colour, ringed while it works or waits on
+/// you; hollow when it has nothing to say, so the dots line up down the list.
+function StateDot({ status }: { status: ReturnType<typeof statusOf> }) {
+  return (
+    <span aria-hidden className={cn("grid size-3 shrink-0 place-items-center", status?.className)}>
+      {status ? (
+        <span
+          className={cn(
+            "size-2 rounded-full bg-current",
+            status.label !== "Failed" && "shadow-[0_0_0_3px_color-mix(in_srgb,currentColor_22%,transparent)]",
+          )}
+        />
+      ) : (
+        <span className="size-2 rounded-full border-[1.5px] border-sidebar-secondary-label/60" />
+      )}
+    </span>
+  );
+}
+
 function moveKey(e: React.KeyboardEvent): -1 | 1 | null {
   if (!e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return null;
   return e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : null;
@@ -890,6 +910,7 @@ function Worktree({
   branch,
   usage,
   asking,
+  question,
   listening,
   waiting,
   on,
@@ -913,6 +934,8 @@ function Worktree({
   usage: Usage | null;
   /// What it waits on, while it waits: the tool, when the agent says.
   asking: string | null;
+  /// And what it asks, in a line: `Edit relay/src/tls.ts`, the question.
+  question: string | null;
   listening: number[];
   /// Messages waiting to be said to it, oldest first.
   waiting: QueuedMessage[];
@@ -948,8 +971,8 @@ function Worktree({
   // is forwarding one of the session's ports, so which sessions have
   // something open is readable from the tree without opening each one.
   const previewed = usePreviews().filter((p) => p.session === s.name);
-  // The row's state as a pill, a glyph and a word in the state's colour,
-  // where the time would be. A worktree with nothing to say
+  // The row's state, as a dot before its title and a word where the time
+  // would be, in the state's colour. A worktree with nothing to say
   // shows how old it is instead.
   const status = statusOf(s.state, asking);
   return (
@@ -1013,12 +1036,13 @@ function Worktree({
       ) : (
         <button
           className={cn(
-            // A card: a fill and a hairline at rest (see `--card-rest`), so a
-            // session reads as one thing rather than lines on the sidebar.
-            "relative w-full cursor-pointer overflow-hidden rounded-md border px-2.5 py-2 text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+            // A row at rest, the title first, as a list of mail is: only the
+            // one open is a card, lifted off the sidebar with a hairline
+            // (docs/design/lists.html, "A · Rows").
+            "relative w-full cursor-pointer overflow-hidden rounded-[10px] border py-2 pr-2.5 pl-2 text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
             on
-              ? "border-card-on-line bg-sidebar-row-active text-sidebar-foreground light:bg-card-rest"
-              : "border-card-line bg-card-rest text-sidebar-foreground hover:bg-card-hover",
+              ? "border-card-on-line bg-sidebar-row-active text-sidebar-foreground shadow-[0_6px_16px_-10px_rgb(0_0_0/0.5)] light:bg-card-rest"
+              : "border-transparent text-sidebar-foreground hover:bg-sidebar-row-hover",
           )}
           // `aria-current` rather than `aria-pressed`: this is which of several
           // things is being shown, not a control that is held down.
@@ -1031,109 +1055,95 @@ function Worktree({
             onMove(by);
           }}
         >
-          {/* The branch, where T3 Code puts the project: the project is the
-              folder this card is in. */}
-          <span className="flex h-5 min-w-0 items-center gap-1.5">
-            {project ? (
-              <>
-                <ProjectMonogram name={project} />
-                <span className="min-w-0 flex-1 truncate text-xs text-sidebar-secondary-label" title={branch}>
-                  {project}
-                </span>
-              </>
-            ) : s.repo ? (
-              <>
-                <Branch className="size-3.5 shrink-0 text-sidebar-secondary-label" />
-                <span className="min-w-0 flex-1 truncate text-xs text-sidebar-secondary-label" title={branch}>
-                  {branch}
-                </span>
-              </>
-            ) : null}
-            {/* As a pill, the page's way of saying where a thing stands, tinted
-                with the state's own colour. */}
+          {/* The first line: its state as a dot, its title, and the state's
+              word where the age would be, or the age when it has nothing to
+              say. */}
+          <span className="flex min-w-0 items-center gap-2.5">
+            <StateDot status={status} />
+            <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold" title={s.title ? s.name : undefined}>
+              {s.title ?? s.name}
+            </span>
             {status ? (
-              <span
-                className={cn(
-                  "ml-auto inline-flex h-5 shrink-0 items-center gap-1 rounded-full border border-current/30 bg-current/10 pr-2 pl-1.5 text-[11px] font-semibold",
-                  WHILE_CONTROLS_HIDDEN,
-                  status.className,
-                )}
-              >
-                <status.icon aria-hidden className="size-3.5 shrink-0" />
+              <span className={cn("shrink-0 text-[11.5px] font-semibold", WHILE_CONTROLS_HIDDEN, status.className)}>
                 {status.label}
               </span>
             ) : (
               <span
-                className={cn("ml-auto shrink-0 text-xs text-sidebar-secondary-label tabular-nums", WHILE_CONTROLS_HIDDEN)}
+                className={cn("shrink-0 text-[11.5px] text-sidebar-secondary-label tabular-nums", WHILE_CONTROLS_HIDDEN)}
                 title="How long this worktree has existed"
               >
                 {age(s.created_at)}
               </span>
             )}
-            {/* The room the controls below are drawn over, in place of the
-                state while they are shown, as T3 Code's status slot widens
-                to its controls: a long branch is cut short before them rather
-                than running on underneath. */}
-            <span aria-hidden className={cn("ml-auto hidden w-19 shrink-0", WHILE_CONTROLS_SHOWN)} />
+            {/* The room the controls are drawn over, in place of the state
+                while they are shown: a long title is cut short before them
+                rather than running on underneath. */}
+            <span aria-hidden className={cn("hidden w-19 shrink-0", WHILE_CONTROLS_SHOWN)} />
           </span>
-          {/* The title, which is what the session is called; the slug it is
-              keyed by is in the tooltip and the menu, for the moments it is
-              the thing you want: a terminal, a path. */}
-          <span className="mt-1 flex min-w-0 items-center gap-1.5">
-            <span className="min-w-0 flex-1 truncate text-sm font-medium" title={s.title ? s.name : undefined}>
-              {s.title ?? s.name}
-            </span>
-          </span>
-          {/* What is true about it beyond its state, each only when it says
-              something: its pull request and checks, how far it has got, and
-              the sandbox's signals; and at the end, always, the mark of the
-              agent it runs, where T3 Code puts a thread's provider. */}
-          <span className="mt-0.5 flex h-5 min-w-0 items-center gap-2 text-xs text-sidebar-secondary-label">
-              {pull && (
-                // Inside the row's button, so a span and not a button of its
-                // own: a click on it opens the pull request instead of
-                // selecting the worktree, and the row's menu has the same for
-                // the keyboard.
-                <span
-                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-sm hover:text-sidebar-foreground"
-                  title={`${pullName(pull)} ${pull.title}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onPull(pull);
-                  }}
-                >
-                  <PullRequest className="size-3.5" />
-                  {pull.key}
-                  <ChecksMark checks={pull.checks} />
+          {/* One quiet line under it: where it is (its project too, off its
+              project's folder), its pull request and checks, how far it has
+              got, and at the end only the marks that are news: asleep, not
+              sandboxed, a port or a preview, messages waiting, a full
+              context, and the agent's mark when it is not the usual one. */}
+          <span className="mt-0.5 flex h-5 min-w-0 items-center gap-2 pl-[22px] text-[11.5px] text-sidebar-secondary-label">
+            {project && <span className="shrink-0">{project}</span>}
+            {s.repo && (
+              <span className="min-w-0 truncate font-mono text-[11px]" title={branch}>
+                {project ? branch.split("/").pop() : branch}
+              </span>
+            )}
+            {pull && (
+              // Inside the row's button, so a span and not a button of its
+              // own: a click on it opens the pull request instead of
+              // selecting the worktree, and the row's menu has the same for
+              // the keyboard.
+              <span
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-sm hover:text-sidebar-foreground"
+                title={`${pullName(pull)} ${pull.title}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPull(pull);
+                }}
+              >
+                <PullRequest className="size-3.5" />
+                {pull.key}
+                <ChecksMark checks={pull.checks} />
+              </span>
+            )}
+            {stat && <Stat stat={stat} />}
+            <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
+              {s.hibernated != null && <AsleepMark />}
+              {s.backend === "worktree" && (
+                <span className="inline-flex text-warning-foreground" title="A worktree on the server: not isolated">
+                  <Unsandboxed className="size-3.5" />
                 </span>
               )}
-              {stat && <Stat stat={stat} />}
-              <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
-                {s.hibernated != null && <AsleepMark />}
-                {s.backend === "worktree" && (
-                  <span className="inline-flex text-warning-foreground" title="A worktree on the server: not isolated">
-                    <Unsandboxed className="size-3.5" />
-                  </span>
-                )}
-                {(listening.length > 0 || previewed.length > 0) && (
-                  // Previewed, not merely listening: the globe lights up while
-                  // this machine is forwarding one of the session's ports.
-                  <span
-                    className={cn("inline-flex", previewed.length > 0 && "text-success-foreground")}
-                    title={
-                      previewed.length > 0
-                        ? `Previewing ${previewed.map((p) => `${p.port} → localhost:${p.local}`).join(", ")}`
-                        : `Listening on ${listening.join(", ")}`
-                    }
-                  >
-                    <Ports className="size-3.5" />
-                  </span>
-                )}
-                <WaitingMessages messages={waiting} />
-                {usage && <Context usage={usage} />}
-                <AgentMark agent={s.agent} className="size-3.5 opacity-60" />
-              </span>
+              {(listening.length > 0 || previewed.length > 0) && (
+                // Previewed, not merely listening: the globe lights up while
+                // this machine is forwarding one of the session's ports.
+                <span
+                  className={cn("inline-flex", previewed.length > 0 && "text-success-foreground")}
+                  title={
+                    previewed.length > 0
+                      ? `Previewing ${previewed.map((p) => `${p.port} → localhost:${p.local}`).join(", ")}`
+                      : `Listening on ${listening.join(", ")}`
+                  }
+                >
+                  <Ports className="size-3.5" />
+                </span>
+              )}
+              <WaitingMessages messages={waiting} />
+              {usage && <Context usage={usage} />}
+              {s.agent && s.agent !== "claude" && <AgentMark agent={s.agent} className="size-3.5 opacity-60" />}
+            </span>
           </span>
+          {/* What it is waiting on you for, said, so it can be read from the
+              list: the question, or what it wants to do. */}
+          {s.state === "waiting" && question && (
+            <span className="mt-1.5 ml-[22px] block truncate rounded-md bg-warning/10 px-2 py-1 text-[11.5px] text-warning-foreground">
+              {question}
+            </span>
+          )}
         </button>
       )}
       {/* T3 Code's controls on a card, shown where its state is while it is
@@ -1275,16 +1285,17 @@ function Waiting({
       )}
     >
       <div
-        // A card's outline, dashed: something that will be a session.
-        className="flex h-9 min-w-0 items-center gap-2.5 rounded-md border border-dashed border-card-line px-2.5 text-sidebar-muted-foreground"
+        // A row as a session's, quieter, its mark in the dot's place:
+        // something that will be a session.
+        className="flex h-9 min-w-0 items-center gap-2.5 rounded-[10px] pr-2.5 pl-2 text-sidebar-muted-foreground"
         title={w.new.task || undefined}
       >
-        <Mark className="size-4 shrink-0 opacity-60" />
-        <span className="min-w-0 flex-1 truncate text-sm" title={w.new.title ? name : undefined}>
+        <Mark className="size-3 shrink-0 opacity-70" />
+        <span className="min-w-0 flex-1 truncate text-[13.5px]" title={w.new.title ? name : undefined}>
           {w.new.title ?? name}
         </span>
         <span
-          className={cn("shrink-0 text-xs", w.failed !== null && "text-error-foreground")}
+          className={cn("shrink-0 text-[11.5px]", w.failed !== null && "text-error-foreground")}
           title={when}
         >
           {short}
