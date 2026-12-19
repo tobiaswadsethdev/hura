@@ -1140,13 +1140,16 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 .inbox-line { grid-column: 2 / 4; display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 20px; }
 .inbox-said {
   flex: 1;
+  display: flex;
+  align-items: baseline;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
   color: var(--secondary-label);
 }
+.inbox-said > * { flex: none; }
+.inbox-said > .inbox-gives { flex: 0 1 auto; min-width: 2ch; overflow: hidden; text-overflow: ellipsis; }
 .inbox-said b { font-weight: 600; }
 .inbox-sep { margin: 0 5px; color: var(--dimmer); }
 .inbox-key { font-variant-numeric: tabular-nums; }
@@ -1157,20 +1160,20 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 :is(.inbox-said, .inbox-lead) .is-ok, .inbox-lead.is-ok { color: var(--ok); }
 :is(.inbox-said, .inbox-lead) .is-bad, .inbox-lead.is-bad { color: var(--bad); }
 .inbox-lead-mark.is-dim { color: var(--dimmer); }
-/* The worktree on it: "on price-rounding", its name in its agent's colour, a
-   click away. */
-.inbox-on {
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-.inbox-on:hover { text-decoration: underline; }
-.inbox-ticket { padding: 0; border: none; background: none; font: inherit; color: inherit; cursor: pointer; }
-.inbox-ticket:hover { color: var(--text); text-decoration: underline; }
+/* The rest of the line as marks at its end, each named by its tooltip, in
+   the colour of what it says: the worktree on it (in its agent's colour, a
+   click away), conflicts, the checks, comments with their count, a fork, the
+   ticket. A sentence of words, cut short, was what the line used to be. */
+.inbox-marks { flex: none; display: inline-flex; align-items: center; gap: 8px; color: var(--dimmer); }
+.inbox-marks > * { display: inline-flex; align-items: center; }
+.inbox-marks svg { width: 14px; height: 14px; }
+.inbox-count { gap: 3px; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.inbox-count svg { width: 13px; height: 13px; }
+.inbox-mark-button { padding: 0; border: none; background: none; color: inherit; cursor: pointer; }
+.inbox-mark-button:hover { color: var(--text); }
+.inbox-marks .is-working { color: var(--working); }
+.inbox-marks .is-attention { color: var(--attention); }
+.inbox-marks .is-bad { color: var(--bad); }
 /* Start, out of the way until the row is wanted. Visible to the keyboard
    always: a control that appears only on hover is one Tab cannot find. */
 .inbox-start { flex: none; width: 22px; height: 22px; }

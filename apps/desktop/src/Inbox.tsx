@@ -60,10 +60,14 @@ import {
 import type { InboxView } from "./prefs";
 import type { PullStart } from "./Pull";
 import {
+  Branch,
   Chevron,
+  Comments,
+  Conflicts,
   Copy,
   Elsewhere,
   Failing,
+  Fork,
   More,
   Passing,
   Pending,
@@ -76,6 +80,7 @@ import {
 } from "./icons";
 import { pullName } from "./inboxNotify";
 import { openExternal } from "./open";
+import { statusOf } from "./Tree";
 import { ago } from "./Ticket";
 
 /// Pull requests' groups: waiting on you, then what a Jira review queue holds
@@ -506,20 +511,35 @@ function TicketRow({
           parts={[
             <span key="key" className="inbox-key">
               {task.key}
-              {!readsHere && <Elsewhere className="inbox-out" aria-label="Opens in the browser" />}
             </span>,
             <b key="status" className={statusTone(task.status)}>
               {task.status}
             </b>,
-            session && <Worktree key="on" session={session} onSelect={onSelect} />,
-            task.item_type && <span key="type">{task.item_type}</span>,
-            comments > 0 && (
-              <span key="comments" title={task.last_commenter ? `Last comment by ${task.last_commenter}` : undefined}>
-                {comments} {comments === 1 ? "comment" : "comments"}
+            task.item_type && (
+              <span key="type" className="inbox-gives">
+                {task.item_type}
               </span>
             ),
           ]}
         />
+        {/* The rest as marks, each named by its tooltip. */}
+        <span className="inbox-marks">
+          {session && <Worktree session={session} onSelect={onSelect} />}
+          {comments > 0 && (
+            <span
+              className="inbox-count"
+              title={`${comments} ${comments === 1 ? "comment" : "comments"}${task.last_commenter ? `, the last by ${task.last_commenter}` : ""}`}
+            >
+              <Comments aria-hidden />
+              {comments}
+            </span>
+          )}
+          {!readsHere && (
+            <span title="Opens in the browser">
+              <Elsewhere aria-label="Opens in the browser" />
+            </span>
+          )}
+        </span>
         {!session && (
           <button
             className="quiet-icon inbox-start"
@@ -652,7 +672,7 @@ function PullRow({
       <div className="inbox-line">
         <Said
           parts={[
-            <span key="key">
+            <span key="key" className="inbox-gives">
               {/* Yours, you know you wrote; another's, by whom. */}
               {pull.relation !== "created" && pull.author ? `${pull.author} · ` : ""}
               <span className="inbox-key">{pull.key}</span>
@@ -662,36 +682,36 @@ function PullRow({
                 {review.word}
               </b>
             ),
-            pull.conflicts && (
-              <span key="conflicts" className="is-bad">
-                conflicts
-              </span>
-            ),
-            session && <Worktree key="on" session={session} onSelect={onSelect} />,
-            checksSaid(pull.checks),
-            pull.draft && <span key="draft">draft</span>,
-            pull.fork && (
-              <span key="fork" title="Opened from a fork">
-                fork
-              </span>
-            ),
-            (pull.comments ?? 0) > 0 && (
-              <span key="comments">
-                {pull.comments} {pull.comments === 1 ? "comment" : "comments"}
-              </span>
-            ),
-            ticket && (
-              <button
-                key="ticket"
-                className="link inbox-ticket"
-                title={`${ticket.key} in the browser`}
-                onClick={() => openExternal(ticket.url)}
-              >
-                {ticket.key}
-              </button>
-            ),
           ]}
         />
+        {/* The rest as marks in their colours, each named by its tooltip:
+            the worktree on it, conflicts, checks, comments, a fork, and the
+            ticket that handed it out. */}
+        <span className="inbox-marks">
+          {session && <Worktree session={session} onSelect={onSelect} />}
+          {pull.conflicts && (
+            <span className="is-bad" title="Conflicts with its base">
+              <Conflicts aria-label="Conflicts" />
+            </span>
+          )}
+          <ChecksMark checks={pull.checks} />
+          {(pull.comments ?? 0) > 0 && (
+            <span className="inbox-count" title={`${pull.comments} ${pull.comments === 1 ? "comment" : "comments"}`}>
+              <Comments aria-hidden />
+              {pull.comments}
+            </span>
+          )}
+          {pull.fork && (
+            <span title="Opened from a fork">
+              <Fork aria-label="Fork" />
+            </span>
+          )}
+          {ticket && (
+            <button className="inbox-mark-button" title={`${ticket.key} in the browser`} onClick={() => openExternal(ticket.url)}>
+              <Tracker aria-label={ticket.key} />
+            </button>
+          )}
+        </span>
         {pickable && (
           <button
             className="quiet inbox-pick"
@@ -741,11 +761,23 @@ function statusTone(status: string): string {
 export function ChecksMark({ checks }: { checks: Pull["checks"] }) {
   switch (checks) {
     case "passing":
-      return <Passing className="inbox-checks ok" aria-label="Checks passed" />;
+      return (
+        <span title="Checks passed">
+          <Passing className="inbox-checks ok" aria-label="Checks passed" />
+        </span>
+      );
     case "failing":
-      return <Failing className="inbox-checks bad" aria-label="Checks failed" />;
+      return (
+        <span title="Checks failing">
+          <Failing className="inbox-checks bad" aria-label="Checks failed" />
+        </span>
+      );
     case "pending":
-      return <Pending className="inbox-checks running" aria-label="Checks running" />;
+      return (
+        <span title="Checks running">
+          <Pending className="inbox-checks running" aria-label="Checks running" />
+        </span>
+      );
     default:
       return null;
   }
@@ -776,35 +808,9 @@ function reviewOf(pull: Pull): { word: string; said: string; tone: string } | nu
   }
 }
 
-/// The checks as words on the row's line, in their colour; nothing when the
-/// forge does not say.
-function checksSaid(checks: Pull["checks"]) {
-  switch (checks) {
-    case "passing":
-      return (
-        <span key="checks" className="is-ok">
-          ✓ checks
-        </span>
-      );
-    case "failing":
-      return (
-        <span key="checks" className="is-bad">
-          checks failing
-        </span>
-      );
-    case "pending":
-      return (
-        <span key="checks" className="is-working">
-          checks running
-        </span>
-      );
-    default:
-      return null;
-  }
-}
-
-/// A row's second line: its parts as one sentence, a dot between each, cut
-/// short with an ellipsis where the column ends rather than wrapped.
+/// A row's second line: its parts as one sentence, a dot between each. A
+/// part marked `inbox-gives` (who, which number, a ticket's type) is cut
+/// short first, so where it stands, the word in its colour, stays whole.
 function Said({ parts }: { parts: React.ReactNode[] }) {
   const shown = parts.filter(Boolean);
   return (
@@ -822,17 +828,16 @@ function Said({ parts }: { parts: React.ReactNode[] }) {
 /// The worktree a row belongs to, as its agent's state and its name. A
 /// button, because going there is what you do with it.
 function Worktree({ session, onSelect }: { session: Session; onSelect: (name: string) => void }) {
+  const name = session.title ?? session.name;
+  const doing = statusOf(session.state)?.label;
   return (
-    <span>
-      on{" "}
-      <button
-        className={`inbox-on ${sessionTone(session.state)}`}
-        title={`Go to ${session.title ?? session.name}`}
-        onClick={() => onSelect(session.name)}
-      >
-        {session.title ?? session.name}
-      </button>
-    </span>
+    <button
+      className={`inbox-mark-button ${sessionTone(session.state)}`}
+      title={`On ${name}${doing ? `: ${doing.toLowerCase()}` : ""}. Go to it`}
+      onClick={() => onSelect(session.name)}
+    >
+      <Branch aria-label={`On ${name}`} />
+    </button>
   );
 }
 

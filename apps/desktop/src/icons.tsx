@@ -89,6 +89,7 @@ import {
   Globe,
   GlobeLock,
   GitBranch,
+  GitFork,
   GitCommitHorizontal,
   GitPullRequest,
   GitPullRequestDraft,
@@ -420,6 +421,10 @@ export const Report = Bug;
 export const Busy = LoaderCircle;
 /// Worth reading before going ahead -- work that stays behind on the host.
 export const Heads = TriangleAlert;
+/// A pull request that no longer merges cleanly into its base.
+export const Conflicts = TriangleAlert;
+/// A pull request opened from a fork.
+export const Fork = GitFork;
 
 // The chrome.
 export const Plus = PlusGlyph;
