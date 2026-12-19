@@ -159,16 +159,19 @@ export function Sidebar({
         >
           <NewProject />
         </Button>
+      </div>
+
+      {/* Starting work is what the window is for, so it is the sidebar's one
+          filled button: the primary, cream on the green, as the page's is. */}
+      <div className="shrink-0 px-2 pb-2">
         <Button
-          variant="ghost"
-          size="icon-sm"
-          className="text-sidebar-muted-foreground"
+          className="w-full justify-start"
           disabled={newSession.disabled}
           title={newSession.project ? `New Worktree in ${newSession.project}` : "New Chat"}
-          aria-label={newSession.project ? "New worktree" : "New chat"}
           onClick={newSession.onClick}
         >
           <NewSession />
+          {newSession.project ? "New Worktree" : "New Chat"}
         </Button>
       </div>
 

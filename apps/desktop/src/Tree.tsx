@@ -948,8 +948,8 @@ function Worktree({
   // is forwarding one of the session's ports, so which sessions have
   // something open is readable from the tree without opening each one.
   const previewed = usePreviews().filter((p) => p.session === s.name);
-  // The row's state as T3 Code says a thread's: a glyph and a word, in the
-  // state's colour, where the time would be. A worktree with nothing to say
+  // The row's state as a pill, a glyph and a word in the state's colour,
+  // where the time would be. A worktree with nothing to say
   // shows how old it is instead.
   const status = statusOf(s.state, asking);
   return (
@@ -1049,9 +1049,17 @@ function Worktree({
                 </span>
               </>
             ) : null}
+            {/* As a pill, the page's way of saying where a thing stands, tinted
+                with the state's own colour. */}
             {status ? (
-              <span className={cn("ml-auto inline-flex shrink-0 items-center gap-1 text-xs font-medium", WHILE_CONTROLS_HIDDEN, status.className)}>
-                <status.icon aria-hidden className="size-4 shrink-0" />
+              <span
+                className={cn(
+                  "ml-auto inline-flex h-5 shrink-0 items-center gap-1 rounded-full border border-current/30 bg-current/10 pr-2 pl-1.5 text-[11px] font-semibold",
+                  WHILE_CONTROLS_HIDDEN,
+                  status.className,
+                )}
+              >
+                <status.icon aria-hidden className="size-3.5 shrink-0" />
                 {status.label}
               </span>
             ) : (

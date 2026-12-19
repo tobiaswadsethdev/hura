@@ -68,8 +68,11 @@ of the window can grow into it.
   moving into the page's. Folded into tabs, the files, the diff and the
   sandbox's activity could no longer be read beside the conversation, and
   reading them beside it is what the panel is for.
-- [ ] **3. The sidebar.** Rows as the pages have them: the state as a pill on
+- [x] **3. The sidebar.** Rows as the pages have them: the state as a pill on
   the right rather than a glyph, with the primary New session button.
+  *Done:* a row's state is a pill tinted with its own colour, and New
+  Worktree (New Chat outside a project) is a full-width primary button under
+  the search, in place of the icon beside it.
 - [ ] **4. The phone's canvas.** The Grove canvas and its glow behind the
   lists, the conversation and the detail screens. Cards as a translucent tint
   (`.card()`), and large titles in New York.
