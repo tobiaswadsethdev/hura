@@ -97,32 +97,51 @@ struct AgentsSmall: View {
     let shown: AgentsShown
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
-                Mark(size: 14)
-                Text(shown.short)
-                    .font(.system(size: 13, weight: .semibold))
+                Mark(size: 13)
+                Text(heading)
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
             if let hero = shown.hero {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    StateDot(phase: hero.phase, stale: hero.stale, size: 10)
-                    VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .top, spacing: 7) {
+                    StateDot(phase: hero.phase, stale: hero.stale, size: 8)
+                        .padding(.top, 1)
+                    VStack(alignment: .leading, spacing: 1) {
                         Text(hero.title)
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(size: 14, weight: .semibold))
                             .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                         Text(hero.status)
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(PhaseTint.of(hero.phase, stale: hero.stale))
                             .lineLimit(1)
                     }
                 }
             }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    /// What the session under it doesn't say: how many others work, or how
+    /// it all ended, so the card's two lines never repeat each other.
+    private var heading: String {
+        let state = shown.state
+        if shown.stale && !state.allDone { return "Out of date" }
+        if state.allDone {
+            // The session under it says it failed; the heading, what else.
+            if state.failed > 0 { return state.rows.count > 1 ? "+\(state.rows.count - 1) more" : "hura" }
+            return "All done"
+        }
+        let waitingHero = shown.hero.map { $0.phase.isWaiting } ?? false
+        let others = waitingHero ? state.working : state.active - 1
+        if others <= 0 { return state.waiting > 1 ? "\(state.waiting) need you" : "hura" }
+        return waitingHero ? "\(others) working" : "+\(others) more"
     }
 }
 
