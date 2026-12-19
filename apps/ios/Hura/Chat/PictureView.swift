@@ -23,6 +23,37 @@ extension EnvironmentValues {
     /// Unset where there is none to ask, as in a conversation read back from
     /// this phone's history, and there such a picture is not drawn.
     @Entry var heldPicture: (@MainActor (HeldPicture) async -> Picture?)?
+
+    /// Opens a picture full screen from a view that stays put while the
+    /// rows under it are drawn again (`picturesOpenHere`). Unset, a picture
+    /// opens from its own row.
+    @Entry var openPicture: (@MainActor (UIImage) -> Void)?
+}
+
+/// A picture opened full screen, by a view that outlives the row it was in.
+private struct OpenedPicture: Identifiable {
+    let id = UUID()
+    let image: UIImage
+}
+
+private struct PicturesOpenHere: ViewModifier {
+    @State private var opened: OpenedPicture?
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.openPicture) { opened = OpenedPicture(image: $0) }
+            .fullScreenCover(item: $opened) { PictureScreen(image: $0.image) }
+    }
+}
+
+extension View {
+    /// Pictures inside open from here rather than from their rows. A row's
+    /// cover went when the row did, and a conversation's rows are drawn
+    /// again, and may be made anew, with every update while a turn runs: an
+    /// opened picture closed under you as the agent went on.
+    func picturesOpenHere() -> some View {
+        modifier(PicturesOpenHere())
+    }
 }
 
 /// An image, fitted to the width it is given and no taller than `maxHeight`.
@@ -31,6 +62,7 @@ struct PictureView: View {
     let picture: Picture
     var maxHeight: CGFloat = 360
     @Environment(\.heldPicture) private var fetchHeld
+    @Environment(\.openPicture) private var openPicture
     @State private var image: UIImage?
     @State private var opened = false
 
@@ -42,7 +74,9 @@ struct PictureView: View {
                     .scaledToFit()
                     .frame(maxHeight: min(maxHeight, image.size.height))
                     .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .onTapGesture { opened = true }
+                    .onTapGesture {
+                        if let openPicture { openPicture(image) } else { opened = true }
+                    }
                     .accessibilityAddTraits(.isButton)
                     .fullScreenCover(isPresented: $opened) { PictureScreen(image: image) }
             } else {
