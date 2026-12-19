@@ -64,19 +64,45 @@ struct ChatRows: View {
     /// The host says when a message is read; without it there are times
     /// and no receipts.
     var receipts = false
+    /// The conversation's own agent, whose name and mark head each of its
+    /// turns, as the desktop's `TurnHead`; nil in a fold or a subagent's
+    /// list, inside a turn, which no head goes over.
+    var agent: String? = nil
 
     @Environment(\.foundRow) private var found
 
     var body: some View {
         let current = currentTurn
+        let headed = headed
         ForEach(items) { item in
             let working = working && current.contains(item.id)
-            if found?.id == item.id {
-                row(item, working: working).modifier(FoundMark(nonce: found?.nonce ?? 0)).id(item.id)
-            } else {
-                row(item, working: working).id(item.id)
+            VStack(alignment: .leading, spacing: 8) {
+                if headed.contains(item.id) { TurnHead(agent: agent) }
+                if found?.id == item.id {
+                    row(item, working: working).modifier(FoundMark(nonce: found?.nonce ?? 0))
+                } else {
+                    row(item, working: working)
+                }
+            }
+            .id(item.id)
+        }
+    }
+
+    /// The first thing the agent does after each of your messages: what a
+    /// turn's head goes over.
+    private var headed: Set<String> {
+        guard agent != nil else { return [] }
+        var out = Set<String>()
+        var heading = true
+        for item in items {
+            switch item {
+            case .prompt: heading = true
+            case .steps, .text, .thinking, .tool:
+                if heading { out.insert(item.id); heading = false }
+            default: break
             }
         }
+        return out
     }
 
     /// The rows from your last message on: the only ones that `working`
@@ -107,15 +133,10 @@ struct ChatRows: View {
                     ReceiptLine(prompt: prompt, receipts: receipts, working: working)
                 }
             }
-        case let .text(_, text, at):
-            VStack(alignment: .leading, spacing: 4) {
-                MarkdownText(text: text)
-                if let at {
-                    Text(at, format: .dateTime.hour().minute())
-                        .font(.caption2)
-                        .foregroundStyle(Color.dimmer)
-                }
-            }
+        case let .text(_, text, _):
+            // No time under each: the turn's end says when, as on the
+            // desktop.
+            MarkdownText(text: text)
         case let .thinking(_, text):
             ThinkingView(text: text)
         case let .tool(_, call):
@@ -219,16 +240,26 @@ struct StepsRow: View {
                 if let found, items.contains(where: { $0.id == found.id }) { open = true }
             }
             if shown {
-                VStack(alignment: .leading, spacing: 2) {
-                    // Erased, because the rows draw this row.
-                    AnyView(ChatRows(items: items, cwd: cwd, working: working))
+                // On a timeline, as the desktop's: a hairline down the left
+                // and a dot at each step, blue while it runs and red where
+                // it failed.
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(items) { item in
+                        HStack(alignment: .top, spacing: 10) {
+                            StepDot(item: item, working: working).padding(.top, 12)
+                            // Erased, because the rows draw this row.
+                            AnyView(ChatRows(items: [item], cwd: cwd, working: working))
+                        }
+                    }
+                }
+                .background(alignment: .leading) {
+                    Rectangle().fill(Color.line).frame(width: 1).padding(.leading, 3.5).padding(.vertical, 8)
                 }
             } else if live {
                 Latest(items: items, cwd: cwd, working: working)
             }
         }
-        .padding(.bottom, 8)
-        .overlay(alignment: .bottom) { Rectangle().fill(Color.line).frame(height: 1) }
+        .padding(.bottom, 4)
     }
 
     /// What it came to; while under way, how long the turn has taken so far.
@@ -555,5 +586,40 @@ enum Steady {
         var quiet = Transaction()
         quiet.disablesAnimations = true
         withTransaction(quiet, change)
+    }
+}
+
+/// A turn's head: the agent's mark and name over what it did and said.
+private struct TurnHead: View {
+    let agent: String?
+
+    var body: some View {
+        HStack(spacing: 7) {
+            AgentMark(agent: agent, size: 14)
+            Text(AgentMark.name(of: agent))
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Color.ink)
+        }
+        .padding(.top, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A step's dot on a turn's timeline.
+private struct StepDot: View {
+    let item: ChatItem
+    let working: Bool
+
+    var body: some View {
+        let call: ToolCall? = if case let .tool(_, c) = item { c } else { nil }
+        let running = working && call.map { $0.result == nil } ?? false
+        let failed = call.map { $0.failed && !$0.stopped } ?? false
+        let ring: Color = failed ? .bad : running ? .working : .lineStrong
+        Circle()
+            .fill(running ? Color.working.opacity(0.35) : Color.canvas)
+            .overlay(Circle().strokeBorder(ring, lineWidth: 1.5))
+            .frame(width: 8, height: 8)
+            .accessibilityHidden(true)
     }
 }

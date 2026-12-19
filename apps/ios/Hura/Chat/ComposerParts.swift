@@ -213,7 +213,7 @@ struct WaitingBubble: View {
         if let rule = message.repeat {
             return rule.describe(serverOffset: utcOffset ?? TimeZone.current.secondsFromGMT())
         }
-        guard let at = message.at else { return "After this turn" }
+        guard let at = message.at else { return "Said after this turn" }
         return Calendar.current.isDateInToday(at)
             ? at.formatted(date: .omitted, time: .shortened)
             : at.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())

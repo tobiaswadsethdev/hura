@@ -162,7 +162,12 @@ export function QuestionDrawer({ flow, onPick }: { flow: QuestionFlow; onPick: (
                   on && "bg-accent",
                 )}
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => onPick(label)}
+                // A button inside -- the copy button on a preview's code --
+                // is its own, and does not pick the choice.
+                onClick={(e) => {
+                  if ((e.target as HTMLElement).closest("button") !== e.currentTarget) return;
+                  onPick(label);
+                }}
               >
                 <span
                   className={cn(

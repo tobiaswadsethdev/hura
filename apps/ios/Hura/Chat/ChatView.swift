@@ -168,7 +168,7 @@ struct ChatView: View {
                     List {
                         Group {
                             if items.isEmpty && queued.isEmpty && waiting.isEmpty { emptyState }
-                            ChatRows(items: grouped, cwd: Self.cwd, working: working, receipts: chat.receipts)
+                            ChatRows(items: grouped, cwd: Self.cwd, working: working, receipts: chat.receipts, agent: agent ?? "claude")
                             // Under whatever is being written, for the whole
                             // turn, as on the desktop; not the dots while a
                             // tool call is running, whose line has its own,

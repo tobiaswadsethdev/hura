@@ -14,6 +14,12 @@ struct AgentMark: View {
 
     private var kind: String { (agent ?? "claude").lowercased() }
 
+    /// What the agent is called, as a turn's head says it.
+    static func name(of agent: String?) -> String {
+        let kind = (agent ?? "claude").lowercased()
+        return kind == "claude" ? "Claude Code" : kind.prefix(1).uppercased() + kind.dropFirst()
+    }
+
     var body: some View {
         Group {
             if kind == "claude" {
@@ -23,6 +29,6 @@ struct AgentMark: View {
             }
         }
         .frame(width: size, height: size)
-        .accessibilityLabel(kind == "claude" ? "Claude Code" : kind)
+        .accessibilityLabel(Self.name(of: agent))
     }
 }
