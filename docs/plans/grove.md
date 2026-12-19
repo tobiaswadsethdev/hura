@@ -101,3 +101,12 @@ of the window can grow into it.
 - [ ] **6. The rest,** screen by screen in both themes on both apps:
   settings, the create forms, dialogs, empty states, the widgets and the
   notification's look.
+  *Done so far:* the Live Activity's tints are the states' Grove colours,
+  waiting for an answer in the accent. Checked against `fake-hurad`: the
+  desktop's workspace in dark and light, and on the phone the servers, a
+  server's worktrees, the inbox, a conversation with a permission prompt
+  and one with a question, and a pull request, in both. *Still to do:*
+  settings and the dialogs looked at screen by screen (they take the
+  palette through the tokens, but have not been looked at), the
+  screenshots in `docs/images` and on the site, and the comments that
+  still credit T3 Code for a look that is no longer its.

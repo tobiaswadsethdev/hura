@@ -258,28 +258,29 @@ struct PhaseSymbol: View {
         case .failed: "xmark.octagon.fill"
         case .done: "checkmark.circle.fill"
         case .ended: "clock.arrow.circlepath"
-        // T3 Code's Working, which the list's working rows match.
+        // The list's Working glyph, which its working rows match.
         case .working: "circle.dashed"
         }
     }
 }
 
-/// T3 Code's activity tints: the light ones where the activity is drawn light,
-/// the pale ones on the dark material iPhone uses; plain secondary when out of
-/// date; and the system's own colour where the activity is drawn in one
-/// (StandBy at night, an accented Lock Screen).
+/// The app's states in Grove's colours (`Theme.swift`): the deeper ones where
+/// the activity is drawn light, the brighter ones on the dark material iPhone
+/// uses; waiting for an answer in the accent, cream or deep green; plain
+/// secondary when out of date; and the system's own colour where the activity
+/// is drawn in one (StandBy at night, an accented Lock Screen).
 enum PhaseTint {
     static func of(_ phase: SessionPhase, stale: Bool) -> Color {
         if stale { return .secondary }
         return Color(UIColor { traits in
             let light = traits.userInterfaceStyle == .light
             let hex: UInt32 = switch phase {
-            case .permission: light ? 0xD97706 : 0xFCD34D
-            case .input: light ? 0x4F46E5 : 0xA5B4FC
-            case .failed: light ? 0xDC2626 : 0xFCA5A5
-            case .done: light ? 0x059669 : 0x6EE7B7
-            case .ended: light ? 0x71717B : 0xA1A1A1
-            case .working: light ? 0x0284C7 : 0x7DD3FC
+            case .permission: light ? 0xA86200 : 0xF0B45A
+            case .input: light ? 0x1D4B36 : 0xE9D6B0
+            case .failed: light ? 0xC03A2B : 0xFF7B6B
+            case .done: light ? 0x1D7A4B : 0x7BD69F
+            case .ended: light ? 0x636D63 : 0xA09E8F
+            case .working: light ? 0x1F6FB0 : 0x8AD8FF
             }
             return UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
                            blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
