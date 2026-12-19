@@ -6,25 +6,42 @@ import SwiftUI
 struct ServerRow: View {
     let server: Server
 
+    /// A row as a session's is (docs/design/lists.html, "A · Rows"): where
+    /// it stands as a dot, its name, and under them one quiet line with
+    /// what is going on there, on the canvas with a hairline under it.
     var body: some View {
-        HStack(spacing: 12) {
-            Image(glyph: .server)
-                .font(.title3)
-                .foregroundStyle(.dim)
-                .frame(width: 38, height: 38)
-                .background(Color.surface2, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+        HStack(alignment: .top, spacing: 10) {
+            ServerDot(state: server.state)
+                .padding(.top, 6)
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(server.record.name).font(.headline).foregroundStyle(.ink)
-                    ServerDot(state: server.state)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(server.record.name)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.ink)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    // Where it is, unless its name already says so.
+                    if server.record.name != server.record.host {
+                        Text(server.record.host)
+                            .font(.footnote.monospaced())
+                            .foregroundStyle(.dimmer)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
                 }
                 summary
-                    .font(.subheadline)
+                    .font(.footnote)
                     .foregroundStyle(.dim)
                     .lineLimit(1)
             }
-            Spacer(minLength: 0)
         }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Color.line).frame(height: 0.5).padding(.leading, 24)
+        }
+        .contentShape(Rectangle())
     }
 
     private var summary: Text {
