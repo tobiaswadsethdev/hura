@@ -1,9 +1,8 @@
 import HuraKit
 import SwiftUI
 
-/// A review session's drafts, in the phone's pull request view, and a
-/// review of the session's own work in its Git pane: the desktop's
-/// `Drafts.tsx`. Read from the session's server every few seconds while the
+/// A review session's drafts, in the phone's pull request view: the
+/// desktop's `Drafts.tsx`. Read from the session's server every few seconds while the
 /// pull request is open, since the agent keeps filing them while you read;
 /// each one rewritten, given another severity, dismissed or restored, or
 /// asked about; your own beside them; the kept ones published as one review.
@@ -21,9 +20,6 @@ import SwiftUI
     }
 
     var kept: [ReviewDraft] { review?.drafts.filter { $0.state == "draft" } ?? [] }
-    /// Which kind of review to keep: a pull request's, or one of the
-    /// session's own work, which the Git pane shows before there is one.
-    @ObservationIgnored var own = false
 
     /// The drafts on one file, by its path as either forge writes it.
     func drafts(on path: String) -> [ReviewDraft] {
@@ -34,7 +30,7 @@ import SwiftUI
         guard let on else { return }
         do {
             let r = try await on.server.api.review(on.name)
-            review = (own ? r.pull == nil : r.pull != nil) ? r : nil
+            review = r.pull != nil ? r : nil
             error = nil
         } catch {
             // A session still starting, or one whose host is older than
@@ -43,14 +39,11 @@ import SwiftUI
         }
     }
 
-    /// Read now, and again every few seconds for as long as the view is;
-    /// every half minute while a review of the session's own work has not
-    /// begun, since one may, from another window.
+    /// Read now, and again every few seconds for as long as the view is.
     func poll() async {
         while !Task.isCancelled {
             await load()
-            let idle = own && (review?.local == nil)
-            try? await Task.sleep(for: .seconds(idle ? 30 : 4))
+            try? await Task.sleep(for: .seconds(4))
         }
     }
 
@@ -101,18 +94,13 @@ struct DraftRow: View {
                 if draft.path != nil {
                     Text(draft.place).font(.caption.monospaced()).foregroundStyle(.dim).lineLimit(1).truncationMode(.head)
                 }
-                // Who wrote it, as its thread says who said what; not on a
-                // reviewer's, whose every draft is the reviewer's.
-                if !draft.byReviewer {
-                    Text(draft.who(draft.origin))
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(draft.origin == "agent" ? Color.accentColor : Color.dim)
-                }
+                // Who wrote it, as its thread says who said what.
+                Text(draft.who(draft.origin))
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(draft.origin == "agent" ? Color.accentColor : Color.dim)
                 Spacer(minLength: 4)
                 Text([draft.edited ? "edited" : nil,
                       outdated && !done ? "older commit" : nil,
-                      !gone && draft.resolved != nil ? "fixed" : nil,
-                      !gone && draft.resolved == nil && draft.handed != nil ? "with the agent" : nil,
                       done ? "published" : nil,
                       gone ? "dismissed" : nil].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption2)

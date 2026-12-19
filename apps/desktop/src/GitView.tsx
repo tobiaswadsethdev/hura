@@ -25,7 +25,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, messageOf, type GitAnswer } from "./api";
 import { keyFor, Remembered } from "./cache";
 import { useConfirm } from "./Confirm";
-import { OwnReview, useDrafts } from "./Drafts";
 import { copy, useContextMenu } from "./ContextMenu";
 import type { Against } from "./gen/Against";
 import type { Change } from "./gen/Change";
@@ -89,11 +88,9 @@ export function GitView({
   name: string;
   /// How often the status is re-read while this is on screen.
   refreshMs: number;
-  /// `line`: one to show, from a review draft.
-  onOpenDiff: (path: string, against: Against, line?: number) => void;
+  onOpenDiff: (path: string, against: Against) => void;
 }) {
   const key = keyFor(server, name);
-  const review = useDrafts(server, name);
   const [answer, setAnswerState] = useState<GitAnswer | null>(() => answers.get(key) ?? null);
   const [error, setError] = useState<string | null>(null);
   /// What is under way, so the one control that started it can say so. Every
@@ -252,10 +249,6 @@ export function GitView({
 
       {error && <p className="error">{error}</p>}
       {answer.said.trim() && <pre className="said">{answer.said.trim()}</pre>}
-
-      {/* Above the lists, and whether or not anything is uncommitted: what
-          is reviewed is the branch, commits and all. */}
-      <OwnReview drafts={review} onShow={(d) => d.path && onOpenDiff(d.path, "base", d.line ?? undefined)} />
 
       {nothing ? (
         // A tick rather than `nothing changed`, and it is the only absence in
