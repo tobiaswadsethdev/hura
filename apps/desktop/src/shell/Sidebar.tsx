@@ -271,7 +271,8 @@ function Where({
         .join("\n")}
       aria-haspopup="menu"
       onClick={menu(
-        () => [{ heading: account ?? "Not signed in" }, ...(servers.length ? [{ heading: "Servers" } as MenuItem] : []), ...items],
+        // Who you are is the Account row's hint, at the menu's foot.
+        () => [...(servers.length ? [{ heading: "Servers" } as MenuItem] : []), ...items],
         { up: true },
       )}
     >
