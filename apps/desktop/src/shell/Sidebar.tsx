@@ -4,24 +4,27 @@
 // Top to bottom: a head with the toggle that collapses it and the name, which
 // is the way to the about screen and says which build this is; a search field
 // that narrows the list as it is typed into, with the two ways to start
-// something beside it; the list (`Tree`, passed in); and a foot of icons for
-// everything that is not a worktree. Tickets and pull requests are two of
-// those icons, with their counts, as T3 Code has Issues and Pull requests
-// there: they open the tickets sidebar on that view, and a second press puts
-// it away.
+// something beside it; the list (`Tree`, passed in); and a foot that says
+// where you are (docs/design/foot.html, "B · You, then the inbox"): the
+// server and whether it answers, a menu of the servers and of everything
+// that is not a worktree behind it, and the tickets and pull requests as two
+// toggles with their counts, the pull requests' in amber while some wait on
+// you. They open the tickets column on that view, and a second press puts it
+// away.
 //
 // The width is the one the window's preferences hold, fitted by `layout.ts`;
 // the handle on its right edge is `Split`, drawn by `App` beside it.
 
-import { type ComponentType, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type ComponentType, type ReactNode } from "react";
 
-import { useButtonMenu } from "../ContextMenu";
+import { Avatar } from "../Avatar";
+import { type MenuItem, useButtonMenu } from "../ContextMenu";
 import {
   Account,
+  Chevron,
   Close,
   Find,
   Integrations,
-  More,
   NewProject,
   NewSession,
   PullRequest,
@@ -57,6 +60,10 @@ export function Sidebar({
   tickets,
   pulls,
   servers,
+  server,
+  onServer,
+  reached,
+  account,
   children,
 }: {
   width: number;
@@ -80,8 +87,14 @@ export function Sidebar({
   searchKeys: Keys;
   tickets: Count;
   pulls: Count;
-  /// The server picker, when there is more than one server to pick from.
-  servers: ReactNode;
+  /// The servers paired, the one chosen, and choosing another.
+  servers: { name: string; address: string }[];
+  server: string | null;
+  onServer: (name: string) => void;
+  /// Whether the chosen server answered when last asked; null until it has.
+  reached: boolean | null;
+  /// Who is signed in to hura cloud, if anybody.
+  account: string | null;
   children: ReactNode;
 }) {
   const go = (to: Place) => () => onPlace(place === to ? null : to);
@@ -177,33 +190,30 @@ export function Sidebar({
 
       {children}
 
-      {servers && <div className="shrink-0 px-3 pt-1">{servers}</div>}
-      <FootBar
-        items={[
-          { icon: Settings, label: "Settings", on: place === "settings", disabled: !serverReady, onClick: go("settings") },
-          {
-            icon: Tracker,
-            label: "Tickets",
-            on: tickets.on,
-            count: tickets.count,
-            warned: tickets.warned,
-            keys: tickets.keys,
-            onClick: tickets.onClick,
-          },
-          { icon: PullRequest, label: "Pull Requests", on: pulls.on, count: pulls.count, keys: pulls.keys, onClick: pulls.onClick },
-          { icon: Find, label: "Search Conversations", keys: searchKeys, on: place === "search", onClick: go("search") },
-          { icon: UsageGlyph, label: "Usage", on: place === "usage", disabled: !serverReady, onClick: go("usage") },
-          {
-            icon: Integrations,
-            label: "Integrations",
-            on: place === "integrations",
-            disabled: !serverReady,
-            onClick: go("integrations"),
-          },
-          { icon: Servers, label: "Servers", on: place === "servers", onClick: go("servers") },
-          { icon: Account, label: "Account", on: place === "account", onClick: go("account") },
-        ]}
-      />
+      <div className="flex shrink-0 items-center gap-1 border-t border-sidebar-border px-2 py-2">
+        <Where
+          servers={servers}
+          server={server}
+          reached={reached}
+          account={account}
+          items={[
+            ...servers.map(
+              (sv): MenuItem => ({ label: sv.name, hint: sv.address, checked: sv.name === server, run: () => onServer(sv.name) }),
+            ),
+            { label: "Pair a Server…", icon: Servers, run: go("servers") },
+            "separator",
+            { label: "Search Conversations", icon: Find, hint: searchKeys.label || undefined, run: go("search") },
+            { label: "Usage", icon: UsageGlyph, disabled: !serverReady, run: go("usage") },
+            { label: "Integrations", icon: Integrations, disabled: !serverReady, run: go("integrations") },
+            { label: "Settings", icon: Settings, disabled: !serverReady, run: go("settings") },
+            "separator",
+            { label: account ? "Account" : "Sign In to hura cloud…", icon: Account, hint: account ?? undefined, run: go("account") },
+          ]}
+          on={place !== null && place !== "search"}
+        />
+        <Toggle icon={Tracker} label="Tickets" {...tickets} />
+        <Toggle icon={PullRequest} label="Pull Requests" {...pulls} />
+      </div>
     </aside>
   );
 }
@@ -212,118 +222,110 @@ export type Count = {
   count: number;
   /// Whether the tickets sidebar is open on this view.
   on: boolean;
+  /// Of them, how many wait on you, which the count says instead, in amber.
+  hot?: number;
   /// A tracker could not be read.
   warned?: boolean;
   keys?: Keys;
   onClick: () => void;
 };
 
-/// One of the foot's icons, and what it says when it has to go in the menu.
-type FootItem = {
-  icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
-  label: string;
+/// Where you are, at the foot's start: who you are as your initials, the
+/// server by name, and whether it answers, as a dot in the states' colours.
+/// A click opens the menu of the servers and of everything that is not a
+/// worktree.
+function Where({
+  servers,
+  server,
+  reached,
+  account,
+  items,
+  on,
+}: {
+  servers: { name: string }[];
+  server: string | null;
+  reached: boolean | null;
+  account: string | null;
+  items: MenuItem[];
   on: boolean;
-  disabled?: boolean;
-  count?: number;
-  warned?: boolean;
-  keys?: Keys;
-  onClick: () => void;
-};
-
-/// T3 Code's `SidebarUtilityItem`: a 32 pixel ghost button, lit while what it
-/// opens is showing.
-const FOOT = "relative text-sidebar-muted-foreground/80 hover:text-sidebar-foreground";
-const FOOT_ON = "bg-sidebar-row-active text-sidebar-foreground";
-
-/// The foot: as many of its icons as the sidebar has room for, in order, and
-/// the rest behind a last button that opens them as a menu. T3 Code has four
-/// and they always fit; eight are 286 pixels with their gaps, more than the
-/// sidebar's default, and a row that did not give way ran out over the
-/// conversation. The ones at the end go first, which is why the ones used
-/// least are there. At the narrowest sidebar three stay, the two with counts
-/// among them.
-function FootBar({ items }: { items: FootItem[] }) {
-  const ref = useRef<HTMLElement>(null);
-  const [fits, setFits] = useState(items.length);
+}) {
   const menu = useButtonMenu();
-
-  // Measured rather than worked out from the width the sidebar was given:
-  // a button is 36 pixels below the `sm` breakpoint and 32 above it, and the
-  // window's zoom moves both. Before paint, so the row is never drawn running
-  // over and then corrected.
-  useLayoutEffect(() => {
-    const nav = ref.current;
-    if (!nav) return;
-    const fit = () => {
-      const css = getComputedStyle(nav);
-      const room = nav.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
-      const gap = parseFloat(css.columnGap) || 0;
-      const one = nav.querySelector<HTMLElement>("button")?.offsetWidth || 32;
-      const all = items.length;
-      // Every one, if they fit; else as many as leave room for the menu's.
-      setFits(all * one + (all - 1) * gap <= room ? all : Math.max(0, Math.floor((room + gap) / (one + gap)) - 1));
-    };
-    fit();
-    const watch = new ResizeObserver(fit);
-    watch.observe(nav);
-    return () => watch.disconnect();
-  }, [items.length]);
-
-  const rest = items.slice(fits);
+  const said = !server
+    ? servers.length
+      ? "No server chosen"
+      : "No server paired"
+    : reached === null
+      ? "Connecting…"
+      : reached
+        ? "Connected"
+        : "Not reachable";
+  const tone = !server || reached === null ? "bg-sidebar-muted-foreground/50" : reached ? "bg-success" : "bg-error";
   return (
-    <nav ref={ref} className="flex shrink-0 items-center gap-0.5 px-2 pt-1 pb-2" aria-label="Destinations">
-      {items.slice(0, fits).map((item) => (
-        <Foot key={item.label} {...item} />
-      ))}
-      {rest.length > 0 && (
-        <Button
-          variant="ghost"
-          size="icon"
-          // Lit, or marked, for what is behind it: where you are, or a
-          // tracker that could not be read, would otherwise be out of sight.
-          className={cn(FOOT, "aria-expanded:bg-sidebar-row-hover", rest.some((i) => i.on) && FOOT_ON)}
-          title={`More: ${rest.map((i) => i.label).join(", ")}`}
-          aria-label="More"
-          aria-haspopup="menu"
-          onClick={menu(
-            () =>
-              rest.map((i) => ({
-                label: i.label,
-                icon: i.icon,
-                // What the icon would have said: its count, or its shortcut.
-                hint: i.count ? String(i.count) : i.keys?.label,
-                disabled: i.disabled,
-                run: i.onClick,
-              })),
-            { up: true },
-          )}
-        >
-          <More />
-          {rest.some((i) => i.warned) && <span className="pointer-events-none absolute right-1 bottom-1 size-1.5 rounded-full bg-warning" />}
-        </Button>
+    <button
+      className={cn(
+        "flex h-11 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-[10px] px-1.5 text-left hover:bg-sidebar-row-hover aria-expanded:bg-sidebar-row-hover",
+        on && "bg-sidebar-row-active",
       )}
-    </nav>
+      title={[account ? `Signed in as ${account}` : "Not signed in to hura cloud", server && `${server}: ${said.toLowerCase()}`]
+        .filter(Boolean)
+        .join("\n")}
+      aria-haspopup="menu"
+      onClick={menu(
+        () => [{ heading: account ?? "Not signed in" }, ...(servers.length ? [{ heading: "Servers" } as MenuItem] : []), ...items],
+        { up: true },
+      )}
+    >
+      <Avatar name={account?.split("@")[0] ?? "?"} className="size-7! text-[10.5px]!" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[13px] font-semibold">{server ?? "hura"}</span>
+        <span className="flex items-center gap-1.5 text-[11.5px] text-sidebar-muted-foreground">
+          <span className={cn("size-1.5 shrink-0 rounded-full", tone)} />
+          <span className="truncate">{said}</span>
+        </span>
+      </span>
+      <Chevron open={false} className="size-3.5 shrink-0 -rotate-90 text-sidebar-muted-foreground" />
+    </button>
   );
 }
 
-/// One of the foot's icons, with a count in its corner when it has one.
-function Foot({ icon: Mark, label, on, disabled, count, warned, keys, onClick }: FootItem) {
+/// One of the inbox's two toggles: its mark, lit while its view is open, and
+/// its count in the corner: in amber, of those waiting on you, when some do;
+/// else grey, of all of them.
+function Toggle({
+  icon: Mark,
+  label,
+  count,
+  hot = 0,
+  on,
+  warned,
+  keys,
+  onClick,
+}: Count & { icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>; label: string }) {
+  const shown = hot > 0 ? hot : count;
+  const said = hot > 0 ? `${label}: ${hot} waiting on you, ${count} in all` : `${label}: ${count}`;
   return (
     <Button
       variant="ghost"
       size="icon"
-      className={cn(FOOT, on && FOOT_ON)}
-      disabled={disabled}
-      title={keys?.label ? `${label} (${keys.label})` : label}
-      aria-label={count !== undefined ? `${label}, ${count}` : label}
+      className={cn(
+        "relative size-9! text-sidebar-muted-foreground/80 hover:text-sidebar-foreground",
+        on && "bg-sidebar-row-active text-sidebar-foreground",
+      )}
+      title={keys?.label ? `${said} (${keys.label})` : said}
+      aria-label={said}
       aria-keyshortcuts={keys?.aria}
       aria-current={on ? "page" : undefined}
       onClick={onClick}
     >
       <Mark />
-      {count !== undefined && count > 0 && (
-        <span className="pointer-events-none absolute -top-0.5 -right-0.5 h-3.5 min-w-3.5 rounded-full bg-sidebar px-1 text-center text-[9px] leading-3.5 font-semibold text-sidebar-foreground tabular-nums ring-1 ring-sidebar-border">
-          {count}
+      {shown > 0 && (
+        <span
+          className={cn(
+            "pointer-events-none absolute -top-0.5 -right-0.5 h-4 min-w-4 rounded-full px-1 text-center text-[10px] leading-4 font-bold tabular-nums ring-2 ring-sidebar",
+            hot > 0 ? "bg-warning text-[#1b1200]" : "bg-sidebar-row-active text-sidebar-muted-foreground",
+          )}
+        >
+          {shown}
         </span>
       )}
       {warned && (

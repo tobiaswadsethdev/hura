@@ -101,7 +101,6 @@ import { group, Tree } from "./Tree";
 import { UpdateBadge } from "./Update";
 import { AboutScreen } from "./About";
 import { refreshPreviews } from "./previews";
-import { Select } from "./Select";
 import { applyAppearance, applyTerminalsDark } from "./theme";
 import { applyCustomTheme, applyDiffs, applyFonts, applyZoom } from "./look";
 import { applyKeys, keysOf, pressed, useKeys } from "./keys";
@@ -273,6 +272,10 @@ export default function App() {
   useEffect(() => noteServerOffset(queue?.utc_offset), [queue?.utc_offset]);
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /// Whether the server answered the last time its sessions were read: the
+  /// foot's "Connected". Unknown until the first answer after choosing it.
+  const [reached, setReached] = useState<boolean | null>(null);
+  useEffect(() => setReached(null), [server]);
 
   /// Which destination is showing, if any. One value rather than the four
   /// booleans this used to be: they were four states that had to be false
@@ -643,6 +646,7 @@ export default function App() {
       setQueue(waiting);
       loadedFor.current = server;
       setError(null);
+      setReached(true);
       // A worktree that has gone should not leave the panes showing its last
       // known state, which is indistinguishable from it still being there.
       // A session still being created is the exception: it is selected before
@@ -656,6 +660,7 @@ export default function App() {
       return list;
     } catch (e) {
       setError(messageOf(e));
+      setReached(false);
       return null;
     }
   }, [server]);
@@ -765,6 +770,19 @@ export default function App() {
   /// Whether this computer is signed in to hura cloud. `null` until the
   /// session file has been read.
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  /// Who is signed in to hura cloud, for the sidebar's foot: asked again
+  /// whenever signing in or out changes it.
+  const [account, setAccount] = useState<string | null>(null);
+  useEffect(() => {
+    if (!signedIn) {
+      setAccount(null);
+      return;
+    }
+    api.cloudStatus().then(
+      (s) => setAccount(s?.email ?? null),
+      () => setAccount(null),
+    );
+  }, [signedIn]);
   const [inbox, setInbox] = useState<Inbox | null>(null);
   const [inboxError, setInboxError] = useState<string | null>(null);
   const [inboxReading, setInboxReading] = useState(false);
@@ -1386,20 +1404,16 @@ export default function App() {
               }}
               pulls={{
                 count: inbox?.pulls.length ?? 0,
+                // Waiting on you: yours to review, or to pick for review.
+                hot: inbox?.pulls.filter((p) => p.relation === "assigned" || p.relation === "matched").length ?? 0,
                 on: inboxOpen && prefs.inboxView === "pulls",
                 onClick: () => showInbox("pulls"),
               }}
-              servers={
-                servers && servers.length > 1 ? (
-                  <Select
-                    className="server-pick"
-                    aria-label="Server"
-                    value={server ?? ""}
-                    onChange={setServer}
-                    options={servers.map((s) => ({ value: s.name, label: s.name, hint: s.address }))}
-                  />
-                ) : null
-              }
+              servers={servers ?? []}
+              server={server}
+              onServer={setServer}
+              reached={reached}
+              account={account}
             >
               <Tree
                 triage={triage}
