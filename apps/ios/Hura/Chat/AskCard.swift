@@ -63,7 +63,7 @@ private struct PermissionForm: View {
                     .onSubmit(decline)
                 Button("Decline", role: .destructive, action: decline)
                     .buttonStyle(.borderedProminent)
-                    .tint(.red)
+                    .tint(Color.bad)
             }
             Button("Back") { declining = false }.font(.caption)
         } else {
@@ -73,16 +73,16 @@ private struct PermissionForm: View {
                 } label: {
                     Label("Allow", systemImage: "checkmark").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .prominentButton()
                 Button(role: .destructive) {
                     declining = true
                 } label: {
                     Label("Decline…", systemImage: "xmark")
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Color.bad)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
-                .tint(.red)
+                .tint(Color.bad)
             }
             if ask.canRemember {
                 Button("Allow, and don't ask again") {
@@ -102,10 +102,12 @@ private struct PermissionForm: View {
         case "Edit":
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(text("old_string").split(separator: "\n", omittingEmptySubsequences: false).prefix(20).enumerated()), id: \.offset) {
-                    Text("- " + $0.element).foregroundStyle(.red)
+                    // The states' red and green, as the desktop's diff has
+                    // them: the system's are too pale on the light canvas.
+                    Text("- " + $0.element).foregroundStyle(Color.bad)
                 }
                 ForEach(Array(text("new_string").split(separator: "\n", omittingEmptySubsequences: false).prefix(20).enumerated()), id: \.offset) {
-                    Text("+ " + $0.element).foregroundStyle(.green)
+                    Text("+ " + $0.element).foregroundStyle(Color.ok)
                 }
             }
             .font(.caption.monospaced())
@@ -289,7 +291,7 @@ private struct QuestionsForm: View {
             } label: {
                 Text(last ? (qs.count > 1 ? "Submit Answers" : "Submit Answer") : "Next Question")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(Color.accentInk)
                     .padding(.horizontal, 16)
                     .frame(height: 36)
                     .background(Color.accentColor, in: Capsule())
@@ -385,7 +387,7 @@ private struct OptionRow: View {
             if on {
                 Image(systemName: "checkmark")
                     .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.accentInk)
             }
         }
         .frame(width: 18, height: 18)
@@ -423,7 +425,7 @@ private struct PlanForm: View {
                     .onAppear { typing = true }
                     .submitLabel(.send)
                     .onSubmit(sendBack)
-                Button("Send Back", action: sendBack).buttonStyle(.borderedProminent)
+                Button("Send Back", action: sendBack).prominentButton()
             }
             Button("Back") { revising = false }.font(.caption)
         } else {
@@ -432,7 +434,7 @@ private struct PlanForm: View {
             } label: {
                 Text("Approve, and accept edits").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .prominentButton()
             HStack {
                 Button {
                     onAnswer(ChatDecision(allow: true, mode: "default"))

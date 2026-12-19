@@ -107,16 +107,23 @@ public struct AgentsActivityState: Codable, Hashable, Sendable {
     /// Nothing is working or waiting any more.
     public var allDone: Bool { active == 0 }
 
-    /// The heading: "3 active agents", or how it all ended.
+    /// Working, not waiting on you.
+    public var working: Int { max(0, active - waiting) }
+
+    /// The heading, in the sidebar's words: "2 working", or, with none
+    /// working, how many need you; or how it all ended.
     public var headline: String {
         if allDone { return failed > 0 ? "Agent work failed" : "Agent work completed" }
-        return "\(active) active \(active == 1 ? "agent" : "agents")"
+        if working == 0 { return Self.needYou(waiting) }
+        return "\(working) working"
     }
 
-    /// Beside the heading while any are waiting: "1 needs attention".
+    /// Beside the heading while some work and some wait on you: "1 needs you".
     public var attention: String? {
-        waiting == 0 ? nil : "\(waiting) need\(waiting == 1 ? "s" : "") attention"
+        waiting == 0 || working == 0 ? nil : Self.needYou(waiting)
     }
+
+    static func needYou(_ n: Int) -> String { "\(n) need\(n == 1 ? "s" : "") you" }
 
     /// The fewest words for it, where there is room for little: "2 active",
     /// or "Done", or "Failed".
@@ -162,8 +169,8 @@ extension SessionPhase {
     public var status: String {
         switch self {
         case .working: "Working"
-        case .permission: "Needs approval"
-        case .input: "Needs input"
+        case .permission: "Needs you"
+        case .input: "Awaiting input"
         case .done: "Done"
         case .failed: "Failed"
         case .ended: "Ended"

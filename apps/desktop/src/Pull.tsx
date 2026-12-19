@@ -88,6 +88,7 @@ import { Markdown } from "./Markdown";
 import { openExternal } from "./open";
 import {
   Bar,
+  BranchChip,
   Composer,
   CopyButton,
   DiffStat,
@@ -596,7 +597,6 @@ export function PullPanel({
                 agent={reviewing.agent}
                 nested
                 usage={null}
-                pull={null}
                 onPull={() => {}}
               />
             </div>
@@ -723,16 +723,6 @@ function StatePill({ state, draft }: { state: PullDetail["state"]; draft: boolea
     <span className={`state-pill ${shown}`}>
       <Mark aria-hidden />
       {shown.charAt(0).toUpperCase() + shown.slice(1)}
-    </span>
-  );
-}
-
-/// A branch, as the identifier it is.
-function BranchChip({ name, title, copyable }: { name: string; title: string; copyable?: boolean }) {
-  return (
-    <span className="branch-chip" title={title}>
-      <code>{name}</code>
-      {copyable && <CopyButton text={name} title="Copy the Branch's Name" />}
     </span>
   );
 }

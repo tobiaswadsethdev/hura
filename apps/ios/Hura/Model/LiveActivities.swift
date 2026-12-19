@@ -8,9 +8,6 @@ import HuraKit
 /// ActivityKit gives out for it, and update it itself straight after an answer
 /// from it, so the Lock Screen doesn't keep offering Allow until the server's
 /// next look.
-///
-/// Push-to-start is iOS 17.2's, so before that nothing starts an activity and
-/// there is nothing to do.
 @MainActor
 final class LiveActivities {
     private let push: PushManager
@@ -25,7 +22,6 @@ final class LiveActivities {
     /// when a push has started an activity, so that it can say where to send
     /// the activity's updates, and these are what hear it.
     func start() {
-        guard #available(iOS 17.2, *) else { return }
         Task {
             for await token in Activity<AgentsActivityAttributes>.pushToStartTokenUpdates {
                 await push.activityStartTokenChanged(token)
@@ -42,7 +38,6 @@ final class LiveActivities {
     /// token again. iOS doesn't always give the app the time to tell it when a
     /// push starts one, and until it hears, the relay can only keep the rows.
     func resumed() {
-        guard #available(iOS 17.2, *) else { return }
         for activity in Activity<AgentsActivityAttributes>.activities {
             guard let token = activity.pushToken, activity.activityState == .active else { continue }
             Task { await push.agentsActivityTokenChanged(token) }

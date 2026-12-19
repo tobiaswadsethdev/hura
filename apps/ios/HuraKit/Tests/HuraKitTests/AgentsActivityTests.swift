@@ -19,8 +19,8 @@ struct AgentsActivityTests {
         #expect(s.rows[0].state.enc == "c2VhbGVk")
         #expect(s.rows[1].state.turnStart == Date(timeIntervalSince1970: 1_763_299_000))
         #expect(s.hero?.session == "docs")
-        #expect(s.headline == "2 active agents")
-        #expect(s.attention == "1 needs attention")
+        #expect(s.headline == "1 working")
+        #expect(s.attention == "1 needs you")
         #expect(s.compactWord == "Approval")
         // And back, in the same shape, as ActivityKit keeps it.
         let back = try JSONDecoder().decode(AgentsActivityState.self, from: JSONEncoder().encode(s))

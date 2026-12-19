@@ -93,7 +93,7 @@ struct UsageView: View {
             .listRowBackground(Color.surface)
         }
         .scrollContentBackground(.hidden)
-        .background(Color.canvas.ignoresSafeArea())
+        .groveCanvas()
         .navigationTitle("Usage")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await poll() }

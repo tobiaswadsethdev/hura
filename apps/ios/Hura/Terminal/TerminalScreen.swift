@@ -169,19 +169,21 @@ struct TerminalLook: Equatable {
     init(_ scheme: ColorScheme) {
         dark = scheme == .dark
         if dark {
-            // Black and white, which are the system's backgrounds, so the
-            // navigation bar over the terminal is the terminal's colour.
-            background = UIColor(hex: 0x000000)
-            foreground = UIColor(hex: 0xE4E4E6)
-            selection = UIColor(red: 10 / 255, green: 132 / 255, blue: 1, alpha: 0.45)
+            // Grove's canvas and ink, as the desktop's terminal has them
+            // (`--bg`, `--term-fg`), so the bar over it and the app around
+            // it are the terminal's colour. The selection is the accent.
+            background = UIColor(hex: 0x0B1711)
+            foreground = UIColor(hex: 0xECE3D0)
+            selection = UIColor(red: 233 / 255, green: 214 / 255, blue: 176 / 255, alpha: 0.3)
             ansi = [
                 0x1C1C1E, 0xFF453A, 0x32D74B, 0xFFD60A, 0x0A84FF, 0xBF5AF2, 0x64D2FF, 0xD1D1D6,
                 0x8E8E93, 0xFF6961, 0x30DB5B, 0xFFE066, 0x409CFF, 0xDA8FFF, 0x70D7FF, 0xFFFFFF,
             ].map(SwiftTerm.Color.init(hex:))
         } else {
-            background = UIColor(hex: 0xFFFFFF)
-            foreground = UIColor(hex: 0x1D1D1F)
-            selection = UIColor(red: 0, green: 122 / 255, blue: 1, alpha: 0.25)
+            // Grove's paper and deep green ink, the selection its accent.
+            background = UIColor(hex: 0xFBF7EE)
+            foreground = UIColor(hex: 0x14261C)
+            selection = UIColor(red: 29 / 255, green: 75 / 255, blue: 54 / 255, alpha: 0.2)
             ansi = [
                 0x1D1D1F, 0xD70015, 0x248A3D, 0xA05A00, 0x0040DD, 0x8944AB, 0x0071A4, 0x8E8E93,
                 0x6E6E73, 0xE5342B, 0x1E7B34, 0xB25000, 0x0055D4, 0x9A3FC4, 0x00668F, 0x48484A,

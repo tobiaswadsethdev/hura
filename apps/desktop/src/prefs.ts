@@ -116,7 +116,7 @@ export const DEFAULTS: Prefs = {
   // the first time it runs a build that can change them.
   treeWidth: 260,
   dockWidth: 400,
-  inboxWidth: 300,
+  inboxWidth: 340,
   notify: true,
   notifyTickets: true,
   pullCommentsToAgent: false,

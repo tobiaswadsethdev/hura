@@ -141,12 +141,12 @@ struct DraftRow: View {
                 Button(gone ? "Keep" : "Dismiss", systemImage: gone ? "arrow.uturn.backward" : "trash") {
                     Task { await store.change(.edit(draft.id, state: gone ? "draft" : "dismissed")) }
                 }
-                .tint(gone ? .accentColor : .bad)
+                .tint(gone ? Color.accentFill : .bad)
             }
         }
         .swipeActions(edge: .leading) {
             if !done && !gone {
-                Button("Ask", systemImage: "questionmark.bubble") { asking = true }.tint(.accentColor)
+                Button("Ask", systemImage: "questionmark.bubble") { asking = true }.tint(Color.accentFill)
             }
         }
         .sheet(isPresented: $rewriting) {

@@ -30,6 +30,7 @@ struct SearchView: View {
                 ForEach(found.hits) { hit in
                     Button { open(hit) } label: { HitRow(hit: hit, server: serverName(hit), words: words) }
                         .buttonStyle(.plain)
+                        .listRowBackground(Color.clear)
                 }
                 if found.more {
                     Text("Only the newest \(found.hits.count) are shown; say more to find fewer.")
@@ -38,6 +39,10 @@ struct SearchView: View {
                 }
             }
             .listStyle(.plain)
+            // Grove's canvas, lit from the top, as every other tab's: the
+            // system's background here was the last of the black.
+            .scrollContentBackground(.hidden)
+            .groveCanvas()
             .overlay {
                 if query.trimmingCharacters(in: .whitespaces).isEmpty {
                     ContentUnavailableView {
@@ -202,7 +207,7 @@ struct KeptChatView: View {
                 if let located { ChatView.reveal(located.id, in: proxy) }
             }
         }
-        .background(Color(.systemBackground))
+        .groveCanvas()
         .navigationTitle(hit.title ?? hit.session)
         .navigationBarTitleDisplayMode(.inline)
     }

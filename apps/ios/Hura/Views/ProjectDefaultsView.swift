@@ -35,7 +35,7 @@ struct ProjectDefaultsView: View {
         .scrollContentBackground(.hidden)
         // T3 Code's switches are the accent, not the system's green.
         .tint(.accentColor)
-        .background(Color.canvas.ignoresSafeArea())
+        .groveCanvas()
         .navigationTitle(project.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

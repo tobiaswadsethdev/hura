@@ -189,7 +189,7 @@ struct ServerView: View {
                     Text("A project is a repository on this server that you start worktrees from.")
                 } actions: {
                     Button("New Project") { addingProject = true }
-                        .buttonStyle(.borderedProminent)
+                        .prominentButton()
                     Button("New Chat") { creatingChat = true }
                 }
                 .canvasRow(.card)
@@ -197,7 +197,7 @@ struct ServerView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.canvas)
+        .groveCanvas()
         .environment(\.editMode, $editMode)
         .navigationTitle(server.record.name)
         .scrollDismissesKeyboard(.immediately)
@@ -537,9 +537,8 @@ struct ServerView: View {
         return SessionRow(session: s, report: server.reports[s.name], pull: pull,
                           waiting: server.queue.messages(for: s.name),
                           project: showingProject ? s.project : nil)
-            // The link behind the card rather than around it, so the list
-            // draws no chevron: T3 Code's cards have none, and the whole card
-            // is still what is tapped.
+            // The link behind the row rather than around it, so the list
+            // draws no chevron, and the whole row is still what is tapped.
             .background { NavigationLink(value: Route.session(serverID: server.id, name: s.name)) { EmptyView() }.opacity(0) }
             .cardSwipe(
                 leading: [
@@ -555,7 +554,7 @@ struct ServerView: View {
                     CardAction(label: "Ungroup", systemImage: "arrow.uturn.backward", tint: .dim) { join([s.name], nil) },
                 ] : [])
             )
-            .canvasRow(fit)
+            .canvasRow(fit == .inGroup ? .rowInGroup : .row)
             // On the row, not the list, so it opens over the row it is about
             // rather than at the top of the screen.
             .contextMenu {
@@ -715,6 +714,10 @@ enum RowFit {
     /// A queued session, or one on a shelf: no card, lined up with the cards'
     /// text.
     case slim
+    /// A session's row (`SessionRow`): no gap above or below, so its hairline
+    /// meets the next; in a group, indented as `inGroup` is.
+    case row
+    case rowInGroup
 
     var insets: EdgeInsets {
         switch self {
@@ -724,6 +727,8 @@ enum RowFit {
         case .group: EdgeInsets(top: 6, leading: 16, bottom: 2, trailing: 12)
         case .inGroup: EdgeInsets(top: 3, leading: 30, bottom: 3, trailing: 12)
         case .slim: EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12)
+        case .row: EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12)
+        case .rowInGroup: EdgeInsets(top: 0, leading: 30, bottom: 0, trailing: 12)
         }
     }
 }
@@ -733,11 +738,12 @@ extension View {
         listRowInsets(fit.insets)
             .listRowSeparator(.hidden)
             .listRowBackground(
-                // A group's worktrees hang off a line under its chevron, as
-                // T3 Code's nested folders do. Each row draws its piece, so
-                // the line runs on through the gaps between the cards.
-                Color.canvas.overlay(alignment: .leading) {
-                    if fit == .inGroup {
+                // A group's worktrees hang off a line under its chevron.
+                // Each row draws its piece, so the line runs on through the
+                // gaps between the cards. Clear, so the canvas's glow runs
+                // on behind the rows rather than stopping at each.
+                Color.clear.overlay(alignment: .leading) {
+                    if fit == .inGroup || fit == .rowInGroup {
                         Rectangle().fill(Color.line).frame(width: 1).padding(.leading, 21)
                     }
                 }
@@ -973,77 +979,129 @@ struct SessionRow: View {
     var pull: PullRequestSummary?
     /// Messages waiting on the server to be said to it, oldest first.
     var waiting: [QueuedMessage] = []
-    /// Its project, for a card outside its project's folder: on the Pinned
+    /// Its project, for a row outside its project's folder: on the Pinned
     /// shelf, where the folder no longer says it.
     var project: String?
 
+    /// A row, as the desktop's sidebar draws a session (docs/design/lists.html,
+    /// "A · Rows"): its state as a dot, its title, and the state's word where
+    /// the age would be; under them one quiet line with what of the branch
+    /// tells something and the marks that are news; and what it waits on you
+    /// for, said in amber. On the canvas rather than in a card of its own,
+    /// with a hairline under it, as a list of mail is.
     var body: some View {
         let state = liveState(session, report)
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .center, spacing: 8) {
-                Text(session.label)
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(.ink)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                if let word = stateWord(state, asking: report?.detail) {
-                    HStack(spacing: 4) {
-                        StateMark(state: state, asking: report?.detail).font(.footnote)
+        HStack(alignment: .top, spacing: 10) {
+            StateDot(state: state, asking: report?.detail)
+                .padding(.top, 3)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(session.label)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.ink)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    if let word = stateWord(state, asking: report?.detail) {
                         Text(word.label)
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(word.color)
+                            .fixedSize()
+                    } else {
+                        Text(age(session.createdAt))
+                            .font(.footnote.monospacedDigit())
+                            .foregroundStyle(.dimmer)
+                            .accessibilityLabel("Started \(age(session.createdAt)) ago")
                     }
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(word.color)
-                    .fixedSize()
-                } else {
-                    Text(age(session.createdAt))
-                        .font(.footnote.monospacedDigit())
-                        .foregroundStyle(.dimmer)
-                        .accessibilityLabel("Started \(age(session.createdAt)) ago")
                 }
-            }
-            HStack(spacing: 6) {
-                if let project {
-                    ProjectMonogram(name: project, size: 15)
-                    Text(project).lineLimit(1).layoutPriority(1)
+                HStack(spacing: 6) {
+                    if let project { Text(project).lineLimit(1).layoutPriority(1) }
+                    if let branch = tellingBranch {
+                        Text(branch).font(.caption.monospaced()).lineLimit(1).truncationMode(.middle)
+                    }
+                    Spacer(minLength: 6)
+                    if !waiting.isEmpty { WaitingMark(messages: waiting) }
+                    // Settled, but back in sight because it asks something.
+                    if session.hibernated != nil { AsleepMark() }
+                    if session.isWorktree {
+                        Image(glyph: .unsandboxed)
+                            .font(.caption)
+                            .foregroundStyle(Color.warn)
+                            .accessibilityLabel("Worktree on the server, not isolated")
+                    }
+                    if let pull { PullMark(pull: pull) }
+                    // Another agent than the usual one says so; Claude Code,
+                    // nearly every row's, is not news.
+                    if session.agent != "claude" {
+                        AgentMark(agent: session.agent, size: 13).opacity(0.6)
+                    }
                 }
-                // A chat's branch is the empty repository's, and nobody's business.
-                if !session.workBranch.isEmpty, !session.isChatOnly {
-                    if project == nil { Image(glyph: .branch).font(.caption2) }
-                    Text(session.workBranch).lineLimit(1).truncationMode(.middle)
+                .font(.footnote)
+                .foregroundStyle(.dim)
+                if let failure = session.failure, ["failed", "dead"].contains(session.state) {
+                    Said(text: failure, color: .bad)
+                } else if let prompt = report?.state == "waiting" ? (report?.prompt ?? report?.detail) : nil {
+                    Said(text: prompt, color: .attention)
                 }
-                Spacer(minLength: 6)
-                if let pull { PullChip(pull: pull) }
-                if !waiting.isEmpty { WaitingMark(messages: waiting) }
-                // Settled, but back in sight because it asks something.
-                if session.hibernated != nil { AsleepMark() }
-                if session.isWorktree {
-                    Image(glyph: .unsandboxed)
-                        .font(.caption)
-                        .foregroundStyle(Color.warn)
-                        .accessibilityLabel("Worktree on the server, not isolated")
-                }
-                // Which agent it runs, last on the line, as the desktop's
-                // sidebar has it.
-                AgentMark(agent: session.agent, size: 13).opacity(0.6)
-            }
-            .font(.footnote)
-            .foregroundStyle(.dim)
-            if let failure = session.failure, ["failed", "dead"].contains(session.state) {
-                Text(failure)
-                    .font(.footnote)
-                    .foregroundStyle(.bad)
-                    .lineLimit(2)
-            } else if let prompt = report?.state == "waiting" ? (report?.prompt ?? report?.detail) : nil {
-                Text(prompt)
-                    .font(.footnote)
-                    .foregroundStyle(.attention)
-                    .lineLimit(2)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Color.line).frame(height: 0.5).padding(.leading, 30)
+        }
+        .contentShape(Rectangle())
+    }
+
+    /// What of the branch is worth the room: its last part (the `hura/` or
+    /// `tobias/` before it is the folder it is in, or you), and nothing when
+    /// it only says the worktree's own name again, as it mostly does. A
+    /// chat's branch is the empty repository's, and nobody's business.
+    private var tellingBranch: String? {
+        guard !session.workBranch.isEmpty, !session.isChatOnly else { return nil }
+        let last = session.workBranch.split(separator: "/").last.map(String.init) ?? session.workBranch
+        return last == session.name || last == session.title ? nil : last
+    }
+}
+
+/// What a session waits on you for, or why it failed, in a tinted line of
+/// its own under the row, as the desktop's sidebar says it.
+private struct Said: View {
+    let text: String
+    let color: Color
+
+    var body: some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(color)
+            .lineLimit(2)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .padding(.top, 3)
+    }
+}
+
+/// A session's pull request as one mark, in its checks' colour, as the
+/// desktop's sidebar has it: passing green, failing red, running blue.
+private struct PullMark: View {
+    let pull: PullRequestSummary
+
+    var body: some View {
+        Image(glyph: .pullRequest)
+            .font(.caption)
+            .foregroundStyle(color)
+            .accessibilityLabel("Pull request \(pullName(pull))")
+    }
+
+    private var color: Color {
+        switch pull.checks {
+        case "passing": .ok
+        case "failing": .bad
+        case "pending": .working
+        default: .dim
+        }
     }
 }
 

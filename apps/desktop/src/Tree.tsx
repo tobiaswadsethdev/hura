@@ -41,7 +41,7 @@ import { copy, useButtonMenu, useContextMenu } from "./ContextMenu";
 import { snoozeChoices, type Triage } from "./triage";
 import { describeRepeat } from "./repeats";
 import type { Groups, WorktreeGroup } from "./groups";
-import { ChecksMark, sessionPull } from "./Inbox";
+import { sessionPull } from "./Inbox";
 import { pullName } from "./inboxNotify";
 import { usePreviews } from "./previews";
 import { cn } from "./lib/cn";
@@ -370,6 +370,7 @@ export function Tree({
     branch: polls[s.name]?.branch ?? s.work_branch,
     usage: polls[s.name]?.usage ?? null,
     asking: polls[s.name]?.status?.detail ?? null,
+    question: polls[s.name]?.status?.prompt ?? null,
     listening: polls[s.name]?.ports.map((l) => l.port) ?? [],
     waiting: messages.filter((m) => m.session === s.name),
     on: s.name === selected,
@@ -393,7 +394,7 @@ export function Tree({
     <nav className="flex min-h-0 flex-1 flex-col overflow-y-scroll pt-1 pr-0 pb-6 pl-2" aria-label="Projects and worktrees">
       {pinned.length > 0 && (
         <section className="mb-2">
-          <Shelf label="Pinned" />
+          <Shelf label="Pinned" mark={Pin} />
           <ul className="flex flex-col">
             {pinned.map((s) => (
               <Worktree key={s.name} sortable={{}} first last onMove={() => {}} {...card(s, { project: s.project ?? undefined })} />
@@ -667,8 +668,9 @@ export function Tree({
           </section>
         );
       })}
-      {/* Pushed to the foot, T3 Code's shelves: what is put off, and what is
-          done. Shut until opened; a row in either opens its worktree. */}
+      {/* Pushed to the foot, the shelves: what is put off, and what is done,
+          headed as a project is and folded until opened. A row in either
+          opens its worktree. */}
       <div className="mt-auto pt-3">
         {(
           [
@@ -678,7 +680,13 @@ export function Tree({
         ).map(([key, label, list]) =>
           list.length === 0 ? null : (
             <section key={key}>
-              <Shelf label={label} count={list.length} open={shelves[key]} onToggle={() => setShelves((all) => ({ ...all, [key]: !all[key] }))} />
+              <Shelf
+                label={label}
+                mark={key === "snoozed" ? Snooze : Settle}
+                count={list.length}
+                open={shelves[key]}
+                onToggle={() => setShelves((all) => ({ ...all, [key]: !all[key] }))}
+              />
               {shelves[key] && (
                 <ul className="flex flex-col">
                   {list.map((s) => (
@@ -686,12 +694,18 @@ export function Tree({
                       key={s.name}
                       session={s}
                       on={s.name === selected}
+                      mark={key === "snoozed" ? Snooze : Settle}
                       note={
                         key === "snoozed"
-                          ? `back ${startsAt(Math.round((triage[s.name]?.snoozedUntil ?? 0) / 1000))}`
+                          ? until(triage[s.name]?.snoozedUntil ?? 0, now)
                           : age(Math.round((triage[s.name]?.settled ?? now) / 1000))
                       }
-                      undo={key === "snoozed" ? "Wake It" : "Unsettle"}
+                      noteSaid={
+                        key === "snoozed"
+                          ? `Back ${startsAt(Math.round((triage[s.name]?.snoozedUntil ?? 0) / 1000))}`
+                          : `Settled ${new Date(triage[s.name]?.settled ?? now).toLocaleString()}`
+                      }
+                      undo={key === "snoozed" ? "Wake" : "Unsettle"}
                       onUndo={() => onTriage(s.name, key === "snoozed" ? { snoozedUntil: 0 } : { settled: 0 })}
                       onSelect={onSelect}
                     />
@@ -708,18 +722,35 @@ export function Tree({
 
 /// Option and an arrow, which is how a Mac moves a thing in a list a place:
 /// -1 for up, 1 for down, null for any other key.
-/// A shelf's head, T3 Code's section header: its name, how many, and a
-/// chevron when it folds.
-function Shelf({ label, count, open, onToggle }: { label: string; count?: number; open?: boolean; onToggle?: () => void }) {
+/// A shelf's head, as a project's: its mark where a project's monogram is,
+/// its name, how many while folded, and the chevron that folds it. Pinned
+/// has no fold and no count: what is pinned is always shown.
+function Shelf({
+  label,
+  mark: Mark,
+  count,
+  open,
+  onToggle,
+}: {
+  label: string;
+  mark?: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
+  count?: number;
+  open?: boolean;
+  onToggle?: () => void;
+}) {
   const inner = (
     <>
-      <span>{label}</span>
-      <span className="h-px flex-1 bg-sidebar-border/50" aria-hidden />
-      {count !== undefined && <span className="font-normal tabular-nums">{count}</span>}
-      {onToggle && <Disclosure aria-hidden className={cn("size-3 shrink-0 transition-transform", !open && "-rotate-90")} />}
+      {Mark ? <Mark aria-hidden className="size-4 shrink-0 text-sidebar-muted-foreground" /> : null}
+      <span className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90">{label}</span>
+      {count !== undefined && !open && (
+        <span className="shrink-0 text-xs text-sidebar-muted-foreground tabular-nums">{count}</span>
+      )}
+      {onToggle && (
+        <Disclosure aria-hidden className={cn("size-3 shrink-0 text-sidebar-muted-foreground transition-transform", !open && "-rotate-90")} />
+      )}
     </>
   );
-  const cls = "flex h-8 w-full items-center gap-2 rounded-md px-2 text-xs font-medium text-sidebar-muted-foreground";
+  const cls = "flex h-8 w-full items-center gap-2.5 rounded-(--control-radius) px-2.5 text-left";
   return onToggle ? (
     <button className={cn(cls, "cursor-pointer hover:bg-sidebar-row-hover")} aria-expanded={open} onClick={onToggle}>
       {inner}
@@ -729,20 +760,39 @@ function Shelf({ label, count, open, onToggle }: { label: string; count?: number
   );
 }
 
-/// A worktree on a shelf: T3 Code's slim row, its title and the note for the
-/// shelf (when it comes back, how long since it was settled), and the way
-/// off the shelf on hover.
+/// When a snoozed worktree comes back, as short as a row's note can be: in
+/// so many minutes or hours today, the weekday within the week, the date
+/// beyond. The whole time is in the tooltip.
+function until(at: number, now: number): string {
+  const ms = at - now;
+  if (ms <= 0) return "now";
+  if (ms < 60 * 60 * 1000) return `in ${Math.max(1, Math.round(ms / 60_000))}m`;
+  if (ms < 24 * 60 * 60 * 1000) return `in ${Math.round(ms / 3_600_000)}h`;
+  const t = new Date(at);
+  if (ms < 6 * 24 * 60 * 60 * 1000) return t.toLocaleDateString([], { weekday: "short" });
+  return t.toLocaleDateString([], { day: "numeric", month: "short" });
+}
+
+/// A worktree on a shelf, on the rows' grid but one line and quieter: the
+/// shelf's mark in the state dot's place, its title in the dimmer grey, and
+/// on the right the note for the shelf (when it comes back, how long since
+/// it was settled), which gives way to the way off the shelf on hover.
 function ShelfRow({
   session: s,
   on,
+  mark: Mark,
   note,
+  noteSaid,
   undo,
   onUndo,
   onSelect,
 }: {
   session: Session;
   on: boolean;
+  mark: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
   note: string;
+  /// The note in full, for its tooltip.
+  noteSaid: string;
   /// The way off the shelf; none for a shelf a worktree is on by what it is.
   undo?: string;
   onUndo: () => void;
@@ -752,15 +802,25 @@ function ShelfRow({
     <li className="group/shelf relative list-none">
       <button
         className={cn(
-          "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm",
-          on ? "bg-sidebar-row-active text-sidebar-foreground" : "text-sidebar-secondary-label hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
+          "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-[10px] border pr-2.5 pl-2 text-left",
+          on
+            ? "border-card-on-line bg-sidebar-row-active text-sidebar-foreground light:bg-card-rest"
+            : "border-transparent text-sidebar-secondary-label hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
         )}
+        title={[s.project, s.title ? s.name : null].filter(Boolean).join(" · ") || undefined}
         onClick={() => onSelect(s.name)}
       >
-        {s.project ? <ProjectMonogram name={s.project} className="opacity-50 grayscale" /> : <Branch className="size-4 shrink-0" />}
-        <span className="min-w-0 flex-1 truncate">{s.title ?? s.name}</span>
+        <span aria-hidden className="grid size-3 shrink-0 place-items-center">
+          <Mark className="size-3 opacity-70" />
+        </span>
+        <span className="min-w-0 flex-1 truncate text-[13.5px]">{s.title ?? s.name}</span>
         {s.hibernated != null && <AsleepMark className="group-hover/shelf:hidden" />}
-        <span className={cn("shrink-0 text-xs tabular-nums", undo && "group-hover/shelf:hidden")}>{note}</span>
+        <span
+          className={cn("shrink-0 text-[11.5px] tabular-nums text-sidebar-muted-foreground", undo && "group-hover/shelf:hidden")}
+          title={noteSaid}
+        >
+          {note}
+        </span>
         {/* The button below, unseen and in its place while it is shown, so a
             long title is cut short before it rather than under it. */}
         {undo && (
@@ -771,16 +831,16 @@ function ShelfRow({
         )}
       </button>
       {undo && (
-      <button
-        className={cn(
-          SHELF_UNDO,
-          "absolute top-1/2 right-1.5 hidden -translate-y-1/2 cursor-pointer rounded-md text-sidebar-muted-foreground group-hover/shelf:inline-flex hover:text-sidebar-foreground",
-        )}
-        onClick={onUndo}
-      >
-        <Undo className="size-3.5" />
-        {undo}
-      </button>
+        <button
+          className={cn(
+            SHELF_UNDO,
+            "absolute top-1/2 right-1.5 hidden -translate-y-1/2 cursor-pointer rounded-md text-sidebar-muted-foreground group-hover/shelf:inline-flex hover:text-sidebar-foreground",
+          )}
+          onClick={onUndo}
+        >
+          <Undo className="size-3.5" />
+          {undo}
+        </button>
       )}
     </li>
   );
@@ -815,7 +875,7 @@ const DROP =
 /// to say (ready, or idle), whose row shows its age instead. Waiting, it says
 /// on what where the agent tells: a question or a plan is read before it is
 /// answered, so it is not said as a prompt to wave through.
-function statusOf(state: Session["state"], asking: string | null = null): { label: string; icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>; className: string } | null {
+export function statusOf(state: Session["state"], asking: string | null = null): { label: string; icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>; className: string } | null {
   switch (state) {
     case "creating":
     case "seeding":
@@ -834,6 +894,35 @@ function statusOf(state: Session["state"], asking: string | null = null): { labe
     default:
       return null;
   }
+}
+
+/// A row's state as a dot in its colour, ringed while it works or waits on
+/// you; hollow when it has nothing to say, so the dots line up down the list.
+function StateDot({ status }: { status: ReturnType<typeof statusOf> }) {
+  return (
+    <span aria-hidden className={cn("grid size-3 shrink-0 place-items-center", status?.className)}>
+      {status ? (
+        <span
+          className={cn(
+            "size-2 rounded-full bg-current",
+            status.label !== "Failed" && "shadow-[0_0_0_3px_color-mix(in_srgb,currentColor_22%,transparent)]",
+          )}
+        />
+      ) : (
+        <span className="size-2 rounded-full border-[1.5px] border-sidebar-secondary-label/60" />
+      )}
+    </span>
+  );
+}
+
+/// What of a worktree's branch is worth a row's room: its last part (the
+/// `hura/` or `tobias/` before it is the folder it is in, or you), and not
+/// even that when it only says the worktree's own name again, as it mostly
+/// does. `tobias/SHOP-398` says SHOP-398; `hura/docs-search` on docs-search
+/// says nothing the title has not. The whole of it is in the tooltip.
+function telling(branch: string, s: Session): string | null {
+  const last = branch.split("/").pop() ?? branch;
+  return last === s.name || last === s.title ? null : last;
 }
 
 function moveKey(e: React.KeyboardEvent): -1 | 1 | null {
@@ -890,6 +979,7 @@ function Worktree({
   branch,
   usage,
   asking,
+  question,
   listening,
   waiting,
   on,
@@ -913,6 +1003,8 @@ function Worktree({
   usage: Usage | null;
   /// What it waits on, while it waits: the tool, when the agent says.
   asking: string | null;
+  /// And what it asks, in a line: `Edit relay/src/tls.ts`, the question.
+  question: string | null;
   listening: number[];
   /// Messages waiting to be said to it, oldest first.
   waiting: QueuedMessage[];
@@ -948,8 +1040,8 @@ function Worktree({
   // is forwarding one of the session's ports, so which sessions have
   // something open is readable from the tree without opening each one.
   const previewed = usePreviews().filter((p) => p.session === s.name);
-  // The row's state as T3 Code says a thread's: a glyph and a word, in the
-  // state's colour, where the time would be. A worktree with nothing to say
+  // The row's state, as a dot before its title and a word where the time
+  // would be, in the state's colour. A worktree with nothing to say
   // shows how old it is instead.
   const status = statusOf(s.state, asking);
   return (
@@ -1013,12 +1105,13 @@ function Worktree({
       ) : (
         <button
           className={cn(
-            // A card: a fill and a hairline at rest (see `--card-rest`), so a
-            // session reads as one thing rather than lines on the sidebar.
-            "relative w-full cursor-pointer overflow-hidden rounded-md border px-2.5 py-2 text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+            // A row at rest, the title first, as a list of mail is: only the
+            // one open is a card, lifted off the sidebar with a hairline
+            // (docs/design/lists.html, "A · Rows").
+            "relative w-full cursor-pointer overflow-hidden rounded-[10px] border py-2 pr-2.5 pl-2 text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
             on
-              ? "border-card-on-line bg-sidebar-row-active text-sidebar-foreground light:bg-card-rest"
-              : "border-card-line bg-card-rest text-sidebar-foreground hover:bg-card-hover",
+              ? "border-card-on-line bg-sidebar-row-active text-sidebar-foreground shadow-[0_6px_16px_-10px_rgb(0_0_0/0.5)] light:bg-card-rest"
+              : "border-transparent text-sidebar-foreground hover:bg-sidebar-row-hover",
           )}
           // `aria-current` rather than `aria-pressed`: this is which of several
           // things is being shown, not a control that is held down.
@@ -1031,82 +1124,82 @@ function Worktree({
             onMove(by);
           }}
         >
-          {/* The branch, where T3 Code puts the project: the project is the
-              folder this card is in. */}
-          <span className="flex h-5 min-w-0 items-center gap-1.5">
-            {project ? (
-              <>
-                <ProjectMonogram name={project} />
-                <span className="min-w-0 flex-1 truncate text-xs text-sidebar-secondary-label" title={branch}>
-                  {project}
-                </span>
-              </>
-            ) : s.repo ? (
-              <>
-                <Branch className="size-3.5 shrink-0 text-sidebar-secondary-label" />
-                <span className="min-w-0 flex-1 truncate text-xs text-sidebar-secondary-label" title={branch}>
-                  {branch}
-                </span>
-              </>
-            ) : null}
+          {/* The first line: its state as a dot, its title, and the state's
+              word where the age would be, or the age when it has nothing to
+              say. */}
+          <span className="flex min-w-0 items-center gap-2.5">
+            <StateDot status={status} />
+            <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold" title={s.title ? s.name : undefined}>
+              {s.title ?? s.name}
+            </span>
             {status ? (
-              <span className={cn("ml-auto inline-flex shrink-0 items-center gap-1 text-xs font-medium", WHILE_CONTROLS_HIDDEN, status.className)}>
-                <status.icon aria-hidden className="size-4 shrink-0" />
+              <span className={cn("shrink-0 text-[11.5px] font-semibold", WHILE_CONTROLS_HIDDEN, status.className)}>
                 {status.label}
               </span>
             ) : (
               <span
-                className={cn("ml-auto shrink-0 text-xs text-sidebar-secondary-label tabular-nums", WHILE_CONTROLS_HIDDEN)}
+                className={cn("shrink-0 text-[11.5px] text-sidebar-secondary-label tabular-nums", WHILE_CONTROLS_HIDDEN)}
                 title="How long this worktree has existed"
               >
                 {age(s.created_at)}
               </span>
             )}
-            {/* The room the controls below are drawn over, in place of the
-                state while they are shown, as T3 Code's status slot widens
-                to its controls: a long branch is cut short before them rather
-                than running on underneath. */}
-            <span aria-hidden className={cn("ml-auto hidden w-19 shrink-0", WHILE_CONTROLS_SHOWN)} />
+            {/* The room the controls are drawn over, in place of the state
+                while they are shown: a long title is cut short before them
+                rather than running on underneath. */}
+            <span aria-hidden className={cn("hidden w-19 shrink-0", WHILE_CONTROLS_SHOWN)} />
           </span>
-          {/* The title, which is what the session is called; the slug it is
-              keyed by is in the tooltip and the menu, for the moments it is
-              the thing you want: a terminal, a path. */}
-          <span className="mt-1 flex min-w-0 items-center gap-1.5">
-            <span className="min-w-0 flex-1 truncate text-sm font-medium" title={s.title ? s.name : undefined}>
-              {s.title ?? s.name}
+          {/* One quiet line under it, as a ticket's and a pull request's
+              have: where it is (its project too, off its project's folder),
+              which gives way first, and after it the rest in fixed places
+              so each lines up down the list: what is rarer (asleep, not
+              sandboxed, a full context, another agent), how far it has got,
+              its pull request as one mark in its checks' colour, a port or
+              a preview, and messages waiting for it. */}
+          <span className="mt-0.5 flex h-5 min-w-0 items-center gap-2 pl-[22px] text-[11.5px] text-sidebar-secondary-label">
+            <span className="min-w-0 flex-1 truncate" title={s.repo ? branch : undefined}>
+              {project && <span className="mr-1.5">{project}</span>}
+              {s.repo && telling(branch, s) && <span className="font-mono text-[11px]">{telling(branch, s)}</span>}
             </span>
-          </span>
-          {/* What is true about it beyond its state, each only when it says
-              something: its pull request and checks, how far it has got, and
-              the sandbox's signals; and at the end, always, the mark of the
-              agent it runs, where T3 Code puts a thread's provider. */}
-          <span className="mt-0.5 flex h-5 min-w-0 items-center gap-2 text-xs text-sidebar-secondary-label">
-              {pull && (
-                // Inside the row's button, so a span and not a button of its
-                // own: a click on it opens the pull request instead of
-                // selecting the worktree, and the row's menu has the same for
-                // the keyboard.
-                <span
-                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-sm hover:text-sidebar-foreground"
-                  title={`${pullName(pull)} ${pull.title}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onPull(pull);
-                  }}
-                >
-                  <PullRequest className="size-3.5" />
-                  {pull.key}
-                  <ChecksMark checks={pull.checks} />
-                </span>
-              )}
-              {stat && <Stat stat={stat} />}
-              <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
+            {/* The diff as wide as it is, right-aligned against the marks,
+                whose places are fixed: its right edge lines up down the
+                list, and a row with none gives its room to the branch. */}
+            <span className="grid shrink-0 grid-flow-col items-center gap-x-1 [grid-template-columns:auto_auto_16px_16px_20px]">
+              <span className="inline-flex items-center justify-end gap-1.5">
                 {s.hibernated != null && <AsleepMark />}
                 {s.backend === "worktree" && (
                   <span className="inline-flex text-warning-foreground" title="A worktree on the server: not isolated">
                     <Unsandboxed className="size-3.5" />
                   </span>
                 )}
+                {usage && <Context usage={usage} />}
+                {s.agent && s.agent !== "claude" && <AgentMark agent={s.agent} className="size-3.5 opacity-60" />}
+              </span>
+              <span className="inline-flex justify-end">{stat && <Stat stat={stat} />}</span>
+              <span className="inline-flex justify-center">
+                {pull && (
+                  // Inside the row's button, so a span and not a button of
+                  // its own: a click on it opens the pull request instead of
+                  // selecting the worktree, and the row's menu has the same
+                  // for the keyboard.
+                  <span
+                    className={cn(
+                      "inline-flex cursor-pointer rounded-sm hover:text-sidebar-foreground",
+                      pull.checks === "passing" && "text-success-foreground",
+                      pull.checks === "failing" && "text-error-foreground",
+                      pull.checks === "pending" && "text-info-foreground",
+                    )}
+                    title={`${pullName(pull)} ${pull.title}${pull.checks ? `\nChecks ${pull.checks === "passing" ? "passed" : pull.checks === "failing" ? "failing" : "running"}` : ""}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onPull(pull);
+                    }}
+                  >
+                    <PullRequest className="size-3.5" />
+                  </span>
+                )}
+              </span>
+              <span className="inline-flex justify-center">
                 {(listening.length > 0 || previewed.length > 0) && (
                   // Previewed, not merely listening: the globe lights up while
                   // this machine is forwarding one of the session's ports.
@@ -1121,11 +1214,19 @@ function Worktree({
                     <Ports className="size-3.5" />
                   </span>
                 )}
-                <WaitingMessages messages={waiting} />
-                {usage && <Context usage={usage} />}
-                <AgentMark agent={s.agent} className="size-3.5 opacity-60" />
               </span>
+              <span className="inline-flex justify-start">
+                <WaitingMessages messages={waiting} />
+              </span>
+            </span>
           </span>
+          {/* What it is waiting on you for, said, so it can be read from the
+              list: the question, or what it wants to do. */}
+          {s.state === "waiting" && question && (
+            <span className="mt-1.5 ml-[22px] block truncate rounded-md bg-warning/10 px-2 py-1 text-[11.5px] text-warning-foreground">
+              {question}
+            </span>
+          )}
         </button>
       )}
       {/* T3 Code's controls on a card, shown where its state is while it is
@@ -1267,16 +1368,17 @@ function Waiting({
       )}
     >
       <div
-        // A card's outline, dashed: something that will be a session.
-        className="flex h-9 min-w-0 items-center gap-2.5 rounded-md border border-dashed border-card-line px-2.5 text-sidebar-muted-foreground"
+        // A row as a session's, quieter, its mark in the dot's place:
+        // something that will be a session.
+        className="flex h-9 min-w-0 items-center gap-2.5 rounded-[10px] pr-2.5 pl-2 text-sidebar-muted-foreground"
         title={w.new.task || undefined}
       >
-        <Mark className="size-4 shrink-0 opacity-60" />
-        <span className="min-w-0 flex-1 truncate text-sm" title={w.new.title ? name : undefined}>
+        <Mark className="size-3 shrink-0 opacity-70" />
+        <span className="min-w-0 flex-1 truncate text-[13.5px]" title={w.new.title ? name : undefined}>
           {w.new.title ?? name}
         </span>
         <span
-          className={cn("shrink-0 text-xs", w.failed !== null && "text-error-foreground")}
+          className={cn("shrink-0 text-[11.5px]", w.failed !== null && "text-error-foreground")}
           title={when}
         >
           {short}

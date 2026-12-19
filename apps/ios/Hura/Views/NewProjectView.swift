@@ -21,7 +21,7 @@ struct NewProjectView: View {
         NavigationStack {
             List {
                 if let error {
-                    Section { Text(error).foregroundStyle(.red).font(.callout) }
+                    Section { Text(error).foregroundStyle(Color.bad).font(.callout) }
                 }
                 if let listing {
                     if listing.repos.isEmpty {
@@ -87,7 +87,7 @@ private struct RepoRow: View {
             // A checkout with no origin has nothing for the sandbox to clone.
             Text(repo.origin ?? "No origin, so it can't be cloned")
                 .font(.caption2.monospaced())
-                .foregroundStyle(repo.origin == nil ? .orange : .secondary)
+                .foregroundStyle(repo.origin == nil ? Color.warn : .secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
         }

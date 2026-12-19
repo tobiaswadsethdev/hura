@@ -45,11 +45,12 @@ function read(tracker: string, url: string, key: string): Promise<void> {
   return reading;
 }
 
-/// Up to two letters, from the first two words of a name.
+/// Up to two letters, from the first two words of a name, a login's words
+/// too: `tobias-wadseth` is TW.
 export function initials(name: string): string {
   return (
     name
-      .split(/\s+/)
+      .split(/[\s._-]+/)
       .filter(Boolean)
       .slice(0, 2)
       .map((w) => w[0]!.toUpperCase())

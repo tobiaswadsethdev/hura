@@ -37,7 +37,7 @@ struct ScriptsEditor: View {
                 .listRowBackground(Color.surface)
             }
             .scrollContentBackground(.hidden)
-            .background(Color.canvas)
+            .groveCanvas()
             .navigationTitle("\(project) Scripts")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>hura desktop: the session list and the tickets and pull requests</title>
+<style>
+/* Directions for the sidebar's sessions and the column of tickets and pull
+   requests, in Grove. ?dir=now|rows|cards&theme=dark|light */
+:root {
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, sans-serif;
+  --font-title: ui-serif, "New York", "Source Serif 4", Georgia, serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+}
+[data-theme="dark"] {
+  --wall: radial-gradient(120% 90% at 20% 0%, #163a2a 0%, #07130d 60%);
+  --bg: #0b1711; --side: #0b1711; --surface: #13261c; --surface-2: #1a3125;
+  --text: #f3ead7; --dim: #a09e8f; --dimmer: #686b60; --secondary: #8d8d80;
+  --line: rgb(243 234 215 / .085); --line-strong: rgb(243 234 215 / .14); --hover: rgb(243 234 215 / .05); --selected: rgb(243 234 215 / .09);
+  --card: rgb(243 234 215 / .035); --card-line: rgb(243 234 215 / .075);
+  --primary: #e9d6b0; --primary-ink: #0b1711;
+  --working: #8ad8ff; --attention: #f0b45a; --ok: #7bd69f; --bad: #ff7b6b; --merged: #c3a6ff;
+  --shadow: 0 30px 80px -20px rgb(0 0 0 / .7);
+  color-scheme: dark;
+}
+[data-theme="light"] {
+  --wall: radial-gradient(120% 90% at 20% 0%, #e7dcc3 0%, #cfc0a0 70%);
+  --bg: #fbf7ee; --side: #f6f0e3; --surface: #fffdf8; --surface-2: #efe6d2;
+  --text: #14261c; --dim: #636d63; --dimmer: #959b92; --secondary: #636d63;
+  --line: rgb(20 38 28 / .1); --line-strong: rgb(20 38 28 / .17); --hover: rgb(20 38 28 / .045); --selected: rgb(20 38 28 / .075);
+  --card: #fffdf8; --card-line: rgb(20 38 28 / .09);
+  --primary: #1d4b36; --primary-ink: #f6ecd8;
+  --working: #1f6fb0; --attention: #a86200; --ok: #1d7a4b; --bad: #c03a2b; --merged: #6e48b8;
+  --shadow: 0 30px 80px -24px rgb(60 40 10 / .35);
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--wall); min-height: 100vh; color: var(--text); font: 13px/1.4 var(--font-ui); -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; align-items: center; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+svg.i { width: 14px; height: 14px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.mono { font-family: var(--font-mono); font-size: 11.5px; }
+
+.switcher { position: sticky; top: 0; z-index: 10; margin: 14px 0 0; display: flex; gap: 14px; padding: 6px 8px; border-radius: 12px; background: rgb(20 20 20 / .72); color: #eee; backdrop-filter: blur(20px); box-shadow: 0 0 0 1px rgb(255 255 255 / .12); font: 12px var(--font-ui); }
+.switcher .grp { display: flex; gap: 2px; background: rgb(255 255 255 / .06); border-radius: 8px; padding: 2px; }
+.switcher button { padding: 4px 10px; border-radius: 6px; color: #bbb; }
+.switcher button.on { background: rgb(255 255 255 / .16); color: #fff; }
+.about { width: 900px; margin: 14px 0 0; }
+.about h2 { margin: 0 0 3px; font: 600 17px var(--font-ui); }
+.about p { margin: 0; opacity: .72; line-height: 1.55; }
+.about [data-for] { display: none; }
+[data-dir="now"] [data-for="now"], [data-dir="rows"] [data-for="rows"], [data-dir="cards"] [data-for="cards"] { display: block; }
+[data-theme="light"] .about { color: #111; }
+
+.stage { display: flex; gap: 28px; margin: 18px 0 40px; align-items: flex-start; }
+.panel { background: var(--side); border-radius: 12px; box-shadow: var(--shadow), 0 0 0 1px var(--line); overflow: hidden; }
+.side { width: 280px; }
+.inbox { width: 360px; background: var(--bg); }
+.head { height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border-bottom: 1px solid var(--line); font-weight: 600; }
+.head .seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--hover); font-weight: 500; font-size: 12px; }
+.head .seg span { padding: 3px 10px; border-radius: 6px; color: var(--dim); }
+.head .seg span.on { background: var(--selected); color: var(--text); }
+.head .n { color: var(--dimmer); font-weight: 500; }
+.list { padding: 8px; }
+.group { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 6px; color: var(--dim); font-weight: 600; font-size: 12px; margin-top: 4px; }
+.group .mono-g { width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; font-size: 9.5px; font-weight: 700; background: var(--selected); color: var(--dim); }
+.group .c { margin-left: auto; color: var(--dimmer); font-weight: 500; }
+
+/* Shared bits */
+.pill { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px 0 6px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; border: 1px solid currentColor; flex: none; }
+.pill { --c: var(--dim); color: var(--c); border-color: color-mix(in srgb, var(--c) 32%, transparent); background: color-mix(in srgb, var(--c) 10%, transparent); }
+.pill.w { --c: var(--working); } .pill.a { --c: var(--attention); } .pill.ok { --c: var(--ok); } .pill.bad { --c: var(--bad); } .pill.m { --c: var(--merged); }
+.pill.plain { padding: 0 8px; }
+.pill svg { width: 11px; height: 11px; }
+.add { color: var(--ok); } .del { color: var(--bad); }
+.marks { display: inline-flex; gap: 6px; color: var(--dimmer); align-items: center; }
+.marks .star { color: #d97757; }
+.av { width: 18px; height: 18px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 8.5px; font-weight: 700; color: #fff; flex: none; }
+
+/* ===== Today ===== */
+.now-card { border-radius: 10px; background: var(--card); box-shadow: inset 0 0 0 1px var(--card-line); padding: 8px 10px; margin-bottom: 6px; }
+.now-card.on { background: var(--selected); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.now-card .l1 { display: flex; align-items: center; gap: 6px; color: var(--secondary); font-size: 12px; }
+.now-card .l1 .pill { margin-left: auto; }
+.now-card .t { font-size: 14px; font-weight: 500; margin: 3px 0; }
+.now-card .l3 { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.now-card .l3 .marks { margin-left: auto; }
+.now-in { border-radius: 10px; background: var(--card); box-shadow: inset 0 0 0 1px var(--card-line); padding: 9px 11px; margin-bottom: 6px; }
+.now-in .l1 { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--secondary); }
+.now-in .l1 .pill { margin-left: auto; }
+.now-in .t { font-size: 14px; margin: 3px 0; }
+.now-in .l3 { display: flex; gap: 8px; color: var(--dimmer); font-size: 11.5px; align-items: center; }
+.now-in .l3 .r { margin-left: auto; }
+
+/* ===== A · Rows ===== */
+.row { display: grid; grid-template-columns: 14px 1fr auto; column-gap: 9px; row-gap: 2px; padding: 8px 9px; border-radius: 10px; margin-bottom: 1px; }
+.row:hover { background: var(--hover); }
+.row.on { background: var(--surface); box-shadow: 0 0 0 1px var(--line-strong), 0 6px 16px -10px rgb(0 0 0 / .5); }
+.row .g { grid-row: span 2; width: 14px; height: 14px; margin-top: 2px; display: grid; place-items: center; }
+.row .g i { width: 8px; height: 8px; border-radius: 50%; background: var(--dimmer); }
+.row .g.w i { background: var(--working); box-shadow: 0 0 0 3px color-mix(in srgb, var(--working) 22%, transparent); }
+.row .g.a i { background: var(--attention); box-shadow: 0 0 0 3px color-mix(in srgb, var(--attention) 22%, transparent); }
+.row .g.bad i { background: var(--bad); }
+.row .g.ok i { background: transparent; border: 1.5px solid var(--dimmer); }
+.row .g.q i { background: transparent; border: 1.5px dashed var(--dimmer); }
+.row .g svg { width: 14px; height: 14px; }
+.row .t { font-size: 13.5px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .r { font-size: 11.5px; color: var(--dimmer); white-space: nowrap; align-self: center; }
+.row .r.w { color: var(--working); font-weight: 600; } .row .r.a { color: var(--attention); font-weight: 600; } .row .r.bad { color: var(--bad); font-weight: 600; }
+.row .m { grid-column: 2 / 4; display: flex; align-items: center; gap: 7px; color: var(--secondary); font-size: 11.5px; white-space: nowrap; overflow: hidden; min-width: 0; }
+.row .m .sep { color: var(--dimmer); }
+.row .m .marks { margin-left: auto; }
+.row .m .mono { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.row .ask { grid-column: 2 / 4; margin-top: 4px; padding: 5px 8px; border-radius: 7px; background: color-mix(in srgb, var(--attention) 10%, transparent); color: var(--attention); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .sess { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; height: 18px; border-radius: 5px; background: var(--hover); color: var(--dim); }
+
+/* ===== B · Cards, title first ===== */
+.card { border-radius: 12px; background: var(--card); box-shadow: inset 0 0 0 1px var(--card-line); padding: 10px 11px 9px; margin-bottom: 6px; }
+.card.on { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-strong), 0 6px 18px -10px rgb(0 0 0 / .5); }
+.card.needs { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--attention) 40%, transparent); }
+.card .l1 { display: flex; align-items: flex-start; gap: 8px; }
+.card .t { flex: 1; min-width: 0; font-size: 14px; font-weight: 550; line-height: 1.3; }
+.card .sub { color: var(--secondary); font-size: 11.5px; margin-top: 3px; display: flex; gap: 6px; align-items: center; min-width: 0; white-space: nowrap; overflow: hidden; }
+.card .foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 11.5px; color: var(--dim); }
+.card .foot .marks { margin-left: auto; }
+.card .ask { margin-top: 8px; padding: 6px 9px; border-radius: 8px; background: color-mix(in srgb, var(--attention) 10%, transparent); color: var(--attention); font-size: 11.5px; }
+.card .who { display: flex; align-items: center; gap: 6px; }
+.card .chip { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; height: 20px; border-radius: 6px; background: var(--hover); color: var(--dim); font-size: 11px; }
+
+.now-only, .rows-only, .cards-only { display: none; }
+body[data-dir="now"] .now-only, body[data-dir="rows"] .rows-only, body[data-dir="cards"] .cards-only { display: block; }
+</style>
+</head>
+<body data-dir="rows" data-theme="dark">
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="branch" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="7" r="2"/><path d="M6 7v10M18 9c0 5-6 4-11 8"/></symbol>
+  <symbol id="pr" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="19" r="2"/><path d="M6 7v10M18 17V9a3 3 0 0 0-3-3h-4"/></symbol>
+  <symbol id="star" viewBox="0 0 24 24"><g stroke-width="2.4"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"/></g></symbol>
+  <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="cm" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
+  <symbol id="eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="ticket" viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a3 3 0 0 0 0 6v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2a3 3 0 0 0 0-6z"/></symbol>
+  <symbol id="noshield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6zM4 4l16 16"/></symbol>
+  <symbol id="ring" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></symbol>
+</svg>
+
+<div class="switcher">
+  <div class="grp" data-key="dir"><button data-v="now">Today</button><button data-v="rows">A · Rows</button><button data-v="cards">B · Cards, title first</button></div>
+  <div class="grp" data-key="theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div>
+</div>
+
+<div class="about">
+  <div data-for="now"><h2>Today</h2><p>Every session, ticket and pull request is a card with a hairline. Each opens with its branch or key on a secondary line before the title, so the title, the thing you read for, sits in the middle. The bottom line is a row of small marks (globe, hourglass, calendar, the agent's mark) that you have to learn. A list of fifteen reads as fifteen boxes.</p></div>
+  <div data-for="rows"><h2>A · Rows</h2><p>Light rows, like Mail's or Linear's, with the title first. A dot in the state's colour leads each row, and the state's word sits on the right where the age would be. Under the title is one quiet line: the branch, the diff, the pull request, and only the marks that carry news (a preview open, a queued message, not sandboxed). A session waiting on you shows what it's asking in an amber line under it. Only the open row becomes a card. Tickets and pull requests take the same shape: a mark for what it is in its state's colour, the title, then the key, author, age and comments, with the review or status as a pill. A session working on one shows as a small chip. The column reads as a list, and the window gets calmer.</p></div>
+  <div data-for="cards"><h2>B · Cards, title first</h2><p>Cards stay, but reordered: the title first in a stronger weight, the state as a pill beside it, the branch or key under it, and a foot line with the diff, PR and marks. A session waiting on you gets an amber hairline round its card and its question in the card. Pull requests show the author's avatar, so whose it is reads at a glance. It's closer to today, with more structure, but still a column of boxes.</p></div>
+</div>
+
+<div class="stage">
+  <!-- ===================== Sessions ===================== -->
+  <div class="panel side">
+    <div class="head">Sessions<span class="n">7</span></div>
+    <div class="list">
+      <div class="group"><span class="mono-g">HA</span>hura<span class="c">4</span></div>
+
+      <!-- Today -->
+      <div class="now-only">
+        <div class="now-card on"><div class="l1"><svg class="i"><use href="#branch"/></svg>hura/docs-search<span class="pill w"><svg class="i"><use href="#ring"/></svg>Working</span></div><div class="t">docs-search</div><div class="l3"><span class="add">+412</span><span class="del">−18</span><span class="marks"><svg class="i"><use href="#globe"/></svg><svg class="i"><use href="#clock"/></svg><svg class="i star"><use href="#star"/></svg></span></div></div>
+        <div class="now-card"><div class="l1"><svg class="i"><use href="#branch"/></svg>hura/relay-tls-r…<span class="pill a">Needs you</span></div><div class="t">relay-tls</div><div class="l3"><span class="add">+94</span><span class="del">−31</span><span class="marks">▣2 <svg class="i star"><use href="#star"/></svg></span></div></div>
+        <div class="now-card"><div class="l1"><svg class="i"><use href="#branch"/></svg>hura/ios-widgets<span style="margin-left:auto">1d</span></div><div class="t">ios-widgets</div><div class="l3"><span class="add">+840</span><span class="del">−122</span><span class="marks"><svg class="i star"><use href="#star"/></svg></span></div></div>
+      </div>
+
+      <!-- A · Rows -->
+      <div class="rows-only">
+        <div class="row on"><span class="g w"><i></i></span><span class="t">Docs search</span><span class="r w">Working</span><span class="m"><span class="mono">docs-search</span><span class="add">+412</span><span class="del">−18</span><span class="marks"><svg class="i" title="A preview is open"><use href="#globe"/></svg><svg class="i"><use href="#clock"/></svg></span></span></div>
+        <div class="row"><span class="g a"><i></i></span><span class="t">Relay TLS rotation</span><span class="r a">Needs you</span><span class="m"><span class="mono">relay-tls-rotation</span><span class="add">+94</span><span class="del">−31</span></span><span class="ask">Edit relay/src/tls.ts?</span></div>
+        <div class="row"><span class="g ok"><i></i></span><span class="t">iOS lock screen widgets</span><span class="r">1d</span><span class="m"><span class="mono">ios-widgets</span><span class="add">+840</span><span class="del">−122</span></span></div>
+        <div class="row"><span class="g q"><i></i></span><span class="t" style="color:var(--dim);font-weight:500">Release notes</span><span class="r">Next</span><span class="m">Starts when fewer than 2 run</span></div>
+      </div>
+
+      <!-- B · Cards -->
+      <div class="cards-only">
+        <div class="card on"><div class="l1"><span class="t">Docs search</span><span class="pill w"><svg class="i"><use href="#ring"/></svg>Working</span></div><div class="sub"><svg class="i" style="width:12px"><use href="#branch"/></svg><span class="mono">hura/docs-search</span></div><div class="foot"><span class="add">+412</span><span class="del">−18</span><span class="marks"><svg class="i"><use href="#globe"/></svg><svg class="i"><use href="#clock"/></svg><svg class="i star"><use href="#star"/></svg></span></div></div>
+        <div class="card needs"><div class="l1"><span class="t">Relay TLS rotation</span><span class="pill a">Needs you</span></div><div class="sub"><svg class="i" style="width:12px"><use href="#branch"/></svg><span class="mono">hura/relay-tls-rotation</span></div><div class="ask">Edit relay/src/tls.ts?</div></div>
+        <div class="card"><div class="l1"><span class="t">iOS lock screen widgets</span><span style="color:var(--dimmer);font-size:11.5px">1d</span></div><div class="sub"><svg class="i" style="width:12px"><use href="#branch"/></svg><span class="mono">hura/ios-widgets</span></div><div class="foot"><span class="add">+840</span><span class="del">−122</span><span class="marks"><svg class="i star"><use href="#star"/></svg></span></div></div>
+      </div>
+
+      <div class="group"><span class="mono-g">ST</span>storefront<span class="c">3</span></div>
+      <div class="now-only">
+        <div class="now-card"><div class="l1"><svg class="i"><use href="#branch"/></svg>tobias/SHOP…<span class="pill a">Awaiting input</span></div><div class="t">price-rounding</div><div class="l3"><svg class="i"><use href="#pr"/></svg>#231 <span class="add">+23</span><span class="del">−9</span><span class="marks"><svg class="i star"><use href="#star"/></svg></span></span></div></div>
+        <div class="now-card"><div class="l1"><svg class="i"><use href="#branch"/></svg>tobias/checkout-flow<span style="margin-left:auto">1d</span></div><div class="t">checkout-flow</div><div class="l3"><span class="add">+310</span><span class="del">−77</span><span class="marks"><svg class="i"><use href="#noshield"/></svg><svg class="i star"><use href="#star"/></svg></span></div></div>
+      </div>
+      <div class="rows-only">
+        <div class="row"><span class="g a"><i></i></span><span class="t">Price rounding</span><span class="r a">Asks</span><span class="m"><span class="mono">SHOP-412</span><span class="add">+23</span><span class="del">−9</span><span class="sep">·</span><svg class="i"><use href="#pr"/></svg>#231</span><span class="ask">Where should a price be rounded?</span></div>
+        <div class="row"><span class="g ok"><i></i></span><span class="t">Checkout flow</span><span class="r">1d</span><span class="m"><span class="mono">checkout-flow</span><span class="add">+310</span><span class="del">−77</span><span class="marks" style="color:var(--attention)" title="Not sandboxed"><svg class="i"><use href="#noshield"/></svg></span></span></div>
+        <div class="row"><span class="g bad"><i></i></span><span class="t">Saved carts</span><span class="r bad">Failed</span><span class="m"><span class="mono">SHOP-398</span><span class="sep">·</span><svg class="i"><use href="#pr"/></svg>#229 conflicts</span></div>
+      </div>
+      <div class="cards-only">
+        <div class="card needs"><div class="l1"><span class="t">Price rounding</span><span class="pill a">Asks</span></div><div class="sub"><svg class="i" style="width:12px"><use href="#branch"/></svg><span class="mono">tobias/SHOP-412</span></div><div class="ask">Where should a price be rounded?</div><div class="foot"><span class="chip"><svg class="i" style="width:11px"><use href="#pr"/></svg>#231</span><span class="add">+23</span><span class="del">−9</span><span class="marks"><svg class="i star"><use href="#star"/></svg></span></div></div>
+        <div class="card"><div class="l1"><span class="t">Checkout flow</span><span style="color:var(--dimmer);font-size:11.5px">1d</span></div><div class="sub"><svg class="i" style="width:12px"><use href="#branch"/></svg><span class="mono">tobias/checkout-flow</span></div><div class="foot"><span class="add">+310</span><span class="del">−77</span><span class="marks"><svg class="i" style="color:var(--attention)"><use href="#noshield"/></svg><svg class="i star"><use href="#star"/></svg></span></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== Tickets and pull requests ===================== -->
+  <div class="panel inbox">
+    <div class="head"><span class="seg"><span>Tickets 4</span><span class="on">Pull requests 6</span></span></div>
+    <div class="list">
+      <div class="group">Waiting on me<span class="c">2</span></div>
+      <div class="now-only">
+        <div class="now-in"><div class="l1"><svg class="i" style="color:var(--ok)"><use href="#pr"/></svg>storefront #233 <svg class="i" style="color:var(--ok)"><use href="#check"/></svg><span class="pill plain"><svg class="i"><use href="#eye"/></svg>Review requested</span></div><div class="t">Search: debounce the filter input</div><div class="l3">3h ago · sam · <svg class="i" style="width:12px"><use href="#cm"/></svg>4</div></div>
+        <div class="now-in"><div class="l1"><svg class="i" style="color:var(--ok)"><use href="#pr"/></svg>storefront #227 <svg class="i" style="color:var(--ok)"><use href="#check"/></svg><span class="pill plain"><svg class="i"><use href="#eye"/></svg>Review requested</span></div><div class="t">Payments: retry declined 3DS once</div><div class="l3">1d ago · sam</div></div>
+      </div>
+      <div class="rows-only">
+        <div class="row"><span class="g" style="color:var(--ok)"><svg class="i"><use href="#pr"/></svg></span><span class="t">Search: debounce the filter input</span><span class="r">3h</span><span class="m"><span>#233</span><span class="sep">·</span><span class="av" style="background:#6b7f9e">S</span>sam<span class="sep">·</span><svg class="i" style="width:12px;color:var(--ok)"><use href="#check"/></svg>checks<span class="sep">·</span><svg class="i" style="width:12px"><use href="#cm"/></svg>4<span class="marks"><span class="pill a plain">Review</span></span></span></div>
+        <div class="row"><span class="g" style="color:var(--ok)"><svg class="i"><use href="#pr"/></svg></span><span class="t">Payments: retry declined 3DS once</span><span class="r">1d</span><span class="m"><span>#227</span><span class="sep">·</span><span class="av" style="background:#6b7f9e">S</span>sam<span class="sep">·</span><svg class="i" style="width:12px;color:var(--ok)"><use href="#check"/></svg>checks<span class="marks"><span class="pill a plain">Review</span></span></span></div>
+      </div>
+      <div class="cards-only">
+        <div class="card"><div class="l1"><span class="av" style="background:#6b7f9e;width:22px;height:22px;font-size:10px">S</span><span class="t">Search: debounce the filter input</span><span class="pill a plain">Review</span></div><div class="sub" style="padding-left:30px">storefront #233 · sam · 3h</div><div class="foot" style="padding-left:30px"><svg class="i" style="color:var(--ok)"><use href="#check"/></svg>Checks pass<span><svg class="i" style="width:12px;vertical-align:-2px"><use href="#cm"/></svg> 4</span></div></div>
+        <div class="card"><div class="l1"><span class="av" style="background:#6b7f9e;width:22px;height:22px;font-size:10px">S</span><span class="t">Payments: retry declined 3DS once</span><span class="pill a plain">Review</span></div><div class="sub" style="padding-left:30px">storefront #227 · sam · 1d</div><div class="foot" style="padding-left:30px"><svg class="i" style="color:var(--ok)"><use href="#check"/></svg>Checks pass</div></div>
+      </div>
+
+      <div class="group">Created by me<span class="c">2</span></div>
+      <div class="now-only">
+        <div class="now-in"><div class="l1"><svg class="i" style="color:var(--ok)"><use href="#pr"/></svg>storefront #231 <span style="margin-left:auto;color:var(--working)">◌</span></div><div class="t">Price rounding: round once, after tax</div><div class="l3">1h ago · <svg class="i" style="width:12px"><use href="#cm"/></svg>2<span class="r pill a plain">price-rounding</span></div></div>
+        <div class="now-in"><div class="l1"><svg class="i" style="color:var(--ok)"><use href="#pr"/></svg>storefront #229 <svg class="i" style="color:var(--bad)"><use href="#x"/></svg><span class="pill bad plain">Changes requested</span></div><div class="t">Cart: keep saved carts across sessions</div><div class="l3">20h ago · <span style="color:var(--bad)">conflicts</span><span class="r pill plain">saved-carts</span></div></div>
+      </div>
+      <div class="rows-only">
+        <div class="row"><span class="g" style="color:var(--ok)"><svg class="i"><use href="#pr"/></svg></span><span class="t">Price rounding: round once, after tax</span><span class="r">1h</span><span class="m"><span>#231</span><span class="sep">·</span><svg class="i" style="width:12px;color:var(--working)"><use href="#ring"/></svg>checks<span class="sep">·</span><svg class="i" style="width:12px"><use href="#cm"/></svg>2<span class="marks"><span class="sess" style="color:var(--attention)">● price-rounding</span></span></span></div>
+        <div class="row"><span class="g" style="color:var(--ok)"><svg class="i"><use href="#pr"/></svg></span><span class="t">Cart: keep saved carts across sessions</span><span class="r">20h</span><span class="m"><span>#229</span><span class="sep">·</span><span style="color:var(--bad)">conflicts</span><span class="marks"><span class="pill bad plain">Changes</span></span></span></div>
+      </div>
+      <div class="cards-only">
+        <div class="card"><div class="l1"><span class="av" style="background:#2f6d53;width:22px;height:22px;font-size:10px">T</span><span class="t">Price rounding: round once, after tax</span><span class="pill w"><svg class="i"><use href="#ring"/></svg>Checks</span></div><div class="sub" style="padding-left:30px">storefront #231 · 1h</div><div class="foot" style="padding-left:30px"><span class="chip" style="color:var(--attention)">● price-rounding</span><span><svg class="i" style="width:12px;vertical-align:-2px"><use href="#cm"/></svg> 2</span></div></div>
+        <div class="card"><div class="l1"><span class="av" style="background:#2f6d53;width:22px;height:22px;font-size:10px">T</span><span class="t">Cart: keep saved carts across sessions</span><span class="pill bad plain">Changes</span></div><div class="sub" style="padding-left:30px">storefront #229 · 20h</div><div class="foot" style="padding-left:30px"><span style="color:var(--bad)">Conflicts</span><span class="chip">saved-carts</span></div></div>
+      </div>
+
+      <div class="group">Tickets, for comparison<span class="c">2</span></div>
+      <div class="now-only">
+        <div class="now-in"><div class="l1">SHOP-412 <span class="pill plain">In Progress</span><span style="margin-left:0">acme-jira</span></div><div class="t">Checkout total rounds before tax instead of after</div><div class="l3">2h · <svg class="i" style="width:12px"><use href="#cm"/></svg>3<span class="r">⎇ price-rounding</span></div></div>
+      </div>
+      <div class="rows-only">
+        <div class="row"><span class="g" style="color:var(--working)"><svg class="i"><use href="#ticket"/></svg></span><span class="t">Checkout total rounds before tax instead of after</span><span class="r">2h</span><span class="m"><span>SHOP-412</span><span class="sep">·</span><span class="pill w plain">In Progress</span><span class="sep">·</span><svg class="i" style="width:12px"><use href="#cm"/></svg>3<span class="marks"><span class="sess" style="color:var(--attention)">● price-rounding</span></span></span></div>
+        <div class="row"><span class="g" style="color:var(--dimmer)"><svg class="i"><use href="#ticket"/></svg></span><span class="t">Order confirmation email shows the wrong currency</span><span class="r">2d</span><span class="m"><span>SHOP-377</span><span class="sep">·</span><span class="pill plain">In Review</span><span class="sep">·</span><svg class="i" style="width:12px"><use href="#cm"/></svg>1</span></div>
+      </div>
+      <div class="cards-only">
+        <div class="card"><div class="l1"><svg class="i" style="color:var(--working);width:18px;height:18px;margin:2px"><use href="#ticket"/></svg><span class="t">Checkout total rounds before tax instead of after</span><span style="color:var(--dimmer);font-size:11.5px">2h</span></div><div class="sub" style="padding-left:30px">SHOP-412 · acme-jira</div><div class="foot" style="padding-left:30px"><span class="pill w plain">In Progress</span><span class="chip" style="color:var(--attention)">● price-rounding</span><span><svg class="i" style="width:12px;vertical-align:-2px"><use href="#cm"/></svg> 3</span></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const q = new URLSearchParams(location.search);
+for (const k of ["dir", "theme"]) if (q.get(k)) document.body.dataset[k] = q.get(k);
+function sync() {
+  for (const g of document.querySelectorAll(".switcher .grp"))
+    for (const b of g.children) b.classList.toggle("on", document.body.dataset[g.dataset.key] === b.dataset.v);
+}
+document.querySelector(".switcher").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-v]"); if (!b) return;
+  document.body.dataset[b.parentElement.dataset.key] = b.dataset.v; sync();
+});
+sync();
+</script>
+</body>
+</html>

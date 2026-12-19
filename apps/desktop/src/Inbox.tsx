@@ -34,9 +34,10 @@
 // starts in a project that is a clone of its repository, on its own branch,
 // either to work on it or to review it.
 
-import { useMemo, useRef, useState } from "react";
+import { Fragment, useMemo, useRef, useState } from "react";
 
 import { messageOf } from "./api";
+import { Avatar } from "./Avatar";
 import { useButtonMenu, useContextMenu, copy, type MenuItem } from "./ContextMenu";
 import { Empty } from "./Empty";
 import type { ConfiguredTracker } from "./gen/ConfiguredTracker";
@@ -59,13 +60,14 @@ import {
 import type { InboxView } from "./prefs";
 import type { PullStart } from "./Pull";
 import {
+  Branch,
   Chevron,
-  Chosen,
   Comments,
+  Conflicts,
   Copy,
-  Diff,
   Elsewhere,
   Failing,
+  Fork,
   More,
   Passing,
   Pending,
@@ -74,11 +76,11 @@ import {
   Refresh,
   Review,
   Start,
-  StateDot,
   Tracker,
 } from "./icons";
 import { pullName } from "./inboxNotify";
 import { openExternal } from "./open";
+import { statusOf } from "./Tree";
 import { ago } from "./Ticket";
 
 /// Pull requests' groups: waiting on you, then what a Jira review queue holds
@@ -491,47 +493,81 @@ function TicketRow({
         else menuProps.onKeyDown(e);
       }}
     >
-      <div className="inbox-row-top">
-        <span className="inbox-key">{task.key}</span>
-        {!readsHere && <Elsewhere className="inbox-out" aria-label="Opens in the browser" />}
-        {task.item_type && <span className="inbox-type">{task.item_type}</span>}
-        <span className="inbox-status">{task.status}</span>
-      </div>
+      {/* Layout 3 of docs/design/inbox.html: what it is, ringed in the
+          colour of where it stands; the title on one line and its age; and
+          under them one sentence, where a state is a word in its colour
+          rather than a pill. */}
+      <span className={`inbox-lead ticket ${statusTone(task.status)}`} aria-hidden>
+        <Tracker />
+      </span>
       <p className="inbox-row-title">{task.title}</p>
-      <div className="inbox-meta">
-        {updated && <span title={task.updated ?? undefined}>{updated}</span>}
-        {comments > 0 && (
-          <span
-            className="inbox-comments"
-            title={task.last_commenter ? `Last comment by ${task.last_commenter}` : undefined}
-          >
-            <Comments /> {comments}
-            {task.last_commenter && !task.last_comment_mine && (
-              <span className="inbox-commenter"> · {task.last_commenter}</span>
+      {updated && (
+        <span className="inbox-age" title={`Updated ${task.updated ?? ""}`}>
+          {short(updated)}
+        </span>
+      )}
+      <div className="inbox-line">
+        <Said
+          parts={[
+            <span key="key" className="inbox-key">
+              {task.key}
+            </span>,
+            <b key="status" className={statusTone(task.status)}>
+              {task.status}
+            </b>,
+            task.item_type && (
+              <span key="type" className="inbox-gives">
+                {task.item_type}
+              </span>
+            ),
+          ]}
+        />
+        {/* The rest as marks in fixed places, so each kind lines up down the
+            list: the worktree on it (or, under the pointer, starting one),
+            then the comments; what is rarer before them. */}
+        <span className="inbox-marks ticket">
+          <span className="inbox-slot extra">
+            {!readsHere && (
+              <span title="Opens in the browser">
+                <Elsewhere aria-label="Opens in the browser" />
+              </span>
             )}
           </span>
-        )}
-        {session ? (
-          <Worktree session={session} onSelect={onSelect} />
-        ) : (
-          <button
-            className="quiet-icon inbox-start"
-            disabled={projects.length === 0}
-            title={
-              projects.length === 0
-                ? "Make a project first"
-                : projects.length === 1
-                  ? `Start a Worktree for It in ${projects[0]!.name}`
-                  : "Start a Worktree for It"
-            }
-            onClick={(e) => {
-              if (projects.length === 1) onStart(projects[0]!, task);
-              else startMenu(() => starts)(e);
-            }}
-          >
-            <Start aria-label="Start" />
-          </button>
-        )}
+          <span className="inbox-slot">
+            {session ? (
+              <Worktree session={session} onSelect={onSelect} />
+            ) : (
+            <button
+              className="quiet-icon inbox-start"
+              disabled={projects.length === 0}
+              title={
+                projects.length === 0
+                  ? "Make a project first"
+                  : projects.length === 1
+                    ? `Start a Worktree for It in ${projects[0]!.name}`
+                    : "Start a Worktree for It"
+              }
+              onClick={(e) => {
+                if (projects.length === 1) onStart(projects[0]!, task);
+                else startMenu(() => starts)(e);
+              }}
+            >
+              <Start aria-label="Start" />
+            </button>
+            )}
+          </span>
+          <span className="inbox-slot count">
+            {comments > 0 && (
+              <span
+                className="inbox-count"
+                title={`${comments} ${comments === 1 ? "comment" : "comments"}${task.last_commenter ? `, the last by ${task.last_commenter}` : ""}`}
+              >
+                <Comments aria-hidden />
+                {comments}
+              </span>
+            )}
+          </span>
+        </span>
       </div>
     </li>
   );
@@ -607,13 +643,14 @@ function PullRow({
   const updated = ago(pull.updated);
   const Mark = pull.draft ? PullDraft : PullRequest;
   const open = () => onShow(pull);
+  const review = reviewOf(pull);
 
   return (
     <li
       className={`inbox-row pull${on ? " on" : ""}`}
       tabIndex={0}
       aria-current={on ? "true" : undefined}
-      title={`${pullName(pull)} ${pull.title}\n${pull.branch} → ${pull.base}`}
+      title={`${pullName(pull)} ${pull.title}\n${pull.branch} → ${pull.base}${pull.author ? `\nby ${pull.author}` : ""}`}
       onClick={(e) => {
         if ((e.target as HTMLElement).closest("button")) return;
         open();
@@ -624,40 +661,91 @@ function PullRow({
         else menuProps.onKeyDown(e);
       }}
     >
-      <div className="inbox-row-top">
-        <Mark className={`inbox-pull-mark${pull.draft ? " draft" : ""}`} aria-label={pull.draft ? "Draft" : "Pull request"} />
-        <span className="inbox-key">{pullName(pull)}</span>
-        <span className="inbox-pull-state">
-          <ChecksMark checks={pull.checks} />
-          <ReviewWord pull={pull} />
-        </span>
-      </div>
+      {/* Layout 3 of docs/design/inbox.html: who it is from, with the
+          forge's mark on their picture in the colour of where it stands;
+          the title on one line and its age; and under them one sentence,
+          where a state is a word in its colour rather than a pill. */}
+      <span className="inbox-lead person" aria-hidden>
+        <Avatar name={pull.author || "?"} title={pull.author ? `By ${pull.author}` : undefined} />
+        <Mark className={`inbox-lead-mark ${pull.draft ? "is-dim" : "is-ok"}`} />
+      </span>
       <p className="inbox-row-title">{pull.title}</p>
-      <div className="inbox-meta">
-        {updated && (
-          <span title={pull.updated ?? undefined}>
-            {pull.kind === "azure-dev-ops" ? `opened ${updated}` : updated}
+      {updated && (
+        <span
+          className="inbox-age"
+          title={`${pull.kind === "azure-dev-ops" ? "Opened" : "Updated"} ${pull.updated ?? ""}`}
+        >
+          {short(updated)}
+        </span>
+      )}
+      <div className="inbox-line">
+        <Said
+          parts={[
+            // Who it is from is the picture leading the row, named by its
+            // tooltip: a login like `tobias-wadseth` left no room on the line.
+            <span key="key" className="inbox-key">
+              {pull.key}
+            </span>,
+            review && (
+              <b key="review" className={review.tone} title={review.said}>
+                {review.word}
+              </b>
+            ),
+          ]}
+        />
+        {/* The rest as marks in fixed places, so each kind lines up down the
+            list, in their colours and named by their tooltips: the worktree
+            on it (or, under the pointer, starting one), conflicts, the
+            checks, the comments; a fork and the ticket that handed it out,
+            which are rarer, before them. */}
+        <span className="inbox-marks pull">
+          <span className="inbox-slot extra">
+            {pull.fork && (
+              <span title="Opened from a fork">
+                <Fork aria-label="Fork" />
+              </span>
+            )}
+            {ticket && (
+              <button className="inbox-mark-button" title={`${ticket.key} in the browser`} onClick={() => openExternal(ticket.url)}>
+                <Tracker aria-label={ticket.key} />
+              </button>
+            )}
           </span>
-        )}
-        {/* Who is asking, on the ones waiting on you. Yours, you know. */}
-        {pull.relation !== "created" && pull.author && <span>{pull.author}</span>}
-        {ticket && (
-          <button
-            className="link inbox-ticket"
-            title={`${ticket.key} in the browser`}
-            onClick={() => openExternal(ticket.url)}
-          >
-            {ticket.key}
-          </button>
-        )}
-        {pull.draft && <span>draft</span>}
-        {pull.conflicts && <span className="inbox-conflicts">conflicts</span>}
-        {(pull.comments ?? 0) > 0 && (
-          <span className="inbox-comments">
-            <Comments /> {pull.comments}
+          <span className="inbox-slot">
+            {session ? (
+              <Worktree session={session} onSelect={onSelect} />
+            ) : (
+              !pull.fork && (
+                <button
+                  className="quiet-icon inbox-start"
+                  disabled={projects.length === 0}
+                  title={projects.length === 0 ? `No project is a clone of ${pull.repo}` : "Start a Worktree on Its Branch"}
+                  onClick={(e) => startMenu(() => starts)(e)}
+                >
+                  <Start aria-label="Start" />
+                </button>
+              )
+            )}
           </span>
-        )}
-        {pull.fork && <span title="Opened from a fork">fork</span>}
+          <span className="inbox-slot">
+            {pull.conflicts && (
+              <span className="is-bad" title="Conflicts with its base">
+                <Conflicts aria-label="Conflicts" />
+              </span>
+            )}
+          </span>
+          <span className="inbox-slot">
+            <ChecksMark checks={pull.checks} />
+          </span>
+          <span className="inbox-slot count">
+            {(pull.comments ?? 0) > 0 && (
+              <span className="inbox-count" title={`${pull.comments} ${pull.comments === 1 ? "comment" : "comments"}`}>
+                <Comments aria-hidden />
+                {pull.comments}
+              </span>
+            )}
+          </span>
+        </span>
         {pickable && (
           <button
             className="quiet inbox-pick"
@@ -668,28 +756,28 @@ function PullRow({
             {picking ? "Picking…" : "Pick"}
           </button>
         )}
-        {session ? (
-          <Worktree session={session} onSelect={onSelect} />
-        ) : (
-          !pull.fork && (
-            <button
-              className="quiet-icon inbox-start"
-              disabled={projects.length === 0}
-              title={
-                projects.length === 0
-                  ? `No project is a clone of ${pull.repo}`
-                  : "Start a Worktree on Its Branch"
-              }
-              onClick={(e) => startMenu(() => starts)(e)}
-            >
-              <Start aria-label="Start" />
-            </button>
-          )
-        )}
       </div>
       {refused && <p className="inbox-refused">{refused}</p>}
     </li>
   );
+}
+
+/// An age as a row's line says it: `3h`, the "ago" left to the tooltip.
+function short(ago: string): string {
+  return ago.replace(/ ago$/, "");
+}
+
+/// Where a ticket stands, from its status's words, since trackers name their
+/// own: under way is the working blue, waiting on a review the attention
+/// amber, done green, blocked red, and anything else grey. Prefixed, since
+/// a bare `.working` is the spinner's class.
+export function statusTone(status: string): string {
+  const s = status.toLowerCase();
+  if (/block/.test(s)) return "is-bad";
+  if (/done|closed|resolved|complete|merged/.test(s)) return "is-ok";
+  if (/review|qa|test|verif/.test(s)) return "is-attention";
+  if (/progress|doing|develop|active|started|working/.test(s)) return "is-working";
+  return "is-dim";
 }
 
 /// The checks as one mark. Nothing at all when the forge does not say, rather
@@ -697,11 +785,23 @@ function PullRow({
 export function ChecksMark({ checks }: { checks: Pull["checks"] }) {
   switch (checks) {
     case "passing":
-      return <Passing className="inbox-checks ok" aria-label="Checks passed" />;
+      return (
+        <span title="Checks passed">
+          <Passing className="inbox-checks ok" aria-label="Checks passed" />
+        </span>
+      );
     case "failing":
-      return <Failing className="inbox-checks bad" aria-label="Checks failed" />;
+      return (
+        <span title="Checks failing">
+          <Failing className="inbox-checks bad" aria-label="Checks failed" />
+        </span>
+      );
     case "pending":
-      return <Pending className="inbox-checks running" aria-label="Checks running" />;
+      return (
+        <span title="Checks running">
+          <Pending className="inbox-checks running" aria-label="Checks running" />
+        </span>
+      );
     default:
       return null;
   }
@@ -711,40 +811,76 @@ export function ChecksMark({ checks }: { checks: Pull["checks"] }) {
 /// its colour for the two that decide something, approved and changes
 /// requested, and outlined for the rest, so those two are seen down a list
 /// at a glance. On the ones waiting on you the answer is you.
-export function ReviewWord({ pull }: { pull: Pull }) {
-  const pill = (Icon: typeof Review, word: string, tone = "") => (
-    <span className={`inbox-review${tone ? ` ${tone}` : ""}`}>
-      <Icon aria-hidden />
-      {word}
-    </span>
-  );
-  if (pull.relation === "matched") return pill(Review, "Ready");
-  if (pull.relation === "assigned") return pill(Review, pull.review_requested ? "Review requested" : "Assigned");
+/// Where its reviews stand, as a short word in its colour on the row's line,
+/// beside the marks' columns, and the whole of it in the tooltip: what you are waiting on, in amber; changes
+/// asked for, in red; approved, in green; under way, in the plain grey.
+export function reviewOf(pull: Pull): { word: string; said: string; tone: string } | null {
+  if (pull.relation === "matched") return { word: "To pick", said: "Ready to be picked for review", tone: "is-attention" };
+  if (pull.relation === "assigned")
+    return pull.review_requested
+      ? { word: "Review", said: "Your review is requested", tone: "is-attention" }
+      : { word: "Assigned", said: "Assigned to you", tone: "is-attention" };
   switch (pull.review) {
     case "approved":
-      return pill(Chosen, "Approved", "ok");
+      return { word: "Approved", said: "Approved", tone: "is-ok" };
     case "changes-requested":
-      return pill(Diff, "Changes requested", "bad");
+      return { word: "Changes", said: "Changes requested", tone: "is-bad" };
     case "pending":
-      return pill(Review, "In review");
+      return { word: "In review", said: "Reviews under way", tone: "" };
     default:
       return null;
   }
 }
 
+/// A row's second line: its parts as one sentence, a dot between each. A
+/// part marked `inbox-gives` (who, which number, a ticket's type) is cut
+/// short first, so where it stands, the word in its colour, stays whole.
+function Said({ parts }: { parts: React.ReactNode[] }) {
+  const shown = parts.filter(Boolean);
+  return (
+    <span className="inbox-said">
+      {shown.map((part, i) => (
+        <Fragment key={i}>
+          {i > 0 && <span className="inbox-sep">·</span>}
+          {part}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
 /// The worktree a row belongs to, as its agent's state and its name. A
 /// button, because going there is what you do with it.
 function Worktree({ session, onSelect }: { session: Session; onSelect: (name: string) => void }) {
+  const name = session.title ?? session.name;
+  const doing = statusOf(session.state)?.label;
   return (
     <button
-      className="inbox-worktree"
-      title={`Go to ${session.title ?? session.name}`}
+      className={`inbox-mark-button ${sessionTone(session.state)}`}
+      title={`On ${name}${doing ? `: ${doing.toLowerCase()}` : ""}. Go to it`}
       onClick={() => onSelect(session.name)}
     >
-      <StateDot state={session.state} />
-      <span>{session.title ?? session.name}</span>
+      <Branch aria-label={`On ${name}`} />
     </button>
   );
+}
+
+/// A worktree's name in the colour of what its agent is doing, as the
+/// sidebar's dot is.
+function sessionTone(state: Session["state"]): string {
+  switch (state) {
+    case "creating":
+    case "seeding":
+    case "running":
+      return "is-working";
+    case "waiting":
+      return "is-attention";
+    case "failed":
+    case "dead":
+      return "is-bad";
+    default:
+      return "";
+  }
 }
 
 /// A Jira key, which a branch named after a ticket starts its last segment

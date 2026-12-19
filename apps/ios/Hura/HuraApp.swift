@@ -15,24 +15,24 @@ struct HuraApp: App {
     @AppStorage(Appearance.key) private var appearance: Appearance = .system
     @Environment(\.scenePhase) private var scenePhase
 
+    /// The four tabs, Search in the search role, which iOS 26 draws as its
+    /// own glass button beside the bar; and the bar folds away as a list
+    /// scrolls down.
+    private var tabs: some View {
+        TabView(selection: $tab) {
+            Tab(value: 0) { ServerListView(pendingPairURL: $pendingPairURL) } label: { Label("Servers", glyph: .server) }
+            Tab(value: 1) { InboxView() } label: { Label("Inbox", glyph: .inbox) }
+                .badge(trackers.unseenCount)
+            Tab(value: 2) { AccountView() } label: { Label("Account", glyph: .account) }
+            Tab(value: 3, role: .search) { SearchView() } label: { Label("Search", glyph: .search) }
+        }
+        .minimizingTabBar()
+    }
+
     var body: some Scene {
         WindowGroup {
             ZStack {
-                TabView(selection: $tab) {
-                    ServerListView(pendingPairURL: $pendingPairURL)
-                        .tabItem { Label("Servers", glyph: .server) }
-                        .tag(0)
-                    InboxView()
-                        .tabItem { Label("Inbox", glyph: .inbox) }
-                        .badge(trackers.unseenCount)
-                        .tag(1)
-                    AccountView()
-                        .tabItem { Label("Account", glyph: .account) }
-                        .tag(2)
-                    SearchView()
-                        .tabItem { Label("Search", glyph: .search) }
-                        .tag(3)
-                }
+                tabs
                 .onChange(of: tab) { if tab == 1 { trackers.markSeen() } }
                 .onChange(of: trackers.inbox) {
                     if tab == 1 { trackers.markSeen() }
@@ -221,7 +221,7 @@ struct LockView: View {
                             Label("Unlock", systemImage: "faceid")
                                 .frame(minWidth: 180)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .prominentButton()
                         .buttonBorderShape(.capsule)
                         .controlSize(.large)
                         .disabled(lock.isAuthenticating)

@@ -20,6 +20,9 @@ import { FRAMELESS, WindowControls } from "./shell/WindowControls";
 // See `--font-ui` in style.css.
 import "@fontsource-variable/mona-sans/standard.css";
 import "@fontsource-variable/mona-sans/standard-italic.css";
+// The titles' serif where the system has no New York: Source Serif 4, with
+// its optical sizes. See `--font-title` in style.css.
+import "@fontsource-variable/source-serif-4/opsz.css";
 import "./style.css";
 // After the stylesheet: see the note at the top of tailwind.css.
 import "./tailwind.css";

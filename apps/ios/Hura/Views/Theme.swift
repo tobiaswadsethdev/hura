@@ -2,12 +2,13 @@ import HuraKit
 import SwiftUI
 import UIKit
 
-/// The desktop's palette, which is T3 Code's (github.com/pingdotgg/t3code,
-/// MIT), as the custom properties at the top of `apps/desktop/src/style.css`
-/// name it: a black canvas with cards one step up in dark, zinc greys on near
-/// white in light, one blue for the primary action, and the states in T3
-/// Code's hues. Named for what they mean, so a screen asks for `.surface`
-/// rather than a grey, and the phone and the desktop are one thing.
+/// The desktop's palette, Grove, as the custom properties at the top of
+/// `apps/desktop/src/style.css` name it: hura's own, from the icon. A
+/// green-black canvas with cream ink and cards one step up in green in dark,
+/// cream paper with deep green ink in light, cream (or deep green) for the
+/// primary action, and the pod's blue glow for an agent at work. Named for
+/// what they mean, so a screen asks for `.surface` rather than a shade, and
+/// the phone and the desktop are one thing. See docs/plans/grove.md.
 ///
 /// Borders and fills are the foreground at an alpha (`.line`, `.hover`), as on
 /// the desktop, so a card can sit on any of these and its edge reads the same.
@@ -18,40 +19,60 @@ extension Color {
     // Surfaces
 
     /// The canvas: a conversation, a list.
-    static let canvas = Color(dark: 0x000000, light: 0xFCFCFC)
+    static let canvas = Color(dark: 0x0B1711, light: 0xFBF7EE)
     /// Raised: a card, a sheet, the composer.
-    static let surface = Color(dark: 0x111111, light: 0xFFFFFF)
+    static let surface = Color(dark: 0x13261C, light: 0xFFFDF8)
     /// A step further: your own message, a chip, a track.
-    static let surface2 = Color(dark: 0x1E1E1E, light: 0xEBEBED)
+    static let surface2 = Color(dark: 0x1A3125, light: 0xEFE6D2)
     /// Where code is shown: barely off the canvas.
-    static let sunken = Color(dark: 0x0A0A0A, light: 0xF4F4F5)
+    static let sunken = Color(dark: 0x08110C, light: 0xF5EFE2)
 
     // Text
 
-    static let ink = Color(dark: 0xF5F5F5, light: 0x18181B)
-    static let dim = Color(dark: 0xA1A1A1, light: 0x71717B)
+    static let ink = Color(dark: 0xF3EAD7, light: 0x14261C)
+    static let dim = Color(dark: 0xA09E8F, light: 0x636D63)
     /// Third rank: a hint under a label, a count beside a name.
-    static let dimmer = Color(dark: 0x737373, light: 0x9F9FA9)
+    static let dimmer = Color(dark: 0x686B60, light: 0x959B92)
 
     // Lines and fills, the foreground at an alpha
 
-    static let line = Color(UIColor { $0.isDark ? .white.withAlphaComponent(0.08) : UIColor(hex: 0x09090B, alpha: 0.1) })
-    static let lineStrong = Color(UIColor { $0.isDark ? .white.withAlphaComponent(0.11) : UIColor(hex: 0x09090B, alpha: 0.17) })
-    static let hover = Color(UIColor { $0.isDark ? .white.withAlphaComponent(0.05) : UIColor(hex: 0x09090B, alpha: 0.045) })
-    static let selected = Color(UIColor { $0.isDark ? .white.withAlphaComponent(0.08) : UIColor(hex: 0x09090B, alpha: 0.07) })
+    static let line = Color(UIColor { $0.isDark ? UIColor(hex: 0xF3EAD7, alpha: 0.085) : UIColor(hex: 0x14261C, alpha: 0.1) })
+    static let lineStrong = Color(UIColor { $0.isDark ? UIColor(hex: 0xF3EAD7, alpha: 0.13) : UIColor(hex: 0x14261C, alpha: 0.17) })
+    static let hover = Color(UIColor { $0.isDark ? UIColor(hex: 0xF3EAD7, alpha: 0.05) : UIColor(hex: 0x14261C, alpha: 0.045) })
+    static let selected = Color(UIColor { $0.isDark ? UIColor(hex: 0xF3EAD7, alpha: 0.09) : UIColor(hex: 0x14261C, alpha: 0.075) })
 
-    // The states, in T3 Code's hues: info blue for working, approval amber for
-    // waiting on you, emerald for done, red for failed.
+    // The states: the pod's glow for working, amber for waiting on you, green
+    // for done, coral-red for failed.
 
     /// The desktop's `--working`.
-    static let working = Color(dark: 0x51A2FF, light: 0x1447E6)
+    static let working = Color(dark: 0x8AD8FF, light: 0x1F6FB0)
     /// Waiting on you: `--attention`.
-    static let attention = Color(dark: 0xFFB900, light: 0xBB4D00)
-    static let ok = Color(dark: 0x00D492, light: 0x007A55)
-    static let bad = Color(dark: 0xFF6467, light: 0xC10007)
-    static let warn = Color(dark: 0xFE9A00, light: 0xBB4D00)
+    static let attention = Color(dark: 0xF0B45A, light: 0xA86200)
+    static let ok = Color(dark: 0x7BD69F, light: 0x1D7A4B)
+    static let bad = Color(dark: 0xFF7B6B, light: 0xC03A2B)
+    static let warn = Color(dark: 0xF39A4A, light: 0xB25300)
+    /// A card laid on the canvas: the ink at a low alpha in dark, paper a
+    /// little see-through in light, so the canvas's glow shows through it as
+    /// it does through the glass over it. `.surface` stays opaque, for what
+    /// floats over other content (a sheet, a menu, the composer).
+    static let cardTint = Color(UIColor { $0.isDark ? UIColor(hex: 0xF3EAD7, alpha: 0.06) : UIColor(hex: 0xFFFFFF, alpha: 0.72) })
+    /// The glow the canvas is lit by from the top: the pod's green in dark,
+    /// a warmer cream in light.
+    static let canvasGlow = Color(dark: 0x1B4A34, light: 0xF1E6CC)
+
     /// The stop button's fill, a little deeper than `.bad`.
-    static let stop = Color(dark: 0xFB414A, light: 0xE7000B)
+    static let stop = Color(dark: 0xEF5548, light: 0xD23A2A)
+
+    // The accent is the asset catalogue's `AccentColor`: cream in dark, deep
+    // green in light, never blue, which is working's.
+
+    /// What is drawn on the accent: a glyph on the send button, a tick.
+    /// Green-black on the cream, cream on the deep green.
+    static let accentInk = Color(dark: 0x0B1711, light: 0xF6ECD8)
+    /// The accent where the system draws white on it -- a swipe action's
+    /// button -- and the cream would leave the white unreadable: the icon's
+    /// deep green, a step lighter in dark.
+    static let accentFill = Color(dark: 0x2F6D53, light: 0x1D4B36)
 
     /// A colour in each appearance, as `0xRRGGBB`.
     init(dark: UInt32, light: UInt32) {
@@ -82,9 +103,21 @@ enum Radius {
     static let composer: CGFloat = 16
 }
 
+enum Titles {
+    /// Large titles in New York, Grove's serif, as the desktop's page titles
+    /// are; the inline title stays in the system's sans. Through the bar's
+    /// appearance, since SwiftUI has no say over the navigation title's
+    /// face. Called once at launch.
+    @MainActor static func useSerif() {
+        let base = UIFont.preferredFont(forTextStyle: .largeTitle).fontDescriptor
+        guard let serif = base.withDesign(.serif)?.withSymbolicTraits(.traitBold) else { return }
+        UINavigationBar.appearance().largeTitleTextAttributes = [.font: UIFont(descriptor: serif, size: 0)]
+    }
+}
+
 extension View {
     /// A card in T3 Code's shape: the surface, 12 round, with a hairline.
-    func card(radius: CGFloat = Radius.card, fill: Color = .surface) -> some View {
+    func card(radius: CGFloat = Radius.card, fill: Color = .cardTint) -> some View {
         background(fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.line, lineWidth: 1))
     }
@@ -104,7 +137,7 @@ struct CanvasForm<Content: View>: View {
     var body: some View {
         Form {
             Group { content }
-                .listRowBackground(Color.surface)
+                .listRowBackground(Color.cardTint)
         }
         .canvasBackground()
     }
@@ -115,8 +148,33 @@ extension View {
     /// background, with its controls in the accent.
     func canvasBackground() -> some View {
         scrollContentBackground(.hidden)
-            .background(Color.canvas.ignoresSafeArea())
+            .groveCanvas()
             .tint(.accentColor)
+    }
+
+    /// Grove's canvas behind a screen, to its edges: see `GroveCanvas`.
+    func groveCanvas() -> some View {
+        background(GroveCanvas().ignoresSafeArea())
+    }
+}
+
+/// The canvas a screen is drawn on: `.canvas`, lit from above the top edge by
+/// `.canvasGlow`, as the icon's pod is lit from its heart. The glass bars and
+/// the tinted cards over it take its colour, which is most of what makes the
+/// phone Grove's rather than the system's grey. Gone by a screen's middle, so
+/// whatever fades into `.canvas` lower down (the composer's edge) meets it.
+struct GroveCanvas: View {
+    var body: some View {
+        Color.canvas.overlay {
+            GeometryReader { g in
+                RadialGradient(
+                    colors: [Color.canvasGlow, Color.canvasGlow.opacity(0)],
+                    center: UnitPoint(x: 0.5, y: -0.08),
+                    startRadius: 0,
+                    endRadius: max(g.size.width * 1.1, 420)
+                )
+            }
+        }
     }
 }
 
@@ -206,6 +264,7 @@ struct DetailHeader<Chips: View>: View {
                 .foregroundStyle(.dim)
                 Text(title)
                     .font(.title3.weight(.semibold))
+                    .fontDesign(.serif)
                     .foregroundStyle(.ink)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
@@ -326,7 +385,7 @@ struct CommentBox: View {
                     } else {
                         Image(systemName: "arrow.up")
                             .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(ready ? Color.white : Color.dimmer)
+                            .foregroundStyle(ready ? Color.accentInk : Color.dimmer)
                     }
                 }
                 .frame(width: 30, height: 30)

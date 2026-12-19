@@ -21,14 +21,13 @@ import { Waiting } from "./Empty";
 import {
   Account,
   Agent,
-  Attach,
   Branch,
   Busy,
   Disclosure,
   Edit,
-  Heads,
   Integrations,
   Model,
+  Plus,
   Policy,
   Publish,
   PullRequest as PullMark,
@@ -45,7 +44,6 @@ import {
   Tracker,
   Unsandboxed,
 } from "./icons";
-import type { Facts } from "./gen/Facts";
 import type { Interface } from "./gen/Interface";
 import type { NewOptions } from "./gen/NewOptions";
 import type { Picked } from "./gen/Picked";
@@ -225,7 +223,6 @@ function Form({
   const picker = useRef<HTMLInputElement>(null);
   // A sandbox unless this server allows otherwise and you say so.
   const [worktree, setWorktree] = useState(false);
-  const [facts, setFacts] = useState<Facts | null>(null);
   const [busy, setBusy] = useState(false);
   // Now, once the server's queue has room, or at a time. The time is this
   // machine's, in the form a datetime input gives it, and goes to the server
@@ -304,7 +301,6 @@ function Form({
       .inspect(server, project.path, fromPull?.pull.base ?? null)
       .then((picked: Picked) => {
         if (!live) return;
-        setFacts(picked.facts);
         setToolchains(own.toolchains ?? picked.facts.toolchains);
         // The base and the credentials are settled above, with the options.
         setPicked(picked);
@@ -533,12 +529,12 @@ function Form({
               {takesFiles && (
                 <>
                   <button
-                    className="chat-ghost-button"
+                    className="chat-plus"
                     title="Attach Files"
                     aria-label="Attach Files"
                     onClick={() => picker.current?.click()}
                   >
-                    <Attach size={16} />
+                    <Plus size={16} />
                   </button>
                   <input
                     ref={picker}
@@ -664,111 +660,113 @@ function Form({
               {busy ? <Busy className="turning" size={14} /> : when === "now" ? <Send size={14} strokeWidth={1.8} /> : <WhenIcon size={14} />}
             </button>
           </div>
-          {/* T3 Code's strip at the composer's foot: where the work happens.
-              It wraps rather than scrolls, and a choice there is none of is
-              left out. */}
-          <div className="draft-strip">
-            {servers.length > 1 && (
-              <MenuControl
-                small
-                icon={ServerGlyph}
-                label={server}
-                title="Server"
-                items={() => servers.map((s) => ({ label: s, checked: s === server, run: () => onServer(s) }))}
-              />
-            )}
-            {/* Only where the server's config allows a worktree: otherwise it
-                is always a sandbox, and there is nothing to choose. */}
-            {!chat && options?.worktrees && (
-              <MenuControl
-                small
-                icon={worktree ? Unsandboxed : Sandbox}
-                label={worktree ? "Worktree" : "Sandbox"}
-                title={worktree ? "Runs on the server as its user: no sandbox, no policy" : "Runs in a sandbox"}
-                warn={worktree}
-                items={() => [
-                  { label: "Sandbox", hint: "Its own VM, under a policy", checked: !worktree, run: () => setWorktree(false) },
-                  {
-                    label: "Worktree",
-                    hint: "On the server, as its user, unrestricted",
-                    checked: worktree,
-                    run: () => setWorktree(true),
-                  },
-                ]}
-              />
-            )}
-            {!chat && (
-              <label
-                className="draft-field"
-                title={fromPull ? "Merges into" : "Base branch (the remote's default when blank)"}
-              >
-                <Branch />
-                <input
-                  value={base}
-                  // As wide as what it says, as T3 Code's branch picker is.
-                  style={{ width: `${Math.max(base.length, base ? 1 : "Default branch".length) + 1}ch` }}
-                  placeholder="Default branch"
-                  spellCheck={false}
-                  readOnly={fromPull !== null}
-                  onChange={(e) => setBase(e.target.value)}
-                />
-              </label>
-            )}
-            {/* A worktree has no policy: it has the server's whole network. */}
-            {!worktree && (
-              <MenuControl
-                small
-                icon={Policy}
-                label={policy || "Policy"}
-                title="Network policy"
-                disabled={!options}
-                items={() =>
-                  (options?.policies ?? []).map((p) => ({
-                    label: p.spec,
-                    hint: p.summary,
-                    checked: p.spec === policy,
-                    run: () => setPolicy(p.spec),
-                  }))
-                }
-              />
-            )}
-            <label className="draft-field" title="Name (made from the task when blank)">
-              <Edit />
-              <input
-                value={name}
-                style={{ width: `${Math.max(name.length, name ? 1 : "Automatic name".length) + 1}ch` }}
-                placeholder="Automatic name"
-                spellCheck={false}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </label>
-          </div>
         </div>
-        <p className="draft-status">
-          {(error ?? loadError) ? (
-            <span className="error" title={error ?? loadError ?? undefined}>
-              {error ?? loadError}
-            </span>
-          ) : (
-            facts && <Drift facts={facts} />
-          )}
-        </p>
       </div>
 
-      {/* What the sandbox is given beyond the checkout, each kind only when
-          the server has some. A worktree is given none: it has the server
-          user's own. */}
-      {options && !worktree && (
-        <Extras
-          options={options}
-          toolchains={toolchains}
-          onToolchain={(t) => toggle(toolchains, setToolchains, t)}
-          providers={providers}
-          onProvider={(p) => toggle(providers, setProviders, p)}
-          skills={skills}
-          mine={mine}
-        />
-      )}
+      {/* Where it runs and what it is given, as one card under the box, in
+          the sidebar's cards' tint: the place (sandbox or worktree, base
+          branch, policy, name, server), what the checkout says or what went
+          wrong, and the toolchains, credentials, skills and MCP servers. A
+          worktree is given none of those: it has the server user's own. */}
+      <section className="draft-setup" aria-label="Where it runs">
+        <div className="draft-setup-head">
+          <span className="draft-setup-title">Where it runs</span>
+        {/* Where the work happens, as chips: it wraps rather than
+            scrolls, and a choice there is none of is left out. */}
+        <div className="draft-strip">
+          {servers.length > 1 && (
+            <MenuControl
+              small
+              icon={ServerGlyph}
+              label={server}
+              title="Server"
+              items={() => servers.map((s) => ({ label: s, checked: s === server, run: () => onServer(s) }))}
+            />
+          )}
+          {/* Only where the server's config allows a worktree: otherwise it
+              is always a sandbox, and there is nothing to choose. */}
+          {!chat && options?.worktrees && (
+            <MenuControl
+              small
+              icon={worktree ? Unsandboxed : Sandbox}
+              label={worktree ? "Worktree" : "Sandbox"}
+              title={worktree ? "Runs on the server as its user: no sandbox, no policy" : "Runs in a sandbox"}
+              warn={worktree}
+              items={() => [
+                { label: "Sandbox", hint: "Its own VM, under a policy", checked: !worktree, run: () => setWorktree(false) },
+                {
+                  label: "Worktree",
+                  hint: "On the server, as its user, unrestricted",
+                  checked: worktree,
+                  run: () => setWorktree(true),
+                },
+              ]}
+            />
+          )}
+          {!chat && (
+            <label
+              className="draft-field"
+              title={fromPull ? "Merges into" : "Base branch (the remote's default when blank)"}
+            >
+              <Branch />
+              <input
+                value={base}
+                // As wide as what it says, as T3 Code's branch picker is.
+                style={{ width: `${Math.max(base.length, base ? 1 : "Default branch".length) + 1}ch` }}
+                placeholder="Default branch"
+                spellCheck={false}
+                readOnly={fromPull !== null}
+                onChange={(e) => setBase(e.target.value)}
+              />
+            </label>
+          )}
+          {/* A worktree has no policy: it has the server's whole network. */}
+          {!worktree && (
+            <MenuControl
+              small
+              icon={Policy}
+              label={policy || "Policy"}
+              title="Network policy"
+              disabled={!options}
+              items={() =>
+                (options?.policies ?? []).map((p) => ({
+                  label: p.spec,
+                  hint: p.summary,
+                  checked: p.spec === policy,
+                  run: () => setPolicy(p.spec),
+                }))
+              }
+            />
+          )}
+          <label className="draft-field" title="Name (made from the task when blank)">
+            <Edit />
+            <input
+              value={name}
+              style={{ width: `${Math.max(name.length, name ? 1 : "Automatic name".length) + 1}ch` }}
+              placeholder="Automatic name"
+              spellCheck={false}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </label>
+        </div>
+        </div>
+        {(error ?? loadError) && (
+          <p className="draft-status error" title={error ?? loadError ?? undefined}>
+            {error ?? loadError}
+          </p>
+        )}
+        {options && !worktree && (
+          <Extras
+            options={options}
+            toolchains={toolchains}
+            onToolchain={(t) => toggle(toolchains, setToolchains, t)}
+            providers={providers}
+            onProvider={(p) => toggle(providers, setProviders, p)}
+            skills={skills}
+            mine={mine}
+          />
+        )}
+      </section>
       {!options && !loadError && <Waiting />}
     </div>
   );
@@ -885,7 +883,7 @@ function Extras({
     options.mcp.length > 0;
   if (!any) return null;
   return (
-    <div className="draft-more pick-rows">
+    <div className="draft-setup-rows pick-rows">
       {options.toolchains.length > 0 && (
         <PickRow icon={Toolchain} label="Toolchains">
           {options.toolchains.map((t) => (
@@ -1075,24 +1073,4 @@ function ticketOf(task: Task) {
     url: task.url,
     repo: task.repo,
   };
-}
-
-/// What stays behind on the server's checkout.
-///
-/// The sandbox clones `origin`, so uncommitted work and unpushed commits are
-/// not coming with it. Worth saying before the session starts rather than after
-/// the agent has failed to find them.
-function Drift({ facts }: { facts: Facts }) {
-  const bits: string[] = [];
-  if (facts.uncommitted > 0) bits.push(`${facts.uncommitted} uncommitted`);
-  if (facts.unpushed) bits.push(`${facts.unpushed} unpushed`);
-  if (!facts.base_on_remote) bits.push("branch not pushed");
-  if (bits.length === 0) return null;
-  return (
-    // The line may be cut short in the footer, so the tooltip says it whole.
-    <span className="drift" title={`${bits.join(", ")}: the sandbox clones the remote, so this stays behind on the server's checkout`}>
-      <Heads />
-      <span>{bits.join(" · ")}</span>
-    </span>
-  );
 }

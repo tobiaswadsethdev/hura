@@ -84,7 +84,7 @@ struct PullChangesView: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background(Color.canvas.ignoresSafeArea())
+        .groveCanvas()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .toolbar {

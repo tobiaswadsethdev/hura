@@ -60,7 +60,7 @@ import { hasLocal, migrateLocal } from "./migrateLocal";
 import { noteServerOffset } from "./repeats";
 import { type Script, useScripts } from "./scripts";
 import { pullName } from "./inboxNotify";
-import { InboxBar, pullProjects, pullSession, samePull, sessionPull, ticketSession } from "./Inbox";
+import { InboxBar, pullProjects, pullSession, reviewOf, samePull, sessionPull, statusTone, ticketSession } from "./Inbox";
 import { IntegrationsScreen } from "./Integrations";
 import { ServersScreen } from "./Connect";
 import type { ConfiguredTracker } from "./gen/ConfiguredTracker";
@@ -80,6 +80,7 @@ import { forgetChat, sayFirst } from "./panes/Chat";
 import { CHAT, NewWorktreeDraft, reviewInBackground } from "./NewWorktree";
 import { fit, type Folding, useRoom } from "./layout";
 import { Sidebar } from "./shell/Sidebar";
+import { SessionHero } from "./shell/SessionHero";
 import { WorkspaceHeader } from "./shell/WorkspaceHeader";
 import { SCRIPT_GLYPHS, ScriptsControl } from "./shell/ScriptsControl";
 import { DEFAULTS, LIMITS, type Prefs, usePrefs } from "./prefs";
@@ -96,11 +97,10 @@ import { Split } from "./Split";
 import type { Against } from "./gen/Against";
 import type { QueueView } from "./gen/QueueView";
 import { keyOf, Tabs, type Tab } from "./Tabs";
-import { group, Tree } from "./Tree";
+import { group, statusOf, Tree } from "./Tree";
 import { UpdateBadge } from "./Update";
 import { AboutScreen } from "./About";
 import { refreshPreviews } from "./previews";
-import { Select } from "./Select";
 import { applyAppearance, applyTerminalsDark } from "./theme";
 import { applyCustomTheme, applyDiffs, applyFonts, applyZoom } from "./look";
 import { applyKeys, keysOf, pressed, useKeys } from "./keys";
@@ -225,6 +225,33 @@ async function firstRead<L, T>(each: L[], read: (one: L) => Promise<T>): Promise
   return null;
 }
 
+
+/// A worktree's state for the command palette, as the sidebar says it: its
+/// dot, and the word at the end while it has one.
+function paletteState(s: Session, asking: string | null): PaletteItem["state"] {
+  const status = statusOf(s.state, asking);
+  if (!status) return { word: "", dot: true };
+  const tone: NonNullable<PaletteItem["state"]>["tone"] =
+    status.label === "Failed" ? "bad" : s.state === "waiting" ? "attention" : "working";
+  return { word: status.label, tone, dot: true };
+}
+
+/// The inbox's tones (`is-working` and so on) as the palette's.
+function toneOf(tone: string): NonNullable<PaletteItem["state"]>["tone"] {
+  switch (tone) {
+    case "is-working":
+      return "working";
+    case "is-attention":
+      return "attention";
+    case "is-ok":
+      return "ok";
+    case "is-bad":
+      return "bad";
+    default:
+      return undefined;
+  }
+}
+
 export default function App() {
   // How wide the sidebars are, how often the list is re-read, and whether the
   // OS is told when an agent waits. This window's own, kept on this machine:
@@ -272,6 +299,10 @@ export default function App() {
   useEffect(() => noteServerOffset(queue?.utc_offset), [queue?.utc_offset]);
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /// Whether the server answered the last time its sessions were read: the
+  /// foot's "Connected". Unknown until the first answer after choosing it.
+  const [reached, setReached] = useState<boolean | null>(null);
+  useEffect(() => setReached(null), [server]);
 
   /// Which destination is showing, if any. One value rather than the four
   /// booleans this used to be: they were four states that had to be false
@@ -642,6 +673,7 @@ export default function App() {
       setQueue(waiting);
       loadedFor.current = server;
       setError(null);
+      setReached(true);
       // A worktree that has gone should not leave the panes showing its last
       // known state, which is indistinguishable from it still being there.
       // A session still being created is the exception: it is selected before
@@ -655,6 +687,7 @@ export default function App() {
       return list;
     } catch (e) {
       setError(messageOf(e));
+      setReached(false);
       return null;
     }
   }, [server]);
@@ -764,6 +797,19 @@ export default function App() {
   /// Whether this computer is signed in to hura cloud. `null` until the
   /// session file has been read.
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  /// Who is signed in to hura cloud, for the sidebar's foot: asked again
+  /// whenever signing in or out changes it.
+  const [account, setAccount] = useState<string | null>(null);
+  useEffect(() => {
+    if (!signedIn) {
+      setAccount(null);
+      return;
+    }
+    api.cloudStatus().then(
+      (s) => setAccount(s?.email ?? null),
+      () => setAccount(null),
+    );
+  }, [signedIn]);
   const [inbox, setInbox] = useState<Inbox | null>(null);
   const [inboxError, setInboxError] = useState<string | null>(null);
   const [inboxReading, setInboxReading] = useState(false);
@@ -1213,6 +1259,7 @@ export default function App() {
         hint: [s.project, s.repo ? (polls[s.name]?.branch ?? s.work_branch) : null].filter(Boolean).join(" · "),
         keywords: `${s.name} ${s.task ?? ""}`,
         icon: Branch,
+        state: paletteState(s, polls[s.name]?.status?.detail ?? null),
         run: () => {
           setScreen(null);
           goToWorktree(s.name);
@@ -1245,6 +1292,7 @@ export default function App() {
         label: t.title,
         hint: t.key,
         icon: Tracker,
+        state: { word: t.status, tone: toneOf(statusTone(t.status)) },
         run: () => {
           setShowingPull(null);
           setShowing(t);
@@ -1258,6 +1306,10 @@ export default function App() {
         label: pr.title,
         hint: pullName(pr),
         icon: PullGlyph,
+        state: (() => {
+          const r = reviewOf(pr);
+          return r ? { word: r.word, tone: toneOf(r.tone) } : undefined;
+        })(),
         run: () => showPull(pr),
       });
     }
@@ -1385,20 +1437,16 @@ export default function App() {
               }}
               pulls={{
                 count: inbox?.pulls.length ?? 0,
+                // Waiting on you: yours to review, or to pick for review.
+                hot: inbox?.pulls.filter((p) => p.relation === "assigned" || p.relation === "matched").length ?? 0,
                 on: inboxOpen && prefs.inboxView === "pulls",
                 onClick: () => showInbox("pulls"),
               }}
-              servers={
-                servers && servers.length > 1 ? (
-                  <Select
-                    className="server-pick"
-                    aria-label="Server"
-                    value={server ?? ""}
-                    onChange={setServer}
-                    options={servers.map((s) => ({ value: s.name, label: s.name, hint: s.address }))}
-                  />
-                ) : null
-              }
+              servers={servers ?? []}
+              server={server}
+              onServer={setServer}
+              reached={reached}
+              account={account}
             >
               <Tree
                 triage={triage}
@@ -1494,8 +1542,8 @@ export default function App() {
             workspace renders: a screen has to be able to fill the middle
             without the middle being torn down to make room. */}
         <div className="workspace" hidden={covered}>
-          {/* The conversation's column, T3 Code's: the header over it and the
-              tabs under that. The panel stands beside it at full height. */}
+          {/* The header, then the worktree's page under it: its head, and the
+              tabs and the panel side by side under that. */}
           <div className="workspace-main">
           <WorkspaceHeader
             sidebarOpen={fitted.tree !== null}
@@ -1513,7 +1561,7 @@ export default function App() {
             titleHint={!creatingIn && session?.title ? session.name : undefined}
             panel={hasDock ? { open: dockOpen, keys: keysOf("panel"), onToggle: () => toggle("dock") } : null}
             inbox={{ open: inboxOpen, keys: keysOf("tickets"), onToggle: () => toggle("inbox") }}
-            atEdge={!(hasDock && dockOpen) && !inboxOpen}
+            atEdge={!inboxOpen}
           >
             {!creatingIn && session?.project && server && !preparing && !gone && (
               <ScriptsControl server={server} project={session.project} onRun={runScript} />
@@ -1565,7 +1613,20 @@ export default function App() {
                 </button>
               </Empty>
             ) : session && server ? (
-              <>
+              // The worktree as a page: its head across the whole of it, then
+              // two columns under it, as a pull request's page has its
+              // conversation and its facts: what is open, in its tabs, and
+              // the panel, in its own, the two strips one row.
+              <div className="session-page">
+                <SessionHero
+                  // What the agent is doing, as the sidebar says it, rather
+                  // than the record's own state.
+                  session={live.find((s) => s.name === session.name) ?? session}
+                  poll={polls[session.name] ?? null}
+                  pull={sessionPull(session, inbox?.pulls ?? [])}
+                  onPull={showPull}
+                />
+                <div className="session-columns">
                 <Tabs
                   server={server}
                   name={session.name}
@@ -1589,7 +1650,6 @@ export default function App() {
                   failure={session.state === "failed" ? session.failure : null}
                   listed={!!shells[session.name] && (session.interface !== "chat" || !!chats[session.name])}
                   usage={polls[session.name]?.usage ?? null}
-                  pull={sessionPull(session, inbox?.pulls ?? [])}
                   onPull={showPull}
                   jump={jump && jump.server === server && jump.session === session.name ? jump : null}
                   onJumped={jumped}
@@ -1698,7 +1758,41 @@ export default function App() {
                       .catch((e) => setError(messageOf(e)));
                   }}
                 />
-              </>
+                {/* Between the editor and the dock, so a drag on it takes width
+                    from the middle and gives it to the right, which is why
+                    this one `grows="left"`. */}
+                {fitted.dock !== null && (
+                  <Split
+                    label="Dock width"
+                    value={fitted.dock}
+                    min={LIMITS.dockWidth.min}
+                    max={widest(LIMITS.dockWidth, fitted.dock)}
+                    reset={DEFAULTS.dockWidth}
+                    grows="left"
+                    onChange={(dockWidth) => resize({ dockWidth })}
+                  />
+                )}
+                <Dock
+                  width={fitted.dock ?? prefs.dockWidth}
+                  open={dockOpen}
+                  server={server}
+                  session={session}
+                  usage={(selected ? polls[selected]?.usage : undefined) ?? null}
+                  listening={(selected ? polls[selected]?.ports : undefined) ?? []}
+                  refreshMs={REFRESH_MS}
+                  onOpenFile={(path) => openTab(session.name, { kind: "file", path })}
+                  onOpenDiff={(path, against: Against, line?: number) =>
+                    openTab(session.name, {
+                      kind: "filediff",
+                      path,
+                      against,
+                      ...(line && { reveal: { line, at: Date.now() } }),
+                    })
+                  }
+                  onPreview={(port, url) => openTab(session.name, { kind: "preview", port, url })}
+                />
+                </div>
+              </div>
             ) : projects.length === 0 ? (
               // A glyph that is the button that fixes it, which is as close as an
               // empty state gets to explaining itself: the mark here and the mark
@@ -1725,43 +1819,6 @@ export default function App() {
             )}
           </div>
           </div>
-          {hasDock && session && server && (
-            <>
-            {/* Between the editor and the dock, so a drag on it takes width
-                from the middle and gives it to the right, which is why
-                this one `grows="left"`. */}
-            {fitted.dock !== null && (
-              <Split
-                label="Dock width"
-                value={fitted.dock}
-                min={LIMITS.dockWidth.min}
-                max={widest(LIMITS.dockWidth, fitted.dock)}
-                reset={DEFAULTS.dockWidth}
-                grows="left"
-                onChange={(dockWidth) => resize({ dockWidth })}
-              />
-            )}
-            <Dock
-              width={fitted.dock ?? prefs.dockWidth}
-              open={dockOpen}
-              server={server}
-              session={session}
-              usage={(selected ? polls[selected]?.usage : undefined) ?? null}
-              listening={(selected ? polls[selected]?.ports : undefined) ?? []}
-              refreshMs={REFRESH_MS}
-              onOpenFile={(path) => openTab(session.name, { kind: "file", path })}
-              onOpenDiff={(path, against: Against, line?: number) =>
-                openTab(session.name, {
-                  kind: "filediff",
-                  path,
-                  against,
-                  ...(line && { reveal: { line, at: Date.now() } }),
-                })
-              }
-              onPreview={(port, url) => openTab(session.name, { kind: "preview", port, url })}
-            />
-            </>
-          )}
         </div>
 
         {screen === "search" && (

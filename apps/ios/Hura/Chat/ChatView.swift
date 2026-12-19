@@ -247,9 +247,9 @@ struct ChatView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
             }
         }
-        // T3 Code's canvas: black in dark, near white in light, with the
-        // cards and your bubble a step up from it.
-        .background(Color.canvas)
+        // Grove's canvas, lit from the top, with the cards and your bubble a
+        // step up from it.
+        .groveCanvas()
         .sheet(item: $following) { f in AgentScreen(chat: chat, id: f.id) }
         .sheet(item: $followingCommand) { f in
             if let tailFile { CommandScreen(chat: chat, id: f.id, tail: tailFile) }
@@ -507,8 +507,9 @@ struct ChatView: View {
         }
     }
 
-    /// Attach, and put what is written aside: T3 Code's stash is a key on the
-    /// desktop, and here one more thing the `+` holds.
+    /// Attach, put what is written aside, and send it later: what the `+`
+    /// holds, as the Claude app's holds its extras, so the line under the
+    /// message keeps room for the model.
     private var attachMenu: some View {
         Menu {
             // Only for a host that keeps them: an older one drops them.
@@ -519,12 +520,17 @@ struct ChatView: View {
             }
             Button("Put Aside", systemImage: "tray.and.arrow.down") { putAside() }
                 .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            // Text only: a file isn't something the server keeps for later.
+            if onSchedule != nil, later == nil, !isShell, branchFrom == nil {
+                Button("Send Later", systemImage: "calendar.badge.clock") { later = .now.addingTimeInterval(60 * 60) }
+                    .disabled(!attached.isEmpty)
+            }
         } label: {
             Image(systemName: "plus")
                 .font(.body.weight(.medium))
                 .foregroundStyle(Color.ink)
-                .frame(width: 32, height: 32)
-                .background(Color.surface2, in: Circle())
+                .frame(width: 36, height: 36)
+                .background(Color.hover, in: Circle())
                 .contentShape(Circle())
         }
         .accessibilityLabel("Attach or put aside")
@@ -548,7 +554,7 @@ struct ChatView: View {
                 Image(systemName: "stop.fill")
                     .font(.caption)
                     .foregroundStyle(.white)
-                    .frame(width: 32, height: 32)
+                    .frame(width: 36, height: 36)
                     .background(Color.stop, in: Circle())
             }
             .accessibilityLabel("Stop Claude")
@@ -599,13 +605,24 @@ struct ChatView: View {
         }
     }
 
-    /// T3 Code's composer: one card of glass over the conversation, with the
-    /// drawer on its top edge, what is attached, the message, and under it
-    /// two lines: attach and send later on the left, the round send or stop
-    /// on the right; and under a hairline the permission mode, the model and
-    /// its effort, and how full the context is.
+    /// Whether the composer is open as a card rather than shut to one line:
+    /// while it is being written in, and whenever there is something in it
+    /// or on it to see.
+    private var composerOpen: Bool {
+        composing || !draft.isEmpty || !attached.isEmpty || later != nil || branchFrom != nil
+            || !suggestions.isEmpty || mention != nil || (stashOpen && !stash.all.isEmpty)
+    }
+
+    /// The composer as Messages and the Claude app have theirs on iOS 26.
+    /// Shut, it is one capsule of glass: attach, the message, and send or
+    /// stop. Open, while writing or with something in it, it is a card with
+    /// the drawer on its top edge, what is attached, the message, and under
+    /// it attach (which holds send later), the model and the mode as pills,
+    /// how full the context is, and send. The field is one view in both, so it keeps the
+    /// keyboard as the card opens around it.
     private var composer: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let open = composerOpen
+        return VStack(alignment: .leading, spacing: 0) {
             drawer
             if branchFrom != nil {
                 ComposerBar(glyph: .edit, text: "Editing an earlier message: sending starts a new conversation from there.") {
@@ -618,6 +635,8 @@ struct ChatView: View {
             }
             modeNote
             if let at = later { scheduleLine(at) }
+            HStack(alignment: .bottom, spacing: 8) {
+                if !open { attachMenu }
             TextField(later == nil ? "Message Claude" : "Message for later", text: $draft, axis: .vertical)
                 .lineLimit(1...6)
                 // A `!` command is code, and set as code.
@@ -643,49 +662,40 @@ struct ChatView: View {
                         justSent = nil
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-                .padding(.bottom, 10)
-            // Two lines under the message, as one was too many things to
-            // fit: what to do with it -- attach, later, send -- where the
-            // thumb is, and under a hairline what the conversation is set to
-            // and how full it is, which is read more than it is changed.
-            HStack(spacing: 4) {
-                attachMenu
-                // Text only: a file isn't something the server keeps for later.
-                if onSchedule != nil, later == nil, attached.isEmpty, !isShell, branchFrom == nil {
-                    Button { later = .now.addingTimeInterval(60 * 60) } label: {
-                        Image(systemName: "calendar.badge.clock")
-                            .font(.body)
-                            .foregroundStyle(Color.dim)
-                            .frame(width: 32, height: 32)
+                // Level with the round buttons beside it when shut, and the
+                // card's text inset when open.
+                .padding(.vertical, open ? 0 : 7)
+                .padding(.leading, open ? 8 : 4)
+                if !open { sendButton }
+            }
+            .buttonStyle(.plain)
+            .padding(open ? EdgeInsets(top: 14, leading: 8, bottom: 10, trailing: 16) : EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+            if open {
+                HStack(spacing: 6) {
+                    attachMenu
+                    ModelMenu(chat: chat, agent: agent)
+                    ModeMenu(chat: chat)
+                    Spacer(minLength: 0)
+                    if chat.status == "compacting" {
+                        Text("compacting").font(.caption).foregroundStyle(Color.dim).lineLimit(1)
                     }
-                    .accessibilityLabel("Send later")
+                    if chat.loaded {
+                        ContextRing(percentage: chat.contextPercentage, size: chat.contextSize, usage: usage)
+                    }
+                    sendButton
                 }
-                Spacer(minLength: 0)
-                if chat.status == "compacting" {
-                    Text("compacting").font(.caption).foregroundStyle(Color.dim).lineLimit(1)
-                }
-                sendButton
+                .buttonStyle(.plain)
+                .padding(.horizontal, 8)
+                .padding(.bottom, 8)
+                .transition(.opacity)
             }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 8)
-            .padding(.bottom, 8)
-            Divider().overlay(Color.line)
-            HStack(spacing: 2) {
-                ModeMenu(chat: chat)
-                ModelMenu(chat: chat, agent: agent)
-                Spacer(minLength: 0)
-                if chat.loaded {
-                    ContextRing(percentage: chat.contextPercentage, size: chat.contextSize, usage: usage)
-                }
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 6)
         }
-        .clipShape(RoundedRectangle(cornerRadius: Radius.composer, style: .continuous))
-        .glass(in: RoundedRectangle(cornerRadius: Radius.composer, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radius.composer, style: .continuous)
+        .animation(.smooth(duration: 0.25), value: open)
+        // 26 round: shut, half of its 52 points, so a capsule; open, the
+        // card's corners.
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .glass(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous)
             .strokeBorder(isShell ? Color.accentColor : .clear, lineWidth: 1))
         .padding(.horizontal, 12)
         .disabled(chat.phase != .live)
@@ -893,7 +903,7 @@ struct ChatView: View {
     }
 }
 
-/// The composer's round button, T3 Code's: a glyph on a filled circle.
+/// The composer's round button: a glyph on a filled circle.
 private struct Round: View {
     let symbol: String
     let fill: Color
@@ -902,8 +912,8 @@ private struct Round: View {
     var body: some View {
         Image(systemName: symbol)
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.white)
-            .frame(width: 32, height: 32)
+            .foregroundStyle(Color.accentInk)
+            .frame(width: 36, height: 36)
             .background(fill, in: Circle())
             .opacity(dim ? 0.4 : 1)
     }
@@ -1098,15 +1108,16 @@ private struct ModeMenu: View {
     }
 }
 
-/// A control in the composer's line, as T3 Code's ghost button: no fill of
-/// its own on the card.
+/// A control in the composer's line: a pill, as the Claude app draws its
+/// model, a faint fill on the glass.
 private struct Chip: ViewModifier {
     func body(content: Content) -> some View {
         content
             .font(.subheadline)
             .lineLimit(1)
-            .padding(.horizontal, 8)
-            .frame(height: 32)
+            .padding(.horizontal, 12)
+            .frame(height: 36)
+            .background(Color.hover, in: Capsule())
             .contentShape(Capsule())
     }
 }

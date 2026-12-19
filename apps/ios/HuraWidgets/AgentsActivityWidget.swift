@@ -4,12 +4,14 @@ import HuraKit
 import SwiftUI
 import WidgetKit
 
-/// Every session on the Lock Screen and in the Dynamic Island as one activity,
-/// laid out as T3 Code's is (github.com/pingdotgg/t3code, MIT;
-/// `apps/mobile/src/widgets/AgentActivity.tsx`): how many agents are working
-/// and how many need you, over a row for each, the ones waiting on you first.
-/// hura keeps one thing T3 Code's doesn't have: Allow and Deny, for the row
-/// waiting on a permission.
+/// Every session on the Lock Screen, in the Dynamic Island, on CarPlay's
+/// dashboard and in the Watch's Smart Stack as one activity: how many agents
+/// are working and how many need you, over a row for each, the ones waiting
+/// on you first, each row as the desktop's sidebar and the app's list draw a
+/// session: its state as a dot in its colour, its title, and the state's word.
+/// Allow and Deny, for the row waiting on a permission, where there is room
+/// to answer: not on CarPlay, which shows the session that matters and its
+/// state, and is answered from the phone.
 ///
 /// Each row's text comes sealed, as a notification's does, and is opened here
 /// with its own server's key.
@@ -17,7 +19,7 @@ struct AgentsActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: AgentsActivityAttributes.self) { context in
             let shown = AgentsShown(context.state, stale: context.isStale)
-            AgentsBanner(shown: shown)
+            AgentsContent(shown: shown)
                 .activityBackgroundTint(AgentsShown.background)
                 .activitySystemActionForegroundColor(.primary)
                 .widgetURL(shown.link)
@@ -45,8 +47,8 @@ struct AgentsActivityWidget: Widget {
             } compactLeading: {
                 Mark(size: 14)
             } compactTrailing: {
-                // While agents only work, a glyph and no count, as T3 Code's:
-                // words only for something to look at.
+                // While agents only work, the dot and no count: words only
+                // for something to look at.
                 if let word = shown.compactWord {
                     Text(word)
                         .font(.system(size: 11, weight: .semibold))
@@ -54,13 +56,13 @@ struct AgentsActivityWidget: Widget {
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
                 } else {
-                    PhaseSymbol(phase: shown.hero?.phase ?? .working, size: 14)
-                        .padding(.trailing, 2)
+                    StateDot(phase: shown.hero?.phase ?? .working, stale: shown.stale, size: 8)
+                        .padding(.trailing, 4)
                         .accessibilityLabel(shown.headline)
                 }
             } minimal: {
                 if let hero = shown.hero {
-                    PhaseSymbol(phase: hero.phase, size: 13)
+                    StateDot(phase: hero.phase, stale: hero.stale, size: 8)
                 } else {
                     Mark(size: 11)
                 }
@@ -68,6 +70,78 @@ struct AgentsActivityWidget: Widget {
             .widgetURL(shown.link)
             .keylineTint(shown.heroTint)
         }
+        // On CarPlay's dashboard and the Watch's Smart Stack too, as the
+        // `.small` family (`AgentsContent`).
+        .supplementalActivityFamilies([.small, .medium])
+    }
+}
+
+/// The Lock Screen's banner, or on CarPlay and the Watch the small one.
+struct AgentsContent: View {
+    let shown: AgentsShown
+    @Environment(\.activityFamily) private var family
+
+    var body: some View {
+        switch family {
+        case .small: AgentsSmall(shown: shown)
+        default: AgentsBanner(shown: shown)
+        }
+    }
+}
+
+/// CarPlay's dashboard and the Watch's Smart Stack: the counts, and the
+/// session that matters (the first waiting on you, or failed, or working),
+/// big enough to read at a glance from a car's seat. No buttons: a
+/// permission is answered on the phone.
+struct AgentsSmall: View {
+    let shown: AgentsShown
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Mark(size: 13)
+                Text(heading)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            if let hero = shown.hero {
+                HStack(alignment: .top, spacing: 7) {
+                    StateDot(phase: hero.phase, stale: hero.stale, size: 8)
+                        .padding(.top, 1)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(hero.title)
+                            .font(.system(size: 14, weight: .semibold))
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(hero.status)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(PhaseTint.of(hero.phase, stale: hero.stale))
+                            .lineLimit(1)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    /// What the session under it doesn't say: how many others work, or how
+    /// it all ended, so the card's two lines never repeat each other.
+    private var heading: String {
+        let state = shown.state
+        if shown.stale && !state.allDone { return "Out of date" }
+        if state.allDone {
+            // The session under it says it failed; the heading, what else.
+            if state.failed > 0 { return state.rows.count > 1 ? "+\(state.rows.count - 1) more" : "hura" }
+            return "All done"
+        }
+        let waitingHero = shown.hero.map { $0.phase.isWaiting } ?? false
+        let others = waitingHero ? state.working : state.active - 1
+        if others <= 0 { return state.waiting > 1 ? "\(state.waiting) need you" : "hura" }
+        return waitingHero ? "\(others) working" : "+\(others) more"
     }
 }
 
@@ -142,7 +216,7 @@ struct AgentsBanner: View {
     let shown: AgentsShown
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 7) {
             ZStack {
                 HStack(spacing: 0) {
                     Mark(size: 13)
@@ -157,7 +231,7 @@ struct AgentsBanner: View {
                         Text("·").font(.system(size: 13)).foregroundStyle(.secondary)
                         Text(attention)
                             .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(shown.heroTint)
+                            .foregroundStyle(PhaseTint.of(.permission, stale: false))
                             .lineLimit(1)
                     }
                 }
@@ -170,12 +244,14 @@ struct AgentsBanner: View {
     }
 }
 
-/// A session as one line: its title, its project, and its status in its tint.
+/// A session as one line, as the sidebar's row: its state as a dot, its
+/// title, its project, and the state's word in its colour.
 struct AgentLine: View {
     let row: AgentsShown.Row
 
     var body: some View {
-        HStack(alignment: .center, spacing: 7) {
+        HStack(alignment: .center, spacing: 8) {
+            StateDot(phase: row.phase, stale: row.stale, size: 8)
             Text(row.title)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.primary)
@@ -200,23 +276,27 @@ struct AgentAnswers: View {
 
     var body: some View {
         if let row, let ask = row.askID {
+            // Allow as the app's primary, cream on the dark (deep green on
+            // the light) with its ink; Deny quieter, coral on a tint of it.
             HStack(spacing: 10) {
                 Button(intent: DenyIntent(serverID: row.serverID, session: row.session, askID: ask)) {
                     Label("Deny", systemImage: "xmark")
                         .font(.footnote.weight(.semibold))
                         .frame(maxWidth: .infinity)
                 }
+                .buttonStyle(.bordered)
                 .tint(PhaseTint.of(.failed, stale: false))
                 if row.readable {
                     Button(intent: AllowIntent(serverID: row.serverID, session: row.session, askID: ask)) {
                         Label("Allow", systemImage: "checkmark")
                             .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Grove.accentInk)
                             .frame(maxWidth: .infinity)
                     }
-                    .tint(PhaseTint.of(.done, stale: false))
+                    .buttonStyle(.borderedProminent)
+                    .tint(Grove.accent)
                 }
             }
-            .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
         }
     }
@@ -235,51 +315,59 @@ struct Mark: View {
     }
 }
 
-/// A phase as T3 Code's activity marks it, in SF Symbols.
-struct PhaseSymbol: View {
+/// A session's state as the app's list and the desktop's sidebar mark it: a
+/// dot in its colour, ringed while it works or waits on you; plain when it
+/// failed or finished; hollow when it ended or is out of date.
+struct StateDot: View {
     let phase: SessionPhase
+    let stale: Bool
     let size: CGFloat
 
     var body: some View {
-        Image(systemName: name)
-            .resizable()
-            .scaledToFit()
-            .frame(width: size, height: size)
-            .foregroundStyle(PhaseTint.of(phase, stale: false))
-            .accessibilityLabel(phase.status)
-    }
-
-    private var name: String {
-        switch phase {
-        // The shapes the app and the desktop mark them with: a shield for a
-        // permission, a speech bubble for a question or a plan.
-        case .permission: "exclamationmark.shield.fill"
-        case .input: "questionmark.bubble.fill"
-        case .failed: "xmark.octagon.fill"
-        case .done: "checkmark.circle.fill"
-        case .ended: "clock.arrow.circlepath"
-        // T3 Code's Working, which the list's working rows match.
-        case .working: "circle.dashed"
+        let tint = PhaseTint.of(phase, stale: stale)
+        Group {
+            if stale || phase == .ended {
+                Circle().strokeBorder(tint, lineWidth: 1.5)
+            } else {
+                Circle()
+                    .fill(tint)
+                    .background {
+                        if !phase.isOver {
+                            Circle().fill(tint.opacity(0.25)).padding(-size * 0.4)
+                        }
+                    }
+            }
         }
+        .frame(width: size, height: size)
+        .padding(size * 0.4)
+        .accessibilityLabel(phase.status)
     }
 }
 
-/// T3 Code's activity tints: the light ones where the activity is drawn light,
-/// the pale ones on the dark material iPhone uses; plain secondary when out of
-/// date; and the system's own colour where the activity is drawn in one
-/// (StandBy at night, an accented Lock Screen).
+/// The app's accent and what is drawn on it, for Allow: cream with
+/// green-black in dark, deep green with cream in light (`Theme.swift`).
+enum Grove {
+    static let accent = Color(UIColor { $0.userInterfaceStyle == .light ? UIColor(red: 0.114, green: 0.294, blue: 0.212, alpha: 1) : UIColor(red: 0.914, green: 0.839, blue: 0.690, alpha: 1) })
+    static let accentInk = Color(UIColor { $0.userInterfaceStyle == .light ? UIColor(red: 0.965, green: 0.925, blue: 0.847, alpha: 1) : UIColor(red: 0.043, green: 0.090, blue: 0.067, alpha: 1) })
+}
+
+/// The app's states in Grove's colours (`Theme.swift`): the deeper ones where
+/// the activity is drawn light, the brighter ones on the dark material iPhone
+/// uses; waiting on you, for a permission or an answer, in amber; plain
+/// secondary when out of date; and the system's own colour where the activity
+/// is drawn in one (StandBy at night, an accented Lock Screen).
 enum PhaseTint {
     static func of(_ phase: SessionPhase, stale: Bool) -> Color {
         if stale { return .secondary }
         return Color(UIColor { traits in
             let light = traits.userInterfaceStyle == .light
             let hex: UInt32 = switch phase {
-            case .permission: light ? 0xD97706 : 0xFCD34D
-            case .input: light ? 0x4F46E5 : 0xA5B4FC
-            case .failed: light ? 0xDC2626 : 0xFCA5A5
-            case .done: light ? 0x059669 : 0x6EE7B7
-            case .ended: light ? 0x71717B : 0xA1A1A1
-            case .working: light ? 0x0284C7 : 0x7DD3FC
+            case .permission: light ? 0xA86200 : 0xF0B45A
+            case .input: light ? 0xA86200 : 0xF0B45A
+            case .failed: light ? 0xC03A2B : 0xFF7B6B
+            case .done: light ? 0x1D7A4B : 0x7BD69F
+            case .ended: light ? 0x636D63 : 0xA09E8F
+            case .working: light ? 0x1F6FB0 : 0x8AD8FF
             }
             return UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
                            blue: CGFloat(hex & 0xFF) / 255, alpha: 1)

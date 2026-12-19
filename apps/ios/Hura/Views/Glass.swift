@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Liquid Glass where the system has it, and a material in its shape where it
-/// doesn't: the app still runs on iOS 17, whose controls are flat.
+/// doesn't: before iOS 26 the system's controls are flat.
 extension View {
     /// Glass behind the view, in `shape`. An interactive one answers a touch
     /// as the system's own glass buttons do.
@@ -29,6 +29,31 @@ extension View {
             safeAreaBar(edge: edge, spacing: 0, content: content)
         } else {
             safeAreaInset(edge: edge, spacing: 0, content: content)
+        }
+    }
+}
+
+extension View {
+    /// A tab bar that folds away as the content scrolls down, where the
+    /// system's glass bar can.
+    @ViewBuilder
+    func minimizingTabBar() -> some View {
+        if #available(iOS 26, *) {
+            tabBarMinimizeBehavior(.onScrollDown)
+        } else {
+            self
+        }
+    }
+
+    /// The one button that goes ahead: filled with the accent, as glass
+    /// where the system has it, and its label in the accent's ink, since the
+    /// accent is cream in dark and the system's white would not read on it.
+    @ViewBuilder
+    func prominentButton() -> some View {
+        if #available(iOS 26, *) {
+            buttonStyle(.glassProminent).foregroundStyle(Color.accentInk)
+        } else {
+            buttonStyle(.borderedProminent).foregroundStyle(Color.accentInk)
         }
     }
 }

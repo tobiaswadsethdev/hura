@@ -141,7 +141,7 @@ struct TicketView: View {
                             // Red by tint rather than `role: .destructive`,
                             // which takes the row out before the dialog asks.
                             Button("Delete", systemImage: "trash") { deleting = c }.tint(Color.bad)
-                            Button("Edit", systemImage: "pencil") { rewriting = c }.tint(Color.accentColor)
+                            Button("Edit", systemImage: "pencil") { rewriting = c }.tint(Color.accentFill)
                         }
                     }
                     // The same, where a long press finds it, as on a pull
