@@ -1309,29 +1309,42 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 .git-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 22px;
+  gap: 8px;
+  min-height: 28px;
 }
-.git-branch-glyph { color: var(--dim); }
+.git-branch-glyph { flex: none; width: 15px; height: 15px; color: var(--dim); }
 .git .branch {
   color: var(--text);
-  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
   font-size: 13px;
+  font-weight: 500;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.git-ops { display: flex; align-items: center; gap: 2px; margin-left: auto; flex: none; }
-.git-ops .quiet-icon { width: 24px; height: 24px; }
+/* The remote's four, one group: a pill round them, as the composer's
+   controls are, rather than four loose glyphs. */
+.git-ops {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  margin-left: auto;
+  flex: none;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+}
+.git-ops .quiet-icon { width: 26px; height: 24px; border-radius: 999px; }
 .git-ops .quiet-icon:disabled { color: var(--dimmer); cursor: default; background: none; }
 /* Where the branch goes, and how far apart the two are: the ports pane's
    `→ localhost:5173 · 3 open`, said of a remote. */
 .git-sync {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 2px 0 12px 20px;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0 14px 23px;
   color: var(--dim);
   font-size: 11px;
   white-space: nowrap;
@@ -1342,11 +1355,23 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
   text-overflow: ellipsis;
   font-family: var(--font-mono);
 }
-.git-sync .ahead { color: var(--ok); }
-.git-sync .behind { color: var(--working); }
+/* How far apart, as chips in the state's colour (docs/design: a chip, never
+   a stripe): ahead is yours to push, behind is theirs to pull. */
+.git-sync .ahead, .git-sync .behind, .git-sync .even, .git-sync .none {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.git-sync .ahead { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.git-sync .behind { color: var(--working); background: color-mix(in srgb, var(--working) 14%, transparent); }
+.git-sync .even { color: var(--dim); background: rgb(var(--fg) / 0.05); font-weight: 500; }
 /* Never pushed is not the same as in sync, which is why pushing says
    "publish" rather than nothing. */
-.git-sync .none { color: var(--attention); }
+.git-sync .none { color: var(--attention); background: color-mix(in srgb, var(--attention) 14%, transparent); }
 
 /* What git said back. Sunken and monospace: it is output, not a message the
    window composed. */
@@ -1369,20 +1394,38 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
    rather than stretched across the pane -- a full-width grey slab was the
    loudest thing in the dock while it was disabled, which is most of the
    time. */
-.commit { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; padding: 0 0 6px; }
+/* One card, as the chat's composer is: the message with no box of its own,
+   and the button inside the card at its foot. */
+.commit {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  margin: 0 0 8px;
+  padding: 8px 8px 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  transition: border-color 150ms;
+}
+.commit:focus-within { border-color: var(--line-strong); }
 .commit textarea {
   align-self: stretch;
-  background: var(--sunken);
+  min-height: 40px;
+  background: none;
   color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  padding: 6px 8px;
+  border: none;
+  outline: none;
+  padding: 2px 0;
   font: inherit;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  resize: vertical;
+  font-size: 13px;
+  line-height: 1.5;
+  resize: none;
+  field-sizing: content;
+  max-height: 160px;
 }
-.commit .go { padding: 4px 10px 4px 8px; }
+.commit textarea::placeholder { color: var(--dimmer); }
+.commit .go { height: 28px; padding: 0 12px 0 10px; border-radius: 999px; }
 .commit .go .n {
   font-variant-numeric: tabular-nums;
   font-weight: 500;
@@ -1410,6 +1453,8 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
   font: inherit;
   font-size: 11px;
   font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   cursor: pointer;
 }
 .changes .section-toggle:hover { color: var(--text); }
@@ -1453,18 +1498,23 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 }
 .change.dir .label { color: var(--text); }
 .change.deleted .label { text-decoration: line-through; color: var(--dim); }
+/* The change as a letter in a chip of its colour, in a column of its own. */
 .change .mark {
-  width: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
   flex: none;
-  margin-right: 6px;
-  text-align: center;
+  margin-right: 4px;
+  border-radius: 5px;
   font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 10.5px;
+  font-weight: 700;
 }
-.change .mark.added, .change .mark.untracked { color: var(--ok); }
-.change .mark.modified, .change .mark.renamed { color: var(--working); }
-.change .mark.deleted, .change .mark.conflicted { color: var(--bad); }
+.change .mark.added, .change .mark.untracked { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.change .mark.modified, .change .mark.renamed { color: var(--working); background: color-mix(in srgb, var(--working) 14%, transparent); }
+.change .mark.deleted, .change .mark.conflicted { color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
 /* One action per row, revealed with the row. The same collapse the project
    header uses, and for the same reason: a stage button on forty rows is forty
    things to read past. */

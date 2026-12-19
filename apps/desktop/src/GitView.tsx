@@ -231,9 +231,17 @@ export function GitView({
             <span className="upstream" title={status.upstream}>
               → {status.upstream}
             </span>
-            {status.ahead > 0 && <span className="ahead">{status.ahead} ahead</span>}
-            {status.behind > 0 && <span className="behind">{status.behind} behind</span>}
-            {status.ahead === 0 && status.behind === 0 && <span>in sync</span>}
+            {status.ahead > 0 && (
+              <span className="ahead" title={`${status.ahead} to push`}>
+                ↑ {status.ahead}
+              </span>
+            )}
+            {status.behind > 0 && (
+              <span className="behind" title={`${status.behind} to pull`}>
+                ↓ {status.behind}
+              </span>
+            )}
+            {status.ahead === 0 && status.behind === 0 && <span className="even">In sync</span>}
           </>
         ) : (
           // Never pushed is not the same as in sync, and the publish glyph
