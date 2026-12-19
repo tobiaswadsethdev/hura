@@ -20,6 +20,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { scrolledByHand } from "./byHand";
 import { Chevron, Chosen } from "./icons";
 
 export type Option = {
@@ -146,10 +147,11 @@ function List({
     // Only a scroll that carries the trigger with it: the list is placed once,
     // and would be left hanging where the trigger was. Others leave it be --
     // the chat log keeps itself at the bottom while a reply comes in, and that
-    // closed the composer's lists under the pointer at every step.
+    // closed the composer's lists under the pointer at every step -- and only
+    // one of yours, not the log carrying a row's list as it keeps up.
     const scrolled = (e: Event) => {
       const t = e.target as Node;
-      if (!ref.current?.contains(t) && t.contains(anchor)) onClose(false);
+      if (!ref.current?.contains(t) && t.contains(anchor) && scrolledByHand()) onClose(false);
     };
     const gone = () => onClose(false);
     window.addEventListener("mousedown", away, true);

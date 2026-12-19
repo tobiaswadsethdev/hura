@@ -11,7 +11,7 @@
 //
 // One menu for the whole window, held by a provider, so opening a second
 // closes the first and there is one set of rules for closing: a click
-// elsewhere, Escape, a scroll, the window losing focus. A hook hands out the
+// elsewhere, Escape, a scroll of yours, the window losing focus. A hook hands out the
 // props a row spreads onto itself, which is the whole of what a caller writes.
 //
 // The keyboard is not an afterthought. The Menu key and Shift+F10 open it from
@@ -30,6 +30,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { scrolledByHand } from "./byHand";
 import { Chosen } from "./icons";
 
 /// One line of a menu.
@@ -238,15 +239,19 @@ function Menu({ x, y, up, items, from, keyboard, button, onClose }: Open & { onC
       close(false);
     };
     const gone = () => close(false);
+    // A scroll of yours, not the conversation keeping up with a reply: that
+    // closed the menu at every new line (see `byHand.ts`). The menu stays
+    // where it opened, and what it acts on is the row it opened from.
+    const scrolled = () => scrolledByHand() && close(false);
     window.addEventListener("mousedown", away, true);
     window.addEventListener("contextmenu", away, true);
-    window.addEventListener("scroll", gone, true);
+    window.addEventListener("scroll", scrolled, true);
     window.addEventListener("resize", gone);
     window.addEventListener("blur", gone);
     return () => {
       window.removeEventListener("mousedown", away, true);
       window.removeEventListener("contextmenu", away, true);
-      window.removeEventListener("scroll", gone, true);
+      window.removeEventListener("scroll", scrolled, true);
       window.removeEventListener("resize", gone);
       window.removeEventListener("blur", gone);
     };

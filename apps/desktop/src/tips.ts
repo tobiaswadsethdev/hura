@@ -13,6 +13,8 @@
 // first opens, and none for the next while one has just closed, so running
 // the pointer along a row of icons reads each at once.
 
+import { scrolledByHand } from "./byHand";
+
 const OPEN_MS = 600;
 const WARM_MS = 400;
 const GAP = 4;
@@ -134,10 +136,20 @@ export function installTooltips() {
     },
     true,
   );
-  // Whatever is done next puts it away: a press, a key, a scroll.
+  // Whatever is done next puts it away: a press, a key, the wheel.
   for (const kind of ["pointerdown", "keydown", "wheel"] as const) {
     document.addEventListener(kind, hide, true);
   }
-  window.addEventListener("scroll", hide, true);
+  // A scroll of yours puts it away; the window scrolling itself -- the
+  // conversation keeping up with a reply -- carries the control, and the
+  // tip goes with it (see `byHand.ts`).
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (scrolledByHand()) hide();
+      else if (tip.hasAttribute("data-open")) show();
+    },
+    true,
+  );
   window.addEventListener("blur", hide);
 }

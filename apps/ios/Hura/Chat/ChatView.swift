@@ -250,9 +250,12 @@ struct ChatView: View {
         // Grove's canvas, lit from the top, with the cards and your bubble a
         // step up from it.
         .groveCanvas()
-        .sheet(item: $following) { f in AgentScreen(chat: chat, id: f.id) }
+        // A picture tapped in a row opens from here, so it stays open as
+        // the rows are drawn again; a subagent's screen opens its own.
+        .picturesOpenHere()
+        .sheet(item: $following) { f in AgentScreen(chat: chat, id: f.id).picturesOpenHere() }
         .sheet(item: $followingCommand) { f in
-            if let tailFile { CommandScreen(chat: chat, id: f.id, tail: tailFile) }
+            if let tailFile { CommandScreen(chat: chat, id: f.id, tail: tailFile).picturesOpenHere() }
         }
         .alert("Couldn't do that", isPresented: Binding(get: { chat.error != nil }, set: { if !$0 { chat.error = nil } })) {
             Button("OK") { chat.error = nil }
