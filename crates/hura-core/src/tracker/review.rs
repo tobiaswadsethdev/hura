@@ -1131,6 +1131,7 @@ mod tests {
             relation,
             review_requested: false,
             author: "Someone".into(),
+            author_avatar: None,
             branch: "b".into(),
             base: "main".into(),
             draft: false,

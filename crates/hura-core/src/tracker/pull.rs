@@ -116,6 +116,7 @@ impl PullDetail {
                 .as_ref()
                 .map(|p| p.name.clone())
                 .unwrap_or_default(),
+            author_avatar: self.author.as_ref().and_then(|p| p.avatar.clone()),
             branch: self.branch.clone(),
             base: self.base.clone(),
             draft: self.draft,

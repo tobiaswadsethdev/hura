@@ -811,7 +811,7 @@ macro_rules! github_pull_fragment {
         r#"fragment pull on PullRequest {
   number title url isDraft updatedAt headRefName baseRefName mergeable reviewDecision
   isCrossRepository
-  author { login }
+  author { login avatarUrl(size: 64) }
   repository { nameWithOwner }
   comments { totalCount }
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }

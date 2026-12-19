@@ -222,6 +222,9 @@ public struct PullRequestSummary: Codable, Equatable, Identifiable, Hashable, Se
     public var relation: String
     public var reviewRequested: Bool
     public var author: String
+    /// Their picture's address, for hura cloud to read: never loaded from
+    /// the phone. Missing from a hura cloud from before there was one.
+    public var authorAvatar: String? = nil
     public var branch: String
     public var base: String
     public var draft: Bool
@@ -242,6 +245,7 @@ public struct PullRequestSummary: Codable, Equatable, Identifiable, Hashable, Se
              review, comments, updated, ticket
         case repoURL = "repo_url"
         case reviewRequested = "review_requested"
+        case authorAvatar = "author_avatar"
     }
 }
 

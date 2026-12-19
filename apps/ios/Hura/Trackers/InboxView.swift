@@ -339,6 +339,37 @@ struct TicketRow: View {
 /// on one line and its age; and under them its number and where its reviews
 /// stand as a word in that colour, then the marks in fixed places: the
 /// worktree on it, conflicts, the checks, the comments.
+/// Who opened a pull request: their picture, read through its tracker as
+/// the pull request's own screen reads it, and their initials until then and
+/// where there is none.
+private struct AuthorCircle: View {
+    let name: String
+    let avatar: String?
+    let tracker: String
+    @Environment(TrackersModel.self) private var trackers
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Text(initials(name))
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.dim)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.surface2)
+            }
+        }
+        .frame(width: 30, height: 30)
+        .clipShape(Circle())
+        .task(id: avatar.map(TrackerCore.avatarKey)) {
+            guard let avatar, let stored = trackers.tracker(named: tracker) else { return }
+            if let read = await PersonPictures.image(stored, url: avatar) { image = read }
+        }
+    }
+}
+
 struct PullRow: View {
     let pull: PullRequestSummary
     let session: String?
@@ -346,11 +377,7 @@ struct PullRow: View {
     var body: some View {
         InboxLine(
             lead: {
-                Text(initials(pull.author))
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.dim)
-                    .frame(width: 30, height: 30)
-                    .background(Color.surface2, in: Circle())
+                AuthorCircle(name: pull.author, avatar: pull.authorAvatar, tracker: pull.tracker)
                     .overlay(alignment: .bottomTrailing) {
                         Image(glyph: .pullRequest)
                             .font(.system(size: 9, weight: .bold))

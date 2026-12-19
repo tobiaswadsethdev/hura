@@ -951,7 +951,8 @@ def pull(n, title, review, hours, checks="passing", verdict=None, draft=False, c
     return {"tracker": "github", "kind": "git-hub", "id": str(n), "key": f"#{n}", "title": title,
             "url": f"https://github.com/acme/storefront/pull/{n}", "repo": "acme/storefront",
             "repo_url": "https://github.com/acme/storefront.git", "relation": "assigned" if review else "created",
-            "review_requested": review, "author": "sam" if review else "tobias", "branch": branch or f"feature/{n}",
+            "review_requested": review, "author": "sam" if review else "tobias",
+            "author_avatar": f"https://avatars.githubusercontent.com/u/{102 if review else 101}?s=64&v=4", "branch": branch or f"feature/{n}",
             "base": "main", "draft": draft, "fork": False, "conflicts": conflicts, "checks": checks,
             "review": verdict, "comments": comments, "updated": iso(hours)}
 inbox = {

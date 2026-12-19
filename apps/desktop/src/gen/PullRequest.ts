@@ -44,6 +44,13 @@ review_requested: boolean,
  */
 author: string, 
 /**
+ * Their picture, as [`Person::avatar`] has one: an address for
+ * [`avatar`](super::avatar) to read, never one for a client to load.
+ *
+ * [`Person::avatar`]: super::IssuePerson::avatar
+ */
+author_avatar?: string, 
+/**
  * The branch it merges from, without `refs/heads/`. A worktree working on
  * the same branch is the one the pull request came from.
  */

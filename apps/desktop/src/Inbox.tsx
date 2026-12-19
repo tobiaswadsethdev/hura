@@ -37,7 +37,7 @@
 import { Fragment, useMemo, useRef, useState } from "react";
 
 import { messageOf } from "./api";
-import { Avatar } from "./Avatar";
+import { Avatar, PeopleFrom } from "./Avatar";
 import { useButtonMenu, useContextMenu, copy, type MenuItem } from "./ContextMenu";
 import { Empty } from "./Empty";
 import type { ConfiguredTracker } from "./gen/ConfiguredTracker";
@@ -666,7 +666,13 @@ function PullRow({
           the title on one line and its age; and under them one sentence,
           where a state is a word in its colour rather than a pill. */}
       <span className="inbox-lead person" aria-hidden>
-        <Avatar name={pull.author || "?"} title={pull.author ? `By ${pull.author}` : undefined} />
+        <PeopleFrom.Provider value={pull.tracker}>
+          <Avatar
+            name={pull.author || "?"}
+            url={pull.author_avatar}
+            title={pull.author ? `By ${pull.author}` : undefined}
+          />
+        </PeopleFrom.Provider>
         <Mark className={`inbox-lead-mark ${pull.draft ? "is-dim" : "is-ok"}`} />
       </span>
       <p className="inbox-row-title">{pull.title}</p>
