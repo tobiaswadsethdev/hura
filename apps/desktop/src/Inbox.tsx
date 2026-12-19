@@ -657,7 +657,7 @@ function PullRow({
           the title on one line and its age; and under them one sentence,
           where a state is a word in its colour rather than a pill. */}
       <span className="inbox-lead person" aria-hidden>
-        <Avatar name={pull.author || "?"} />
+        <Avatar name={pull.author || "?"} title={pull.author ? `By ${pull.author}` : undefined} />
         <Mark className={`inbox-lead-mark ${pull.draft ? "is-dim" : "is-ok"}`} />
       </span>
       <p className="inbox-row-title">{pull.title}</p>
@@ -672,10 +672,10 @@ function PullRow({
       <div className="inbox-line">
         <Said
           parts={[
-            <span key="key" className="inbox-gives">
-              {/* Yours, you know you wrote; another's, by whom. */}
-              {pull.relation !== "created" && pull.author ? `${pull.author} · ` : ""}
-              <span className="inbox-key">{pull.key}</span>
+            // Who it is from is the picture leading the row, named by its
+            // tooltip: a login like `tobias-wadseth` left no room on the line.
+            <span key="key" className="inbox-key inbox-gives">
+              {pull.key}
             </span>,
             review && (
               <b key="review" className={review.tone} title={review.said}>
