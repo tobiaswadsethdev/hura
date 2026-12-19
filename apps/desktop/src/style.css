@@ -4128,6 +4128,11 @@ p.chat-quiet { margin: 0; font-size: 12px; }
   box-shadow: 0 0 0 1px var(--line-strong), 0 10px 30px -18px rgb(60 40 10 / 0.3);
 }
 .chat-box > .chat-questions { border-bottom: 1px solid var(--line); cursor: default; }
+/* A section that scrolls inside the card keeps its scrollbar clear of the
+   card's corners, which otherwise cut the top of the thumb off: the track
+   starts below the 22 pixel curve. The tray's, likewise, inside its own. */
+.chat-box > .chat-questions::-webkit-scrollbar-track { margin-block: 18px 4px; }
+.chat-work-tray::-webkit-scrollbar-track { margin-block: 10px; }
 .chat-box > .chat-branching { margin: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
 .chat-field { position: relative; font-size: 14px; line-height: 1.625; }
 .chat-box textarea {
