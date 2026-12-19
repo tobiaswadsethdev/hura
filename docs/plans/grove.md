@@ -98,6 +98,11 @@ of the window can grow into it.
   buttons over one (a bar's scroll edge dims the whole width), and no
   segmented control, since the pull request reads as one form with its
   files and commits a tap away.
+  *The composer,* after Messages and the Claude app: shut, one capsule of
+  glass (attach, the message, send or stop); open while writing or with
+  anything in it, a card growing with the message, with attach, the model
+  and the mode as pills, the context and send under it. Send Later moved
+  into the `+` menu with Put Aside, so the model keeps its effort.
 - [ ] **6. The rest,** screen by screen in both themes on both apps:
   settings, the create forms, dialogs, empty states, the widgets and the
   notification's look.
