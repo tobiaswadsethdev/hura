@@ -4066,17 +4066,21 @@ p.chat-quiet { margin: 0; font-size: 12px; }
   font-size: 11px;
 }
 .chat-divider::before, .chat-divider::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
-/* A turn under way with nothing folded yet: T3 Code's "Working for" line,
-   quiet, with the clock and a hairline under it. */
+/* A turn under way with nothing folded yet: the "Working for" line, quiet,
+   with the clock; a subagent's says what it is running, a small spinner in
+   the working blue before it, on the text's middle. No rule under either. */
 .chat-working {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
-  padding: 4px 0 8px;
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+  padding: 2px 0 4px;
   color: var(--dim);
   font-size: 14px;
   line-height: 1.625;
   font-variant-numeric: tabular-nums;
 }
+.chat-working > svg { flex: none; color: var(--working); }
 
 /* A tool call running: its label swept by a light, T3 Code's live-tool-shine,
    rather than a spinner beside it. */
