@@ -522,9 +522,9 @@ function TicketRow({
             ),
           ]}
         />
-        {/* The rest as marks in fixed places, so each kind lines up down the
-            list: the worktree on it (or, under the pointer, starting one),
-            then the comments; what is rarer before them. */}
+        {/* The rest as marks against the right edge, in the same order on
+            every row: the worktree on it (or, under the pointer, starting
+            one), what is rarer, then the comments. */}
         <span className="inbox-marks ticket">
           <span className="inbox-slot extra">
             {!readsHere && (
@@ -533,7 +533,7 @@ function TicketRow({
               </span>
             )}
           </span>
-          <span className="inbox-slot">
+          <span className="inbox-slot work">
             {session ? (
               <Worktree session={session} onSelect={onSelect} />
             ) : (
@@ -699,11 +699,11 @@ function PullRow({
             ),
           ]}
         />
-        {/* The rest as marks in fixed places, so each kind lines up down the
-            list, in their colours and named by their tooltips: the worktree
-            on it (or, under the pointer, starting one), conflicts, the
-            checks, the comments; a fork and the ticket that handed it out,
-            which are rarer, before them. */}
+        {/* The rest as marks against the right edge, in the same order on
+            every row, in their colours and named by their tooltips: the
+            worktree on it (or, under the pointer, starting one), a fork and
+            the ticket that handed it out, conflicts, the checks, the
+            comments. */}
         <span className="inbox-marks pull">
           <span className="inbox-slot extra">
             {pull.fork && (
@@ -717,7 +717,7 @@ function PullRow({
               </button>
             )}
           </span>
-          <span className="inbox-slot">
+          <span className="inbox-slot work">
             {session ? (
               <Worktree session={session} onSelect={onSelect} />
             ) : (

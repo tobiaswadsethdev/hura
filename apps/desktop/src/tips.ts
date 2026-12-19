@@ -19,6 +19,8 @@ const OPEN_MS = 600;
 const WARM_MS = 400;
 const GAP = 4;
 const EDGE = 6;
+/// The most a control may measure, each way, to open at once after another.
+const SMALL = 48;
 
 /// "Send (Enter)", "Search Conversations (Ctrl+Shift+F)": the words, and the
 /// shortcut in the brackets at the end when it is one.
@@ -90,7 +92,12 @@ export function installTooltips() {
     target = el;
     text = said;
     el.removeAttribute("title");
-    const warm = Date.now() - closedAt < WARM_MS;
+    // At once after another only for a control the size of an icon, as
+    // along a toolbar. A row -- a pull request, a ticket -- waits its turn
+    // every time: running the pointer down a list otherwise opened each
+    // row's at once, and one was always up until the pointer left the list.
+    const { width, height } = el.getBoundingClientRect();
+    const warm = Date.now() - closedAt < WARM_MS && width <= SMALL && height <= SMALL;
     timer = window.setTimeout(show, warm ? 0 : OPEN_MS);
   };
 

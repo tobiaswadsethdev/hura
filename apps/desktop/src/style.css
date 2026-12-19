@@ -1194,17 +1194,16 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
    the colour of what it says: the worktree on it (in its agent's colour, a
    click away), conflicts, the checks, comments with their count, a fork, the
    ticket. A sentence of words, cut short, was what the line used to be. */
-/* In fixed places, as a table's columns, so each kind of mark lines up
-   down the list whichever a row has: a pull request's worktree, conflicts,
-   checks and comments; a ticket's worktree and comments. What is rarer
-   (a fork, the ticket, opening in the browser) comes before them, in a
-   place as wide as it needs. An empty place is a gap. */
-.inbox-marks { flex: none; display: grid; grid-auto-flow: column; align-items: center; column-gap: 6px; color: var(--dimmer); }
-.inbox-marks.pull { grid-template-columns: auto 18px 18px 18px 34px; }
-.inbox-marks.ticket { grid-template-columns: auto 18px 34px; }
+/* Against the right edge, in the same order on every row, so whatever a
+   row has last ends its line and an absent mark leaves no gap. The
+   worktree's place comes first: starting one is drawn only under the
+   pointer, and the room it keeps meanwhile is against the title rather than
+   between two marks. */
+.inbox-marks { flex: none; display: flex; justify-content: flex-end; align-items: center; gap: 6px; color: var(--dimmer); }
 .inbox-slot { display: inline-flex; align-items: center; justify-content: center; min-width: 0; height: 20px; }
-.inbox-slot.extra { justify-content: flex-end; gap: 6px; }
-.inbox-slot.count { justify-content: flex-start; }
+.inbox-slot:empty { display: none; }
+.inbox-slot.work { order: -1; }
+.inbox-slot.extra { gap: 6px; }
 .inbox-slot > * { display: inline-flex; align-items: center; }
 .inbox-marks svg { width: 14px; height: 14px; }
 .inbox-count { gap: 3px; font-size: 11.5px; font-variant-numeric: tabular-nums; }
