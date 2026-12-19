@@ -657,14 +657,17 @@ struct PushView: Decodable {
     var broken: String?
     var lastError: String?
     var queued: Int
+    var relayURL: String?
 
     enum CodingKeys: String, CodingKey {
         case configured, label, prefs, encrypted, broken, queued
         case lastError = "last_error"
+        case relayURL = "relay_url"
     }
 
     var status: PushStatus {
         PushStatus(configured: configured, label: label.isEmpty ? nil : label, prefs: prefs, broken: broken,
-                   lastError: lastError, encrypted: encrypted, queued: queued)
+                   lastError: lastError, encrypted: encrypted, queued: queued,
+                   relayURL: relayURL.flatMap { $0.isEmpty ? nil : $0 })
     }
 }

@@ -1,7 +1,7 @@
 $schema: '../../.moon/cache/schemas/project.json'
 
-# The push relay, a Cloudflare Worker. Deployed by hand with `npm run deploy`;
-# see README.md.
+# The relay's old address: a Cloudflare Worker forwarding to the relay in hura
+# cloud. Deployed by hand with `npm run deploy`; see README.md.
 language: 'typescript'
 layer: 'application'
 
@@ -9,7 +9,6 @@ fileGroups:
   sources:
     - 'src/**/*'
     - 'test/**/*'
-    - 'migrations/**/*'
     - 'package.json'
     - 'tsconfig.json'
     - 'vitest.config.ts'

@@ -69,7 +69,7 @@ the secrets they're given, and the skills new sessions get), its settings
 (what new sessions start from, and whether it updates itself), and what
 versions are running. It talks to `hurad` over the same paired, pinned TLS connection the
 desktop application uses, and receives notifications through the
-[relay](../../services/relay). [docs/notifications.md](../../docs/notifications.md)
+[relay](../../docs/relay-api.md) in hura cloud. [docs/notifications.md](../../docs/notifications.md)
 covers the `hurad` side.
 
 | Part | What it is |
@@ -164,11 +164,12 @@ off.
 
 ## Notifications
 
-Notifications go through the relay in [`services/relay/`](../../services/relay). Deploy it
-first (its README covers that), then set its host in `Config/Hura.xcconfig`:
+Notifications go through the relay in hura cloud
+([docs/relay-api.md](../../docs/relay-api.md)). Its host and path are in `Config/Hura.xcconfig`; for
+a hura cloud of your own ([docs/cloud.md](../../docs/cloud.md)), set yours:
 
 ```
-HURA_RELAY_HOST = hura-relay.example.workers.dev
+HURA_RELAY_HOST = cloud.example.com/relay
 ```
 
 With it empty, the app builds without the Notifications section.

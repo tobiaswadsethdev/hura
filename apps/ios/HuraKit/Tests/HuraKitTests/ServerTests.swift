@@ -82,7 +82,14 @@ struct WireTests {
         let json = #"{"reply":"push","configured":true,"relay_url":"https://r","label":"studio","prefs":{"claude_needs_input":true},"encrypted":true,"broken":null,"last_success_at":0,"last_error":null,"queued":2}"#
         let s = try JSONDecoder().decode(PushView.self, from: Data(json.utf8)).status
         #expect(s == PushStatus(configured: true, label: "studio", prefs: ["claude_needs_input": true],
-                                broken: nil, lastError: nil, encrypted: true, queued: 2))
+                                broken: nil, lastError: nil, encrypted: true, queued: 2, relayURL: "https://r"))
+    }
+
+    @Test @MainActor func tellsTheRelayHuradSendsToFromAnother() {
+        let base = URL(string: "https://api.gethura.app/relay")!
+        #expect(PushManager.sameRelay("https://api.gethura.app/relay", base))
+        #expect(PushManager.sameRelay("https://api.gethura.app/relay/", base))
+        #expect(!PushManager.sameRelay("https://hura-relay.twadseth.workers.dev", base))
     }
 }
 

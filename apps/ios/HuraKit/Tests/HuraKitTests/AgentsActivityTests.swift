@@ -3,8 +3,8 @@ import Testing
 @testable import HuraKit
 
 struct AgentsActivityTests {
-    /// The content state as the relay sends it (`agentsPayload` in
-    /// `services/relay/src/notify.ts`).
+    /// The content state as the relay sends it (`agents_payload` in
+    /// `services/cloud/src/relay/notify.rs`).
     static let raw = """
     {"active":2,"waiting":1,"failed":0,"rows":[
       {"server_id":"h_a","session":"docs","phase":"permission","at":1763300000,"ask_id":"toolu_01","enc":"c2VhbGVk"},

@@ -11,10 +11,17 @@
 //!   which wraps each account's key for its trackers' tokens. Required. Lost,
 //!   every stored tracker token is lost with it: keep a copy beside the
 //!   database's backups, and not in them.
-//! - `HURA_CLOUD_RELAY`: the push relay tracker notifications go through,
-//!   `https://hura-relay.twadseth.workers.dev` unless set. The only one: the
-//!   phone links this service on it, and an address a client chose is not
-//!   one the service would send to.
+//! - `HURA_CLOUD_APNS_KEY`: the APNs key the push relay under `/relay` sends
+//!   with: the contents of `AuthKey_XXXXXXXXXX.p8` from the Apple Developer
+//!   portal, or the base64 between its lines. Without it the relay takes
+//!   registrations and events but can send nothing, and says so at start.
+//! - `HURA_CLOUD_APNS_KEY_ID`, `HURA_CLOUD_APNS_TEAM_ID`: that key's ID and
+//!   its team's, `DV9JF5ZU2F` and `5CLNYT78JN` unless set. Pushes go to the
+//!   app named by `HURA_CLOUD_APPLE_AUDIENCE`.
+//! - `HURA_CLOUD_RELAY`: another push relay for tracker notifications to go
+//!   through, instead of the one in this process. The only one: the phone
+//!   links this service on it, and an address a client chose is not one the
+//!   service would send to.
 //! - `HURA_CLOUD_APPLE_AUDIENCE`: the iOS app's bundle ID, which a Sign in
 //!   with Apple identity token must be for, `dev.tobiaswadseth.hura.ios`
 //!   unless set.
@@ -37,13 +44,16 @@ use std::net::SocketAddr;
 
 use crate::Mailer;
 use crate::crypto::Keys;
+use crate::relay::apns::Key;
 
 pub struct Config {
     pub database_url: String,
     pub listen: SocketAddr,
     pub mail: Mailer,
     pub keys: Keys,
-    pub relay: String,
+    /// Another relay to send through; none for this process's own.
+    pub relay: Option<String>,
+    pub apns_key: Option<Key>,
     pub apple_audience: String,
     pub apple_services_id: Option<String>,
     pub client_ip_header: String,
@@ -75,7 +85,17 @@ impl Config {
             Keys::from_base64(&var("HURA_CLOUD_MASTER_KEY").ok_or(
                 "HURA_CLOUD_MASTER_KEY is not set; make one with `openssl rand -base64 32`",
             )?)?;
-        let relay = var("HURA_CLOUD_RELAY").unwrap_or_else(|| crate::push::DEFAULT_RELAY.into());
+        let relay = var("HURA_CLOUD_RELAY");
+        let apns_key = var("HURA_CLOUD_APNS_KEY")
+            .map(|p8| {
+                Key::new(
+                    &p8,
+                    var("HURA_CLOUD_APNS_KEY_ID").unwrap_or_else(|| "DV9JF5ZU2F".into()),
+                    var("HURA_CLOUD_APNS_TEAM_ID").unwrap_or_else(|| "5CLNYT78JN".into()),
+                )
+                .map_err(|e| format!("HURA_CLOUD_APNS_KEY: {e}"))
+            })
+            .transpose()?;
         let apple_audience =
             var("HURA_CLOUD_APPLE_AUDIENCE").unwrap_or_else(|| "dev.tobiaswadseth.hura.ios".into());
         let apple_services_id = var("HURA_CLOUD_APPLE_SERVICES_ID");
@@ -94,6 +114,7 @@ impl Config {
             mail,
             keys,
             relay,
+            apns_key,
             apple_audience,
             apple_services_id,
             client_ip_header,

@@ -30,11 +30,26 @@ async fn run() -> Result<(), String> {
         .map_err(|e| format!("could not bring the database up to date: {e}"))?;
 
     hura_cloud::install_transport();
+    if config.apns_key.is_none() {
+        eprintln!("relay: HURA_CLOUD_APNS_KEY is not set, so no push reaches a phone");
+    }
+    let apns = Arc::new(hura_cloud::relay::apns::Apns::https(
+        config.apns_key,
+        config.apple_audience.clone(),
+    ));
+    let relay = match config.relay {
+        Some(base) => hura_cloud::push::Relay::https(base),
+        None => hura_cloud::push::Relay::Local {
+            db: db.clone(),
+            apns: apns.clone(),
+        },
+    };
     let state = Arc::new(hura_cloud::State {
         db,
         mail: config.mail,
         keys: config.keys,
-        relay: hura_cloud::push::Relay::https(config.relay),
+        relay,
+        apns,
         live: Default::default(),
         apple: hura_cloud::apple::Apple::new(config.apple_audience, config.apple_services_id),
         limits: hura_cloud::rate::Limits::new(config.client_ip_header),
@@ -51,6 +66,7 @@ async fn run() -> Result<(), String> {
     }
     tokio::spawn(hura_cloud::watch::run(state.clone()));
     tokio::spawn(hura_cloud::jira_filters::run(state.clone()));
+    tokio::spawn(hura_cloud::relay::run(state.clone()));
     let listener = tokio::net::TcpListener::bind(config.listen)
         .await
         .map_err(|e| format!("could not listen on {}: {e}", config.listen))?;

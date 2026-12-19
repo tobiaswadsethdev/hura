@@ -28,6 +28,8 @@ public struct PushStatus: Equatable, Sendable {
     /// Notification text is encrypted end to end.
     public var encrypted: Bool
     public var queued: Int
+    /// The relay `hurad` sends to, which is the one the phone linked it on.
+    public var relayURL: String? = nil
 }
 
 /// Registers this phone with the relay and links servers to it
@@ -135,14 +137,24 @@ public final class PushManager {
     }
 
     /// For a server that should notify: links it again if `hurad` lost the
-    /// route, the relay rejected the token, or the phone lost the key. Returns
-    /// the new link ID, or nil when nothing needed doing.
+    /// route, the relay rejected the token, the phone lost the key, or `hurad`
+    /// sends to another relay than this app's (the relay's old address, from
+    /// before it moved into hura cloud). Returns the new link ID, or nil when
+    /// nothing needed doing.
     public func repairIfNeeded(_ server: Server) async throws -> String? {
-        guard server.record.pushLinkID != nil, device != nil else { return nil }
+        guard let relay, server.record.pushLinkID != nil, device != nil else { return nil }
         let status = try await server.pushStatus()
         let keyed = status.encrypted && (try? keys.key(serverID: server.id)) != nil
-        if status.configured, status.broken == nil, keyed { return nil }
+        let here = status.relayURL.map { Self.sameRelay($0, relay.baseURL) } ?? true
+        if status.configured, status.broken == nil, keyed, here { return nil }
         return try await enable(server, prefs: status.prefs)
+    }
+
+    /// Whether `url`, as `hurad` keeps it, is `base`: `hurad` drops a
+    /// trailing slash.
+    static func sameRelay(_ url: String, _ base: URL) -> Bool {
+        func bare(_ s: String) -> String { s.hasSuffix("/") ? String(s.dropLast()) : s }
+        return bare(url) == bare(base.absoluteString)
     }
 
     // MARK: hura cloud

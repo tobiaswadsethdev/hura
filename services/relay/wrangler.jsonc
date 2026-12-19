@@ -1,6 +1,4 @@
-// The hura relay's configuration. Before the first deploy (see README.md):
-//   npx wrangler d1 create hura-relay      -> paste the database_id below
-//   npx wrangler secret put APNS_KEY_P8    -> contents of AuthKey_XXXXXXXXXX.p8
+// The relay's old address, forwarding to hura cloud (see README.md).
 //   npm run deploy
 {
   "$schema": "node_modules/wrangler/config-schema.json",
@@ -8,28 +6,12 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-09-01",
   "observability": { "enabled": true },
-  // The app reaches the relay at hura-relay.<account>.workers.dev.
+  // Phones and hurads set up before the move reach the relay at
+  // hura-relay.<account>.workers.dev.
   "workers_dev": true,
   "preview_urls": false,
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "hura-relay",
-      // From `npx wrangler d1 create hura-relay`.
-      "database_id": "0e85a680-1981-4460-915d-bccceecdf8b2",
-      "migrations_dir": "migrations"
-    }
-  ],
   "vars": {
-    "APNS_KEY_ID": "DV9JF5ZU2F",
-    "APNS_TEAM_ID": "5CLNYT78JN",
-    // The hura iOS app's bundle ID.
-    "APNS_TOPIC": "dev.tobiaswadseth.hura.ios",
-    // Only honoured for http://127.0.0.1 or http://localhost, for local
-    // end-to-end tests against a fake APNs. Leave empty in production.
-    "APNS_ORIGIN_OVERRIDE": ""
-  },
-  // Cleanup of idempotency and rate-limit rows, and the end of Live
-  // Activities whose turn finished half an hour ago.
-  "triggers": { "crons": ["*/5 * * * *"] }
+    // Where the relay is now.
+    "RELAY_URL": "https://api.gethura.app/relay"
+  }
 }
