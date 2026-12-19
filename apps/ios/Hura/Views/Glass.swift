@@ -33,6 +33,31 @@ extension View {
     }
 }
 
+extension View {
+    /// A tab bar that folds away as the content scrolls down, where the
+    /// system's glass bar can.
+    @ViewBuilder
+    func minimizingTabBar() -> some View {
+        if #available(iOS 26, *) {
+            tabBarMinimizeBehavior(.onScrollDown)
+        } else {
+            self
+        }
+    }
+
+    /// The one button that goes ahead: filled with the accent, as glass
+    /// where the system has it, and its label in the accent's ink, since the
+    /// accent is cream in dark and the system's white would not read on it.
+    @ViewBuilder
+    func prominentButton() -> some View {
+        if #available(iOS 26, *) {
+            buttonStyle(.glassProminent).foregroundStyle(Color.accentInk)
+        } else {
+            buttonStyle(.borderedProminent).foregroundStyle(Color.accentInk)
+        }
+    }
+}
+
 private struct GlassBackground<S: Shape>: ViewModifier {
     let shape: S
     let interactive: Bool

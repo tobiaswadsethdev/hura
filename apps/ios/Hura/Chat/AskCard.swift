@@ -73,7 +73,7 @@ private struct PermissionForm: View {
                 } label: {
                     Label("Allow", systemImage: "checkmark").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent).foregroundStyle(Color.accentInk)
+                .prominentButton()
                 Button(role: .destructive) {
                     declining = true
                 } label: {
@@ -423,7 +423,7 @@ private struct PlanForm: View {
                     .onAppear { typing = true }
                     .submitLabel(.send)
                     .onSubmit(sendBack)
-                Button("Send Back", action: sendBack).buttonStyle(.borderedProminent).foregroundStyle(Color.accentInk)
+                Button("Send Back", action: sendBack).prominentButton()
             }
             Button("Back") { revising = false }.font(.caption)
         } else {
@@ -432,7 +432,7 @@ private struct PlanForm: View {
             } label: {
                 Text("Approve, and accept edits").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent).foregroundStyle(Color.accentInk)
+            .prominentButton()
             HStack {
                 Button {
                     onAnswer(ChatDecision(allow: true, mode: "default"))

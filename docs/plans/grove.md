@@ -83,11 +83,21 @@ of the window can grow into it.
   `CanvasForm`'s rows are `.cardTint`, the ink at 6% in dark and paper at 72%
   in light, and the worktree list's rows are clear, so the glow runs on
   behind them. `.surface` stays opaque for what floats.
-- [ ] **5. The phone's glass.** On iOS 26: `TabView` with `Tab(role:
+- [x] **5. The phone's glass.** On iOS 26: `TabView` with `Tab(role:
   .search)` and `.tabBarMinimizeBehavior(.onScrollDown)`, toolbar buttons in
   shared glass, permission choices as `.glassProminent` and `.glass`, the
   pull request's segmented control and its bottom bar of actions. The
   iOS 17 fallback is checked as well.
+  *Done:* from iOS 18 the tabs are `Tab`s and Search has the search role,
+  which iOS 26 draws as its own glass button, and the bar folds away on
+  scrolling down; on 17 the same four as items. `prominentButton()` is
+  `.glassProminent` on 26 and `.borderedProminent` before, always in the
+  accent's ink, and every prominent button that was the accent uses it. A
+  pull request floats Review, prominent, beside Comment, in one glass group.
+  *Changed on the way:* no bottom bar, since the screen had chosen floating
+  buttons over one (a bar's scroll edge dims the whole width), and no
+  segmented control, since the pull request reads as one form with its
+  files and commits a tap away.
 - [ ] **6. The rest,** screen by screen in both themes on both apps:
   settings, the create forms, dialogs, empty states, the widgets and the
   notification's look.

@@ -38,7 +38,7 @@ struct ServerListView: View {
                         Text("Run `hurad pair phone --host <address>` on the machine running hurad, then scan the code it shows.")
                     } actions: {
                         Button("Pair a Server") { pairing = true }
-                            .buttonStyle(.borderedProminent)
+                            .prominentButton()
                     }
                 }
             }

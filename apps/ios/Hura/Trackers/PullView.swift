@@ -246,20 +246,35 @@ struct PullView: View {
             }
         }
         // The way to say something, over the conversation wherever it is
-        // scrolled to. Floating on its own, not a bar: a bar's scroll edge
-        // dimmed the whole width of the screen under one button.
+        // scrolled to, and the review beside it as the one prominent
+        // button. Floating on their own, not a bar: a bar's scroll edge
+        // dimmed the whole width of the screen under two buttons.
         .overlay(alignment: .bottomTrailing) {
-            if detail != nil {
-                Button { composing = CommentDraft(text: "") } label: {
-                    Label("Comment", glyph: .comment)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.ink)
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 12)
-                        .glass(interactive: true)
+            if let d = detail {
+                HStack(spacing: 10) {
+                    Button { composing = CommentDraft(text: "") } label: {
+                        Label("Comment", glyph: .comment)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.ink)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 12)
+                            .glass(interactive: true)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(busy == "comment")
+                    if !d.offers.isEmpty {
+                        Button { voting = true } label: {
+                            Text(d.myVote == nil ? "Review" : "Your Review")
+                                .font(.body.weight(.semibold))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 5)
+                        }
+                        .prominentButton()
+                        .buttonBorderShape(.capsule)
+                        .disabled(busy != nil)
+                    }
                 }
-                .buttonStyle(.plain)
-                .disabled(busy == "comment")
+                .glassGroup(spacing: 10)
                 .padding(.horizontal)
                 .padding(.bottom, 6)
             }
@@ -552,7 +567,7 @@ struct PullView: View {
                     // laid out but not drawn, which pushes the title off centre.
                     Text(words.method(first)).frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent).foregroundStyle(Color.accentInk)
+                .prominentButton()
                 Button { merging = .now } label: {
                     Image(systemName: "gearshape")
                 }
