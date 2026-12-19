@@ -8,7 +8,7 @@
   <meta property="og:title" content="hura">
   <meta property="og:description" content="Run several coding agents in parallel, each in its own sandbox.">
   <meta property="og:image" content="https://gethura.app/images/desktop-ask.png">
-  <meta name="theme-color" content="#0b2318">
+  <meta name="theme-color" content="#0b1711">
   <link rel="icon" href="images/icon.svg" type="image/svg+xml">
   <link rel="icon" href="images/icon.png" type="image/png">
   <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
@@ -36,12 +36,17 @@
         <img src="images/icon.svg" alt="The hura icon: the seed capsule of a hura tree seen from above, with a glowing agent at its centre" width="128" height="128">
       </div>
       <a class="badge" href="https://github.com/tobiaswadsethdev/hura" data-reveal><span class="badge-dot"></span>Open source · Apache-2.0<span class="badge-arrow">→</span></a>
-      <h1 data-reveal>Run several coding agents at once.<br><span class="gradient-text">Each in its own sandbox.</span></h1>
+      <h1 data-reveal>Run several coding agents at once.<br><span class="accent">Each in its own sandbox.</span></h1>
       <p class="lede" data-reveal>
         hura gives every agent session its own microVM, with network policy that
         names what it may reach. A desktop workspace and an iPhone app let you
         watch them, answer them, and review what they did.
       </p>
+      <ul class="states" aria-label="What a session can be doing" data-reveal>
+        <li class="working">Working</li>
+        <li class="waiting">Needs you</li>
+        <li class="done">Done</li>
+      </ul>
 
       <div class="cta" id="cta" data-reveal>
         <!-- Filled in by download.js for the visitor's platform. Without
@@ -59,7 +64,7 @@
       </div>
 
       <figure class="hero-shot" data-reveal>
-        <img src="images/desktop-ask.png" alt="The hura desktop app: two projects and their worktrees on the left, one working and two waiting on you; the relay-tls conversation in the middle asking to edit relay/src/tls.ts with allow and decline buttons, above two messages queued for later; and the working copy's files on the right" width="1280" height="800">
+        <img src="images/desktop-ask.png" alt="The hura desktop app: the hura and storefront projects down the left, docs-search working and relay-tls and price-rounding needing you, each with its diff; relay-tls open in the middle under its title and branch, asking to edit relay/src/tls.ts with Allow and Decline, above two messages queued for later; the working copy's files beside it; and on the right the pull requests waiting on your review, yours, and everyone else's" width="1280" height="800">
       </figure>
     </section>
 
@@ -84,34 +89,38 @@
     <section class="feature" id="desktop">
       <div class="feature-text" data-reveal>
         <p class="eyebrow">Desktop · macOS and Windows</p>
-        <h2>A workspace, <span class="gradient-text">not a terminal multiplexer</span></h2>
+        <h2>A workspace, <span class="accent">not a terminal multiplexer</span></h2>
         <p>
-          Projects and their worktrees, a conversation with each agent drawn as a chat,
-          every tool call with its output or its diff, and permission prompts as
-          buttons. Messages queued for after the turn, commands running in the
-          background, shells beside it, and a panel with the working copy, git, the
-          sandbox's activity and rules, and its ports.
+          Projects and their worktrees down the side, each saying in a word
+          whether its agent is working or needs you. A session is a page: its
+          title, branch and spend, the conversation drawn as a chat with every
+          tool call on a timeline, and questions and permission prompts answered
+          where you type. Commands running in the background and subagents sit
+          in the composer; shells, files, git, the sandbox's rules and its ports
+          sit beside it.
         </p>
         <ul class="ticks">
           <li>An OS notification the moment a session starts waiting on you</li>
+          <li>Tickets and pull requests from GitHub, Azure DevOps, Jira and Fizzy, reviewed and started from one inbox</li>
+          <li>Scripts for each project: the dev server or the tests, one click away</li>
           <li>Spend and rate-limit use per session, from the agent's own status line</li>
-          <li>Tickets from GitHub, Azure DevOps, Jira and Fizzy, turned into sessions</li>
         </ul>
       </div>
       <div class="feature-media shot" data-reveal>
-        <img src="images/desktop-chat.png" alt="The docs-search conversation: the agent's replies, a test run still going, a message queued for after the turn and a command serving the docs in the background, beside the worktree's staged and changed files in the git panel" width="1280" height="800" loading="lazy">
+        <img src="images/desktop-chat.png" alt="The docs-search session at work: its title, branch and diff over the conversation, headed by Claude Code, with a test run still going, a message queued for after the turn, and two background commands in the composer; beside it the git pane, with the branch two ahead of its remote, the commit card, and the staged and changed files" width="1280" height="800" loading="lazy">
       </div>
     </section>
 
     <section class="showcase" id="ios">
       <div class="showcase-text" data-reveal>
         <p class="eyebrow">iPhone</p>
-        <h2>Your agents, <span class="gradient-text">in your pocket</span></h2>
+        <h2>Your agents, <span class="accent">in your pocket</span></h2>
         <p>
-          The same workspace on the phone: sessions and their chats, answering a
-          permission prompt from its notification, files, git, diffs and review,
-          the events and policy panes, terminals and previews of the ports a
-          session serves.
+          The same workspace on the phone, in iOS's own glass: sessions and
+          their chats, a permission answered from its notification, files, git,
+          diffs, terminals and previews. A running turn is a Live Activity on
+          the Lock Screen and in the Dynamic Island, and a card on CarPlay and
+          the Watch.
         </p>
       </div>
       <!-- The screenshots are the whole screen, status bar and all, so the
@@ -119,16 +128,16 @@
            them. On a narrow screen they become a row to swipe through. -->
       <div class="phones">
         <figure class="phone" data-reveal>
-          <div class="phone-screen"><img src="images/ios-servers.png" alt="The server's projects and their worktrees as cards, two needing you, one working and one setting up" width="645" height="1402" loading="lazy"></div>
+          <div class="phone-screen"><img src="images/ios-servers.png" alt="The devbox server's sessions as rows under their projects: docs-search working, relay-tls and price-rounding needing you with what they ask, saved-carts setting up, and release-notes queued next" width="645" height="1402" loading="lazy"></div>
           <figcaption><strong>Every session at a glance</strong>Which agents are working, and which are waiting on you.</figcaption>
         </figure>
         <figure class="phone phone-main" data-reveal>
-          <div class="phone-screen"><img src="images/ios-relay.png" alt="The relay-tls chat on the phone, asking to edit relay/src/tls.ts with its diff and allow and decline buttons, below two messages queued for later" width="645" height="1402" loading="lazy"></div>
+          <div class="phone-screen"><img src="images/ios-relay.png" alt="The relay-tls chat on the phone under its glass header, asking to edit relay/src/tls.ts with its diff and Allow and Decline buttons, below two messages queued for later" width="645" height="1402" loading="lazy"></div>
           <figcaption><strong>Answer from anywhere</strong>A push the moment an agent asks something.</figcaption>
         </figure>
         <figure class="phone" data-reveal>
-          <div class="phone-screen"><img src="images/ios-inbox.png" alt="The inbox: Jira tickets assigned to you and created by you, two with a worktree, and a tab for pull requests" width="645" height="1402" loading="lazy"></div>
-          <figcaption><strong>Your tracker inbox</strong>Synced through hura cloud, one tap from a worktree.</figcaption>
+          <div class="phone-screen"><img src="images/ios-inbox.png" alt="The inbox's pull requests: two waiting on your review, two of yours, one with changes asked for, and everyone else's, each with its author, checks and comments" width="645" height="1402" loading="lazy"></div>
+          <figcaption><strong>Reviews and tickets</strong>Synced through hura cloud, one tap from a worktree.</figcaption>
         </figure>
       </div>
       <p class="showcase-note" data-reveal>Connects to your own hurad, nothing in between.</p>
@@ -137,7 +146,7 @@
     <section class="feature" id="hurad">
       <div class="feature-text" data-reveal>
         <p class="eyebrow">hurad · Linux and macOS</p>
-        <h2>The server where <span class="gradient-text warm">the sandboxes run</span></h2>
+        <h2>The server where <span class="accent">the sandboxes run</span></h2>
         <p>
           <code>hurad</code> runs on a Linux box with KVM (a workstation, a server on
           the LAN, or WSL2 on the same laptop) or on a Mac. The apps connect to it;
@@ -171,7 +180,7 @@
     </section>
 
     <section class="downloads" id="download">
-      <h2 data-reveal>Get <span class="gradient-text">hura</span></h2>
+      <h2 data-reveal>Get <span class="accent">hura</span></h2>
       <p class="lede small" data-reveal>Desktop app <span data-version="desktop">latest</span>, hurad <span data-version="hurad">latest</span>. Checksums for every file are in each release's <code>SHA256SUMS</code>.</p>
       <div class="grid">
         <div class="platform card" data-reveal data-platform="mac">
