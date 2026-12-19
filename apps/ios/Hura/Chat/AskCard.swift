@@ -221,15 +221,16 @@ private struct QuestionsForm: View {
                     .foregroundStyle(Color.dimmer)
                     .accessibilityLabel("Question \(at + 1) of \(qs.count)")
             }
+            // The desktop's: a word, not a round button.
             Button {
                 onAnswer(ChatDecision(allow: false, message: "The user did not answer."))
             } label: {
-                Image(systemName: "xmark")
-                    .font(.footnote.weight(.semibold))
+                Label("Skip", systemImage: "xmark")
+                    .labelStyle(.titleAndIcon)
+                    .font(.footnote.weight(.medium))
                     .foregroundStyle(Color.dim)
-                    .frame(width: 28, height: 28)
-                    .background(Color.surface2, in: Circle())
-                    .contentShape(Circle())
+                    .frame(height: 28)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(qs.count > 1 ? "Skip these questions" : "Skip this question")
@@ -242,7 +243,7 @@ private struct QuestionsForm: View {
                 .font(.body)
                 .foregroundStyle(Color.ink)
                 .fixedSize(horizontal: false, vertical: true)
-            VStack(spacing: 6) {
+            VStack(spacing: 2) {
                 ForEach(Array(q.options.enumerated()), id: \.offset) { _, o in
                     OptionRow(option: o, multiSelect: q.multiSelect,
                               on: (chosen[i] ?? []).contains(o.label)) { pick(q, i, o.label) }
@@ -258,11 +259,11 @@ private struct QuestionsForm: View {
                 .focused($typing)
                 .submitLabel(.next)
                 .onSubmit { go(questionsCount: questions.count) }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(Color.hover, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder((typed[i] ?? "").isEmpty ? Color.line : Color.accentColor.opacity(0.6), lineWidth: 1))
+                // Under a hairline, with no box of its own, as the desktop's
+                // composer is where it takes your own answer.
+                .padding(.top, 12)
+                .padding(.horizontal, 4)
+                .overlay(alignment: .top) { Rectangle().fill(Color.line).frame(height: 0.5) }
         }
     }
 
@@ -338,45 +339,48 @@ private struct QuestionsForm: View {
     }
 }
 
-/// One choice of a question: a mark for whether it is picked -- round where
-/// one may be picked, square where several -- its label, what it means, and
-/// what it would look like, where Claude drew that.
+/// One choice of a question, as the desktop lists one: a mark for whether
+/// it is picked -- round where one may be picked, square where several --
+/// its label, what it means, and what it would look like, where Claude drew
+/// that. A row rather than a card; the one picked is tinted.
 private struct OptionRow: View {
     let option: QuestionsForm.Option
     let multiSelect: Bool
     let on: Bool
     let action: () -> Void
 
+    /// A tap rather than a button round it all: a button inside a button's
+    /// label -- the copy button on a preview's code -- picked the choice too,
+    /// and went on to the next question. Under a tap, a button inside is its
+    /// own.
     var body: some View {
-        Button(action: action) {
-            HStack(alignment: .top, spacing: 10) {
-                mark.padding(.top, 1)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(option.label)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Color.ink)
-                    if let d = option.description, d != option.label {
-                        Text(d).font(.footnote).foregroundStyle(Color.dim)
-                    }
-                    if let p = option.preview {
-                        MarkdownText(text: p)
-                            .font(.footnote)
-                            .padding(.top, 4)
-                    }
+        HStack(alignment: .top, spacing: 10) {
+            mark.padding(.top, 1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(option.label)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Color.ink)
+                if let d = option.description, d != option.label {
+                    Text(d).font(.footnote).foregroundStyle(Color.dim)
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
+                if let p = option.preview {
+                    MarkdownText(text: p)
+                        .font(.footnote)
+                        .padding(.top, 4)
+                }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .background(on ? Color.accentColor.opacity(0.12) : Color.hover,
-                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(on ? Color.accentColor.opacity(0.6) : Color.line, lineWidth: 1))
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
+        .padding(.horizontal, 6)
+        .padding(.vertical, 8)
+        .background(on ? Color.accentColor.opacity(0.1) : .clear,
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .onTapGesture(perform: action)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction(.default, action)
     }
 
     private var mark: some View {

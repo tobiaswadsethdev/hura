@@ -168,7 +168,7 @@ struct ChatView: View {
                     List {
                         Group {
                             if items.isEmpty && queued.isEmpty && waiting.isEmpty { emptyState }
-                            ChatRows(items: grouped, cwd: Self.cwd, working: working, receipts: chat.receipts)
+                            ChatRows(items: grouped, cwd: Self.cwd, working: working, receipts: chat.receipts, agent: agent ?? "claude")
                             // Under whatever is being written, for the whole
                             // turn, as on the desktop; not the dots while a
                             // tool call is running, whose line has its own,
@@ -250,9 +250,12 @@ struct ChatView: View {
         // Grove's canvas, lit from the top, with the cards and your bubble a
         // step up from it.
         .groveCanvas()
-        .sheet(item: $following) { f in AgentScreen(chat: chat, id: f.id) }
+        // A picture tapped in a row opens from here, so it stays open as
+        // the rows are drawn again; a subagent's screen opens its own.
+        .picturesOpenHere()
+        .sheet(item: $following) { f in AgentScreen(chat: chat, id: f.id).picturesOpenHere() }
         .sheet(item: $followingCommand) { f in
-            if let tailFile { CommandScreen(chat: chat, id: f.id, tail: tailFile) }
+            if let tailFile { CommandScreen(chat: chat, id: f.id, tail: tailFile).picturesOpenHere() }
         }
         .alert("Couldn't do that", isPresented: Binding(get: { chat.error != nil }, set: { if !$0 { chat.error = nil } })) {
             Button("OK") { chat.error = nil }

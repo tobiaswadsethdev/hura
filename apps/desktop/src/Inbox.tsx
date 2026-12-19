@@ -37,7 +37,7 @@
 import { Fragment, useMemo, useRef, useState } from "react";
 
 import { messageOf } from "./api";
-import { Avatar } from "./Avatar";
+import { Avatar, PeopleFrom } from "./Avatar";
 import { useButtonMenu, useContextMenu, copy, type MenuItem } from "./ContextMenu";
 import { Empty } from "./Empty";
 import type { ConfiguredTracker } from "./gen/ConfiguredTracker";
@@ -522,9 +522,9 @@ function TicketRow({
             ),
           ]}
         />
-        {/* The rest as marks in fixed places, so each kind lines up down the
-            list: the worktree on it (or, under the pointer, starting one),
-            then the comments; what is rarer before them. */}
+        {/* The rest as marks against the right edge, in the same order on
+            every row: the worktree on it (or, under the pointer, starting
+            one), what is rarer, then the comments. */}
         <span className="inbox-marks ticket">
           <span className="inbox-slot extra">
             {!readsHere && (
@@ -533,7 +533,7 @@ function TicketRow({
               </span>
             )}
           </span>
-          <span className="inbox-slot">
+          <span className="inbox-slot work">
             {session ? (
               <Worktree session={session} onSelect={onSelect} />
             ) : (
@@ -666,7 +666,13 @@ function PullRow({
           the title on one line and its age; and under them one sentence,
           where a state is a word in its colour rather than a pill. */}
       <span className="inbox-lead person" aria-hidden>
-        <Avatar name={pull.author || "?"} title={pull.author ? `By ${pull.author}` : undefined} />
+        <PeopleFrom.Provider value={pull.tracker}>
+          <Avatar
+            name={pull.author || "?"}
+            url={pull.author_avatar}
+            title={pull.author ? `By ${pull.author}` : undefined}
+          />
+        </PeopleFrom.Provider>
         <Mark className={`inbox-lead-mark ${pull.draft ? "is-dim" : "is-ok"}`} />
       </span>
       <p className="inbox-row-title">{pull.title}</p>
@@ -693,11 +699,11 @@ function PullRow({
             ),
           ]}
         />
-        {/* The rest as marks in fixed places, so each kind lines up down the
-            list, in their colours and named by their tooltips: the worktree
-            on it (or, under the pointer, starting one), conflicts, the
-            checks, the comments; a fork and the ticket that handed it out,
-            which are rarer, before them. */}
+        {/* The rest as marks against the right edge, in the same order on
+            every row, in their colours and named by their tooltips: the
+            worktree on it (or, under the pointer, starting one), a fork and
+            the ticket that handed it out, conflicts, the checks, the
+            comments. */}
         <span className="inbox-marks pull">
           <span className="inbox-slot extra">
             {pull.fork && (
@@ -711,7 +717,7 @@ function PullRow({
               </button>
             )}
           </span>
-          <span className="inbox-slot">
+          <span className="inbox-slot work">
             {session ? (
               <Worktree session={session} onSelect={onSelect} />
             ) : (

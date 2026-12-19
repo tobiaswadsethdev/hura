@@ -18,7 +18,6 @@ import {
   ScriptTest,
   Settings,
 } from "../icons";
-import { cn } from "../lib/cn";
 import { newScriptId, SCRIPT_ICONS, type Script, type ScriptIcon, useScripts } from "../scripts";
 import { Button } from "../ui/button";
 
@@ -139,78 +138,83 @@ function ScriptsDialog({
   }, [onClose]);
   const change = (id: string, to: Partial<Script>) => setRows((all) => all.map((r) => (r.id === id ? { ...r, ...to } : r)));
   const half = rows.some((r) => !r.name.trim() !== !r.command.trim());
-  const field =
-    "h-8 min-w-0 rounded-md bg-foreground/5 px-2.5 text-sm text-foreground outline-none ring-1 ring-border placeholder:text-muted-foreground focus:ring-ring";
 
   return (
-    <div
-      data-tw
-      className="fixed inset-0 z-[100] flex items-start justify-center bg-black/40 pt-[14vh]"
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <form
         role="dialog"
-        aria-label="Project scripts"
-        className="flex max-h-[70vh] w-[min(680px,calc(100vw-48px))] flex-col overflow-hidden rounded-2xl bg-popover text-sm shadow-[0_24px_72px_-20px_rgb(0_0_0/0.6)] ring-1 ring-border"
+        aria-label={`Scripts for ${project}`}
+        className="dialog scripts-dialog"
         onSubmit={(e) => {
           e.preventDefault();
           if (!half) onSave(rows);
         }}
       >
-        <header className="px-5 pt-5 pb-3">
-          <h2 className="text-base font-semibold text-foreground">Scripts for {project}</h2>
-          <p className="mt-1 text-muted-foreground">
-            Each runs in a new shell in the worktree's sandbox, from the repository's root. The first is the
-            header's button.
-          </p>
+        <header className="dialog-head">
+          <h2 className="scripts-title">Scripts</h2>
+          <span className="scripts-project">{project}</span>
+          <button type="button" className="quiet-icon" title="Close" aria-label="Close" onClick={onClose}>
+            <Close aria-hidden />
+          </button>
         </header>
-        <ul className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-5 pb-2">
+        <p className="scripts-about">
+          Commands you run often in this project, like starting the dev server or running the tests. Each opens a
+          new terminal in the session's worktree and runs from the top of the repository.
+        </p>
+        {/* One card, a row a script: its icon, its name, its command. The
+            first is the button at the top of the session, said on its row;
+            the rest are in the menu beside that button. */}
+        <ul className="scripts-list">
           {rows.map((r, i) => (
-            <li key={r.id} className="flex items-center gap-2">
+            <li key={r.id} className="scripts-row">
               <IconPicker value={r.icon} onChange={(icon) => change(r.id, { icon })} />
               <input
                 ref={i === 0 ? first : undefined}
-                className={cn(field, "w-36 shrink-0")}
+                className="scripts-name"
                 placeholder="Name"
                 aria-label="Name"
                 value={r.name}
                 onChange={(e) => change(r.id, { name: e.target.value })}
               />
               <input
-                className={cn(field, "flex-1 font-mono text-xs")}
-                placeholder="npm run dev"
+                className="scripts-command"
+                placeholder="Command"
                 aria-label="Command"
                 spellCheck={false}
                 value={r.command}
                 onChange={(e) => change(r.id, { command: e.target.value })}
               />
-              <Button
+              {i === 0 && rows.length > 1 && (
+                <span className="scripts-first" title="The button at the top of the session; the others are in the menu beside it">
+                  One click
+                </span>
+              )}
+              <button
                 type="button"
-                variant="ghost-destructive"
-                size="icon-xs"
+                className="quiet-icon scripts-remove"
                 title="Remove This Script"
                 aria-label="Remove"
                 onClick={() => setRows((all) => all.filter((x) => x.id !== r.id))}
               >
                 <Close aria-hidden />
-              </Button>
+              </button>
             </li>
           ))}
           <li>
-            <Button type="button" variant="ghost-muted" size="xs" onClick={() => setRows((all) => [...all, blank()])}>
+            <button type="button" className="scripts-add" onClick={() => setRows((all) => [...all, blank()])}>
               <Plus aria-hidden />
               Add a Script
-            </Button>
+            </button>
           </li>
         </ul>
-        <footer className="flex items-center justify-end gap-2 border-t border-border px-5 py-3">
-          {half && <span className="mr-auto text-xs text-muted-foreground">Each script needs a name and a command.</span>}
-          <Button type="button" variant="ghost" size="sm" onClick={onClose}>
+        <footer className="confirm-actions">
+          {half && <span className="scripts-half">Each script needs a name and a command.</span>}
+          <button type="button" className="quiet" onClick={onClose}>
             Cancel
-          </Button>
-          <Button type="submit" size="sm" disabled={half}>
+          </button>
+          <button type="submit" className="go" disabled={half}>
             Save
-          </Button>
+          </button>
         </footer>
       </form>
     </div>
@@ -222,11 +226,9 @@ function IconPicker({ value, onChange }: { value: ScriptIcon; onChange: (icon: S
   const menu = useButtonMenu();
   const Glyph = SCRIPT_GLYPHS[value];
   return (
-    <Button
+    <button
       type="button"
-      variant="outline"
-      size="icon-sm"
-      className="shrink-0"
+      className="scripts-icon"
       title={`Icon: ${ICON_NAMES[value]}`}
       aria-label="Icon"
       aria-haspopup="menu"
@@ -239,6 +241,6 @@ function IconPicker({ value, onChange }: { value: ScriptIcon; onChange: (icon: S
       )}
     >
       <Glyph aria-hidden />
-    </Button>
+    </button>
   );
 }

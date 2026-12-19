@@ -440,7 +440,7 @@ body { user-select: none; }
 /* With nothing paired and the servers screen open, that screen is the whole
    window and its head is the title bar, with the traffic lights at its left
    on macOS, where the sidebar's head would otherwise have had them. */
-.mac .app > .screen > .screen-head { padding-left: 86px; }
+.mac:not(.fullscreen) .app > .screen > .screen-head { padding-left: 86px; }
 
 /* On macOS the window is transparent (see `tauri.macos.conf.json`) so the
    system's sidebar material could show through. T3 Code's sidebar is the
@@ -772,7 +772,7 @@ main { display: flex; flex: 1; min-height: 0; }
    shells, and the shell showing. Its toggle is the last thing in the tab
    strip above, pushed to the end. */
 .tabs .tabs-drawer { margin-left: auto; }
-.tabs .tabs-drawer.on { color: var(--text); background: var(--selected); }
+.tabs .tabs-drawer.on { color: var(--text); }
 .drawer {
   position: relative;
   flex: none;
@@ -785,30 +785,60 @@ main { display: flex; flex: 1; min-height: 0; }
 .drawer[hidden] { display: none; }
 .drawer-grip { position: absolute; top: -3px; left: 0; right: 0; height: 6px; z-index: 2; cursor: row-resize; }
 .drawer-grip:hover { background: color-mix(in srgb, var(--accent) 40%, transparent); }
-.drawer-tabs { display: flex; flex: none; align-items: center; gap: 4px; height: 36px; padding: 0 12px 0 20px; }
-.drawer-tabs > .tabs-strip { align-items: center; gap: 4px; }
-.drawer-tab { display: inline-flex; flex: none; align-items: center; height: 24px; border-radius: var(--r-sm); color: var(--dim); }
-.drawer-tab:hover { background: rgb(var(--fg) / 0.03); color: var(--text); }
-.drawer-tab.on { background: rgb(var(--fg) / 0.045); color: var(--text); }
+/* The shells' tabs, as the worktree's are (`.tabs .tab`): a label, and a
+   rule under the open one in the primary rather than a filled box. */
+.drawer-tabs {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  gap: 2px;
+  height: 34px;
+  padding: 0 12px 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+.drawer-tabs > .tabs-strip { align-items: stretch; gap: 2px; }
+.drawer-tab { position: relative; display: inline-flex; flex: none; align-items: center; color: var(--dim); transition: color 150ms; }
+.drawer-tab::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: transparent;
+  transition: background-color 150ms;
+}
+.drawer-tab:hover { color: var(--text); }
+.drawer-tab:hover::after { background: var(--line-strong); }
+.drawer-tab.on { color: var(--text); }
+.drawer-tab.on::after { background: var(--primary); }
 .drawer-tab button {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 24px;
-  padding: 0 4px 0 8px;
+  gap: 7px;
+  height: 100%;
+  padding: 0 2px 0 8px;
   background: none;
   border: none;
   color: inherit;
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
 }
-.drawer-tab button svg { width: 12px; height: 12px; }
-.drawer-tab .close { padding: 0 6px 0 2px; opacity: 0.6; }
-.drawer-tab .close:hover { opacity: 1; }
+.drawer-tab button svg { width: 13px; height: 13px; color: var(--dimmer); }
+.drawer-tab.on button svg, .drawer-tab:hover button svg { color: inherit; }
+/* As a worktree tab's: on the open one and under the pointer, red there. */
+.drawer-tab .close { height: 22px; align-self: center; padding: 0 6px 0 2px; visibility: hidden; }
+.drawer-tab .close svg { color: var(--dimmer); }
+.drawer-tab.on .close, .drawer-tab:hover .close, .drawer-tab .close:focus-visible { visibility: visible; }
+.drawer-tab .close:hover svg { color: var(--bad); }
 .drawer-add {
   display: inline-flex;
   flex: none;
+  align-self: center;
   align-items: center;
   justify-content: center;
   width: 24px;
@@ -822,7 +852,7 @@ main { display: flex; flex: 1; min-height: 0; }
 }
 .drawer-add:hover { background: var(--hover); color: var(--text); }
 .drawer-add svg { width: 14px; height: 14px; }
-.drawer-hide { margin-left: auto; }
+.drawer-hide { margin-left: auto; align-self: center; }
 .tab-body[hidden] { display: none; }
 
 /* The three panes that are a whole surface rather than something laid out on
@@ -1164,17 +1194,16 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
    the colour of what it says: the worktree on it (in its agent's colour, a
    click away), conflicts, the checks, comments with their count, a fork, the
    ticket. A sentence of words, cut short, was what the line used to be. */
-/* In fixed places, as a table's columns, so each kind of mark lines up
-   down the list whichever a row has: a pull request's worktree, conflicts,
-   checks and comments; a ticket's worktree and comments. What is rarer
-   (a fork, the ticket, opening in the browser) comes before them, in a
-   place as wide as it needs. An empty place is a gap. */
-.inbox-marks { flex: none; display: grid; grid-auto-flow: column; align-items: center; column-gap: 6px; color: var(--dimmer); }
-.inbox-marks.pull { grid-template-columns: auto 18px 18px 18px 34px; }
-.inbox-marks.ticket { grid-template-columns: auto 18px 34px; }
+/* Against the right edge, in the same order on every row, so whatever a
+   row has last ends its line and an absent mark leaves no gap. The
+   worktree's place comes first: starting one is drawn only under the
+   pointer, and the room it keeps meanwhile is against the title rather than
+   between two marks. */
+.inbox-marks { flex: none; display: flex; justify-content: flex-end; align-items: center; gap: 6px; color: var(--dimmer); }
 .inbox-slot { display: inline-flex; align-items: center; justify-content: center; min-width: 0; height: 20px; }
-.inbox-slot.extra { justify-content: flex-end; gap: 6px; }
-.inbox-slot.count { justify-content: flex-start; }
+.inbox-slot:empty { display: none; }
+.inbox-slot.work { order: -1; }
+.inbox-slot.extra { gap: 6px; }
 .inbox-slot > * { display: inline-flex; align-items: center; }
 .inbox-marks svg { width: 14px; height: 14px; }
 .inbox-count { gap: 3px; font-size: 11.5px; font-variant-numeric: tabular-nums; }
@@ -1279,29 +1308,42 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 .git-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 22px;
+  gap: 8px;
+  min-height: 28px;
 }
-.git-branch-glyph { color: var(--dim); }
+.git-branch-glyph { flex: none; width: 15px; height: 15px; color: var(--dim); }
 .git .branch {
   color: var(--text);
-  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
   font-size: 13px;
+  font-weight: 500;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.git-ops { display: flex; align-items: center; gap: 2px; margin-left: auto; flex: none; }
-.git-ops .quiet-icon { width: 24px; height: 24px; }
+/* The remote's four, one group: a pill round them, as the composer's
+   controls are, rather than four loose glyphs. */
+.git-ops {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  margin-left: auto;
+  flex: none;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+}
+.git-ops .quiet-icon { width: 26px; height: 24px; border-radius: 999px; }
 .git-ops .quiet-icon:disabled { color: var(--dimmer); cursor: default; background: none; }
 /* Where the branch goes, and how far apart the two are: the ports pane's
    `→ localhost:5173 · 3 open`, said of a remote. */
 .git-sync {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 2px 0 12px 20px;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0 14px 23px;
   color: var(--dim);
   font-size: 11px;
   white-space: nowrap;
@@ -1312,11 +1354,23 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
   text-overflow: ellipsis;
   font-family: var(--font-mono);
 }
-.git-sync .ahead { color: var(--ok); }
-.git-sync .behind { color: var(--working); }
+/* How far apart, as chips in the state's colour (docs/design: a chip, never
+   a stripe): ahead is yours to push, behind is theirs to pull. */
+.git-sync .ahead, .git-sync .behind, .git-sync .even, .git-sync .none {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.git-sync .ahead { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.git-sync .behind { color: var(--working); background: color-mix(in srgb, var(--working) 14%, transparent); }
+.git-sync .even { color: var(--dim); background: rgb(var(--fg) / 0.05); font-weight: 500; }
 /* Never pushed is not the same as in sync, which is why pushing says
    "publish" rather than nothing. */
-.git-sync .none { color: var(--attention); }
+.git-sync .none { color: var(--attention); background: color-mix(in srgb, var(--attention) 14%, transparent); }
 
 /* What git said back. Sunken and monospace: it is output, not a message the
    window composed. */
@@ -1339,20 +1393,38 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
    rather than stretched across the pane -- a full-width grey slab was the
    loudest thing in the dock while it was disabled, which is most of the
    time. */
-.commit { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; padding: 0 0 6px; }
+/* One card, as the chat's composer is: the message with no box of its own,
+   and the button inside the card at its foot. */
+.commit {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  margin: 0 0 8px;
+  padding: 8px 8px 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  transition: border-color 150ms;
+}
+.commit:focus-within { border-color: var(--line-strong); }
 .commit textarea {
   align-self: stretch;
-  background: var(--sunken);
+  min-height: 40px;
+  background: none;
   color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  padding: 6px 8px;
+  border: none;
+  outline: none;
+  padding: 2px 0;
   font: inherit;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  resize: vertical;
+  font-size: 13px;
+  line-height: 1.5;
+  resize: none;
+  field-sizing: content;
+  max-height: 160px;
 }
-.commit .go { padding: 4px 10px 4px 8px; }
+.commit textarea::placeholder { color: var(--dimmer); }
+.commit .go { height: 28px; padding: 0 12px 0 10px; border-radius: 999px; }
 .commit .go .n {
   font-variant-numeric: tabular-nums;
   font-weight: 500;
@@ -1380,6 +1452,8 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
   font: inherit;
   font-size: 11px;
   font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   cursor: pointer;
 }
 .changes .section-toggle:hover { color: var(--text); }
@@ -1423,18 +1497,23 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 }
 .change.dir .label { color: var(--text); }
 .change.deleted .label { text-decoration: line-through; color: var(--dim); }
+/* The change as a letter in a chip of its colour, in a column of its own. */
 .change .mark {
-  width: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
   flex: none;
-  margin-right: 6px;
-  text-align: center;
+  margin-right: 4px;
+  border-radius: 5px;
   font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 10.5px;
+  font-weight: 700;
 }
-.change .mark.added, .change .mark.untracked { color: var(--ok); }
-.change .mark.modified, .change .mark.renamed { color: var(--working); }
-.change .mark.deleted, .change .mark.conflicted { color: var(--bad); }
+.change .mark.added, .change .mark.untracked { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.change .mark.modified, .change .mark.renamed { color: var(--working); background: color-mix(in srgb, var(--working) 14%, transparent); }
+.change .mark.deleted, .change .mark.conflicted { color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
 /* One action per row, revealed with the row. The same collapse the project
    header uses, and for the same reason: a stage button on forty rows is forty
    things to read past. */
@@ -2240,6 +2319,104 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 .go.danger:hover:not(:disabled) { background: var(--bad); filter: brightness(1.15); }
 
 .dialog-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+/* The project's scripts (`shell/ScriptsControl.tsx`): the title in the
+   serif with the project beside it, what scripts are for in a sentence, and
+   the scripts as one card of rows -- icon, name, command -- as the new
+   worktree's setup card is. */
+.scripts-dialog { width: 640px; }
+.scripts-dialog .dialog-head { gap: 10px; margin-bottom: 6px; }
+.scripts-dialog .dialog-head .scripts-title { flex: none; font-family: var(--font-title); font-size: 22px; font-weight: 600; }
+.scripts-project {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dim);
+  font-size: 13px;
+}
+.scripts-about { margin: 0 0 16px; color: var(--dim); font-size: 13px; line-height: 1.5; }
+.scripts-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 46vh;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-radius: var(--r-lg);
+  background: var(--card-rest);
+  box-shadow: inset 0 0 0 1px var(--card-line);
+}
+.scripts-list > li + li { border-top: 1px solid var(--line); }
+.scripts-row { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 10px; }
+/* Over the dialog's own fields (`:is(.dialog, .screen) input`): no box
+   here, the card is the box. */
+.scripts-dialog .scripts-row input {
+  width: auto;
+  box-shadow: none;
+  min-width: 0;
+  height: 30px;
+  padding: 0 4px;
+  border: none;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+.scripts-dialog .scripts-row input:focus { background: rgb(var(--fg) / 0.05); box-shadow: none; }
+.scripts-dialog .scripts-row input::placeholder { color: var(--dimmer); }
+.scripts-dialog .scripts-name { flex: none; width: 140px; font-weight: 600; }
+.scripts-dialog .scripts-row input.scripts-command { flex: 1; font-family: var(--font-mono); font-size: 12px; color: var(--dim); }
+.scripts-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: rgb(var(--fg) / 0.06);
+  color: var(--text);
+  cursor: pointer;
+}
+.scripts-icon:hover { background: rgb(var(--fg) / 0.1); }
+.scripts-icon svg { width: 15px; height: 15px; }
+.scripts-first {
+  flex: none;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.scripts-remove { flex: none; color: var(--dimmer); }
+.scripts-remove:hover { color: var(--bad); }
+.scripts-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 14px;
+  border: none;
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.scripts-add:hover { color: var(--text); background: var(--hover); }
+.scripts-add svg { width: 14px; height: 14px; }
+.scripts-half { margin-right: auto; align-self: center; color: var(--attention); font-size: 12px; }
+
 .dialog-head h2 { font-size: 15px; font-weight: 700; margin: 0; flex: 1; }
 :is(.dialog, .screen, .tabs-empty) .quiet {
   /* T3 Code's outline button. A flex row as `.go` is, so an icon in it is
@@ -3753,6 +3930,10 @@ button.chat-file .lucide { flex: none; color: var(--dim); }
   margin-left: 28px;
   padding: 4px 0 8px;
 }
+/* Each block its own height, the body scrolling past them: a block that
+   scrolls itself may otherwise shrink to nothing in a column, and a tall
+   image after a tool's input squeezed the input to a sliver. */
+.chat-tool-body > * { flex: none; }
 
 .chat-command,
 .chat-output,
@@ -3816,10 +3997,10 @@ button.chat-file .lucide { flex: none; color: var(--dim); }
   border-left: 1px solid var(--line-strong);
 }
 
-/* A run of a turn's steps folded into one row, T3 Code's work log: what it
-   came to, in the quieter grey, a chevron after it, and a hairline under it
-   that sets the work off from what Claude said next. */
-.chat-steps { border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); padding: 4px 0 8px; }
+/* A run of a turn's steps folded into one row: what it came to, in the
+   quieter grey, and a chevron after it. No rule under it; the grey and the
+   timeline when open set the work off from what Claude said next. */
+.chat-steps { padding: 2px 0 4px; }
 .chat-steps-head {
   display: inline-flex;
   align-items: center;
@@ -3982,17 +4163,21 @@ p.chat-quiet { margin: 0; font-size: 12px; }
   font-size: 11px;
 }
 .chat-divider::before, .chat-divider::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
-/* A turn under way with nothing folded yet: T3 Code's "Working for" line,
-   quiet, with the clock and a hairline under it. */
+/* A turn under way with nothing folded yet: the "Working for" line, quiet,
+   with the clock; a subagent's says what it is running, a small spinner in
+   the working blue before it, on the text's middle. No rule under either. */
 .chat-working {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
-  padding: 4px 0 8px;
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+  padding: 2px 0 4px;
   color: var(--dim);
   font-size: 14px;
   line-height: 1.625;
   font-variant-numeric: tabular-nums;
 }
+.chat-working > svg { flex: none; color: var(--working); }
 
 /* A tool call running: its label swept by a light, T3 Code's live-tool-shine,
    rather than a spinner beside it. */
@@ -5674,25 +5859,6 @@ html.broken-font-metrics .pull-tree-row { line-height: normal; }
 .review-bar-said { flex: 1; min-width: 0; font-size: 12px; }
 .review-bar-gap { flex: 1; }
 .whole-drafts { margin-bottom: 14px; }
-/* A review of the session's own work, in its Git pane, over the lists. */
-.own-review {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 12px;
-  padding: 8px 10px;
-  border: 1px solid var(--card-line);
-  border-radius: var(--r-md);
-  background: var(--card-rest);
-}
-.own-review-line { display: flex; align-items: center; gap: 8px; }
-.own-review-title { display: inline-flex; align-items: baseline; gap: 8px; flex: 1; min-width: 0; font-size: 12.5px; font-weight: 500; white-space: nowrap; }
-.own-review-title .count { font-weight: 400; color: var(--dim); }
-/* The choices wrap under each other in a narrow pane, the button with them. */
-.own-review-how { flex-wrap: wrap; }
-.own-review-line > button { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.own-review-round { margin: 0; font-size: 12px; }
-.own-review .own-review-line .select-trigger { flex: none; width: auto; }
 .whole-drafts > button.quiet { margin-top: 2px; }
 /* A select in a line of other things is as wide as what it says. */
 .review-bar .select-trigger, .draft-card .comment-head .select-trigger { flex: none; width: auto; }

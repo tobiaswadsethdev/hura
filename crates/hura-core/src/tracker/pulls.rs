@@ -41,6 +41,13 @@ pub struct PullRequest {
     pub review_requested: bool,
     /// Who opened it, as the forge shows them.
     pub author: String,
+    /// Their picture, as [`Person::avatar`] has one: an address for
+    /// [`avatar`](super::avatar) to read, never one for a client to load.
+    ///
+    /// [`Person::avatar`]: super::IssuePerson::avatar
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub author_avatar: Option<String>,
     /// The branch it merges from, without `refs/heads/`. A worktree working on
     /// the same branch is the one the pull request came from.
     pub branch: String,
@@ -143,6 +150,10 @@ pub(super) fn github(
             .get("author")
             .map(|a| string(a, "login"))
             .unwrap_or_default(),
+        author_avatar: p
+            .get("author")
+            .map(|a| string(a, "avatarUrl"))
+            .filter(|u| u.starts_with("https://")),
         branch: string(p, "headRefName"),
         base: string(p, "baseRefName"),
         draft: p.get("isDraft").and_then(Value::as_bool).unwrap_or(false),
@@ -354,6 +365,17 @@ pub(super) fn azure_pull(p: &Value, source: &Source, relation: Relation) -> Opti
             .get("createdBy")
             .map(|c| string(c, "displayName"))
             .unwrap_or_default(),
+        // The profile's own picture where the identity links one, and the
+        // older address every identity has otherwise, as a pull request's
+        // own people have theirs.
+        author_avatar: p.get("createdBy").and_then(|c| {
+            c.get("_links")
+                .and_then(|l| l.get("avatar"))
+                .map(|a| string(a, "href"))
+                .filter(|u| !u.is_empty())
+                .or_else(|| Some(string(c, "imageUrl")))
+                .filter(|u| u.starts_with("https://"))
+        }),
         branch: refs("sourceRefName"),
         base: refs("targetRefName"),
         draft: p.get("isDraft").and_then(Value::as_bool).unwrap_or(false),
@@ -408,7 +430,7 @@ mod tests {
       "baseRefName": "main",
       "mergeable": "UNKNOWN",
       "reviewDecision": "CHANGES_REQUESTED",
-      "author": { "login": "tobias" },
+      "author": { "login": "tobias", "avatarUrl": "https://avatars.githubusercontent.com/u/1?v=4" },
       "repository": { "nameWithOwner": "o/hura" },
       "comments": { "totalCount": 2 },
       "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "FAILURE" } } }] }
@@ -433,6 +455,10 @@ mod tests {
         assert!(!p.conflicts, "UNKNOWN is not a conflict");
         assert_eq!(p.comments, Some(2));
         assert!(!p.review_requested, "only an assigned one can be");
+        assert_eq!(
+            p.author_avatar.as_deref(),
+            Some("https://avatars.githubusercontent.com/u/1?v=4")
+        );
     }
 
     #[test]
@@ -467,7 +493,11 @@ mod tests {
             "pullRequestId": id,
             "title": format!("Change {id}"),
             "status": "active",
-            "createdBy": { "id": author, "displayName": "Someone", "uniqueName": "someone@example.com" },
+            "createdBy": {
+                "id": author, "displayName": "Someone", "uniqueName": "someone@example.com",
+                "imageUrl": "https://dev.azure.com/contoso/_api/_common/identityImage?id=x",
+                "_links": { "avatar": { "href": "https://dev.azure.com/contoso/_apis/GraphProfile/MemberAvatars/aad.x" } }
+            },
             "creationDate": "2026-10-30T06:11:46.276Z",
             "sourceRefName": "refs/heads/tobias/CODE-1-thing",
             "targetRefName": "refs/heads/master",
@@ -507,6 +537,11 @@ mod tests {
         assert!(p.conflicts);
         assert_eq!(p.review, Some(Review::Approved));
         assert_eq!(p.checks, None, "the list does not say");
+        assert_eq!(
+            p.author_avatar.as_deref(),
+            Some("https://dev.azure.com/contoso/_apis/GraphProfile/MemberAvatars/aad.x"),
+            "the profile's own picture before the older address"
+        );
     }
 
     /// Asked of you and not answered yet. One you voted on is the author's

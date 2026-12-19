@@ -74,8 +74,6 @@ const LISTEN = Number(process.env.HURA_AGENT_PORT || PORT);
 /// The conversation the seeder starts with the task. The one tab a chat
 /// session always has, which is why it cannot be closed.
 export const AGENT = "agent";
-/// The conversation that reviews the session's own work, when it is asked to.
-export const REVIEWER = "review";
 
 const HURA = process.env.HURA_DIR ?? "/sandbox/.hura";
 const CLAUDE = process.env.HURA_CLAUDE ?? "/usr/local/bin/claude";
@@ -702,12 +700,6 @@ export const VERDICTS = ["approve", "comment", "request-changes"];
 /// `review.json` may say otherwise (`limits`).
 export const REVIEW_LIMITS = { turns: 60, budget: 2 };
 
-/// A loop of rounds unless it is told otherwise: how many rounds, how many
-/// dollars for all of them, and the severity a draft has to have to keep it
-/// going. A loop is never longer nor dearer than the caps, whatever it asks.
-export const LOOP_DEFAULTS = { rounds: 3, budget: 5, severity: "risk" };
-export const LOOP_CAPS = { rounds: 10, budget: 50 };
-
 /// The result subtypes that are a limit reached, and what the review calls
 /// each.
 const LIMIT_STOPS = { error_max_turns: "turns", error_max_budget_usd: "budget" };
@@ -728,96 +720,6 @@ export function reviewLimits(pull) {
 /// findings are handed over.
 export const REVIEW_PROMPT = `You are reviewing a pull request in this working copy. Hand every finding over with the hura-review tools rather than only writing it in your reply: propose_comment for each one, on the lines it is about (the path relative to the repository's root, and the line numbers as they are in the pull request's version of the file; leave path out for a finding about the whole change), and summarize once at the end with the overall verdict. Give each the severity it deserves: blocking for what is wrong, risk for what may go wrong, nit for what is smaller, question for what you could not tell. Write each comment as it should read on the pull request, to its author. When you are asked about a draft, answer with reply_on_draft, and change it with update_draft when the answer changes it. Do not commit, push, or comment on the pull request yourself: the drafts are published by the person you are working with.`;
 
-/// What the reviewer of a session's own work is told, beside Claude Code's own
-/// prompt. Each round's message says what to review; this says how, and what
-/// it may not do.
-export const LOCAL_REVIEW_PROMPT = `You are reviewing work done in this working copy, by the person you are working with and their agent, before it goes anywhere: there is no pull request. Each round names two commits to compare. The later one is a snapshot of the working copy as it was when the round began, made for you: what is in it may be committed or not, and untracked files are in it too, so say a file is in the working copy rather than that it was committed. Read the change with git (\`git diff\`, \`git show <commit>:<path>\`, \`git log\`) at those commits rather than from the files, which may have moved on while you read. You cannot change anything: editing tools are not yours, and the only commands you can run are git commands that read, one to a call, without \`;\`, \`&&\` or redirection (a pipe into head, tail, grep or wc is fine). Hand every finding over with the hura-review tools rather than only writing it in your reply: propose_comment for each one, on the lines it is about (the path relative to the repository's root, and the line numbers as they are at the round's last commit; leave path out for a finding about the whole change), and summarize once at the end with the overall verdict. Give each the severity it deserves: blocking for what is wrong, risk for what may go wrong, nit for what is smaller, question for what you could not tell. Say what matters, not everything you noticed: each draft is read by a person and may be handed to an agent to fix. When you are asked about a draft, answer with reply_on_draft, and change it with update_draft when the answer changes it.`;
-
-/// What a round asks of the reviewer: the change, and what is already known
-/// about it.
-export function roundMessage({ n, from, snap, first, open = [], dismissed = [] }) {
-  const range = `\`git diff ${from}..${snap}\``;
-  const what = first
-    ? `Review this branch's work: everything from \`${from}\`, where it left its base, to \`${snap}\`, its working copy as it is now: ${range}.`
-    : `This is round ${n}. Since your last round the work has moved on to \`${snap}\`: review what changed, ${range}, and nothing else. Your drafts still open are below; for each, with list_drafts and update_draft: if what changed fixed it, update_draft it with resolved true; if its lines moved, give it the lines they are on now; if it still holds where it is, update_draft it with the same line, so it is marked as read at \`${snap}\`.`;
-  const said = (list) => list.map((d) => `- ${d.id} (${draftPlace(d)}, ${d.severity}): ${d.body.split("\n")[0]}`).join("\n");
-  return [
-    what,
-    open.length ? `Open:\n${said(open)}` : "",
-    dismissed.length
-      ? `Thrown away by the person you are working with, so not to be raised again in any form:\n${said(dismissed)}`
-      : "",
-    "File what you find with propose_comment and end with summarize.",
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-}
-
-/// A model a reviewer is asked to run on: an alias or a model id, or `null`
-/// for the session's own. Anything else is refused rather than handed to
-/// Claude Code on its command line.
-export function reviewModel(model) {
-  if (model === undefined || model === null || model === "") return null;
-  const m = String(model);
-  if (!/^[A-Za-z0-9][A-Za-z0-9._\-\[\]]{0,63}$/.test(m)) throw new Error(`\`${m}\` is not a model`);
-  return m;
-}
-
-/// The tools a reviewer of a session's own work is not given.
-export const REVIEWER_DENIED = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
-
-/// What a reviewer may run: git reading something, and the filters a reading
-/// is piped through.
-const READING_GIT = new Set(["diff", "show", "log", "blame", "grep", "ls-files", "ls-tree", "cat-file", "rev-parse", "merge-base", "status", "shortlog"]);
-const FILTERS = new Set(["head", "tail", "wc", "sort", "uniq", "grep", "cut", "nl"]);
-
-/// Why a reviewer may not run a command, or `null` when it may: a pipeline of
-/// one git command that reads, then filters. No other commands, no
-/// redirection, no substitution, and none of git's options that write a file
-/// or start a program.
-export function readOnlyCommand(command) {
-  const text = String(command ?? "").trim();
-  if (!text) return "nothing to run";
-  if (/[;&<>`\n]|\$\(/.test(text)) return "only a git command that reads, without redirection or chaining";
-  const stages = text.split("|").map((s) => s.trim().split(/\s+/));
-  const [first, ...rest] = stages;
-  if (first[0] !== "git" || !READING_GIT.has(first[1])) {
-    return `\`${first.slice(0, 2).join(" ")}\` is not a git command that reads`;
-  }
-  if (first.some((a) => /^--(output|ext-diff|open-files-in-pager)\b|^-O/.test(a))) {
-    return "that option writes a file or starts a program";
-  }
-  for (const stage of rest) {
-    if (!FILTERS.has(stage[0])) return `\`${stage[0]}\` is not one of the filters a reading may go through`;
-  }
-  return null;
-}
-
-/// The hook that holds a reviewer to reading, whatever mode its conversation
-/// is in: `canUseTool` is not asked about what a mode allows already.
-export function reviewerGuard() {
-  const deny = (reason) => ({
-    hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason },
-  });
-  return async (input) => {
-    if (REVIEWER_DENIED.includes(input.tool_name)) return deny("A reviewer reads; it does not change anything.");
-    if (input.tool_name === "Bash") {
-      const why = readOnlyCommand(input.tool_input?.command);
-      if (why) return deny(`A reviewer runs git commands that read and nothing else: ${why}.`);
-    }
-    return {};
-  };
-}
-
-/// What a reviewer of the session's own work is let do without asking: read
-/// the working copy, and run the git commands its guard allows. Anything
-/// else is asked about as it would be anywhere, or refused by the guard.
-export function reviewerReads(tool, input, opts = {}) {
-  if (["Read", "Grep", "Glob"].includes(tool)) return !opts.blockedPath;
-  if (tool === "Bash") return readOnlyCommand(input?.command) === null;
-  return false;
-}
-
 /// What a draft is about, for telling whether a new one says what a
 /// dismissed one did: the lines it quotes, without their whitespace, or for
 /// one on the whole change what it says. Not its severity, nor its words on
@@ -828,72 +730,6 @@ export function fingerprint(d) {
   if (d.path && d.excerpt) return `${d.path}\n${squash(d.excerpt)}`;
   if (d.path) return `${d.path}:${d.line}-${d.end_line ?? d.line}`;
   return `\n${squash(d.body)}`;
-}
-
-/// The message that hands kept drafts to the session's agent to fix: each
-/// at its lines, with the lines as the reviewer read them, in the form your
-/// own comments on the diff go in.
-export function fixMessage(drafts) {
-  const sorted = [...drafts].sort((a, b) => (a.path ?? "").localeCompare(b.path ?? "") || (a.line ?? 0) - (b.line ?? 0));
-  const n = sorted.length;
-  let out = `Here ${n === 1 ? "is" : "are"} ${n} review comment${n === 1 ? "" : "s"} on your work, from a reviewer and kept by me. Fix what they say, or tell me why one is wrong rather than working around it:\n`;
-  let file;
-  for (const d of sorted) {
-    if (d.path !== file) {
-      out += `\n${d.path ?? "On the whole change"}\n`;
-      file = d.path;
-    }
-    if (d.path) {
-      const lines = d.end_line ? `lines ${d.line}-${d.end_line}` : `line ${d.line}`;
-      const first = (d.excerpt ?? "").split("\n")[0].trim();
-      out += `  ${lines}${first ? `: ${first}` : ""} (${d.severity})\n`;
-    } else {
-      out += `  (${d.severity})\n`;
-    }
-    for (const line of d.body.trim().split("\n")) out += `    ${line}\n`;
-  }
-  return out;
-}
-
-/// Where a draft is, as the agent is told.
-function draftPlace(d) {
-  return d.path ? `${d.path}:${d.line}${d.end_line ? `-${d.end_line}` : ""}` : "the whole change";
-}
-
-/// The working copy as a commit, without touching it, its index or the
-/// stash: `HEAD` when nothing has changed, otherwise a commit on it of
-/// every file as it is now, untracked ones too (what `git stash create`
-/// leaves out). Answers with the commit and its tree.
-export function snapshot(cwd) {
-  const git = (args, env) => execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, ...env } }).trim();
-  const head = git(["rev-parse", "HEAD"]);
-  const index = path.join(os.tmpdir(), `hura-review-index-${randomUUID()}`);
-  try {
-    const env = { GIT_INDEX_FILE: index };
-    git(["read-tree", "HEAD"], env);
-    git(["add", "-A"], env);
-    const tree = git(["write-tree"], env);
-    if (tree === git(["rev-parse", "HEAD^{tree}"])) return { snap: head, tree };
-    const who = { GIT_AUTHOR_NAME: "hura", GIT_AUTHOR_EMAIL: "hura@localhost", GIT_COMMITTER_NAME: "hura", GIT_COMMITTER_EMAIL: "hura@localhost" };
-    const snap = git(["commit-tree", tree, "-p", "HEAD", "-m", "hura: the working copy, for a review"], who);
-    return { snap, tree };
-  } finally {
-    fs.rmSync(index, { force: true });
-  }
-}
-
-/// Where a branch left its base: the merge base with the first of these that
-/// exists. `base` is the session's base branch, when it has one.
-export function forkPoint(cwd, snap, base) {
-  const tries = [...(base ? [`origin/${base}`, base] : []), "origin/HEAD", "origin/main", "origin/master"];
-  for (const ref of tries) {
-    try {
-      return execFileSync("git", ["merge-base", ref, snap], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-    } catch {
-      // Not there; the next.
-    }
-  }
-  throw new Error("could not tell where this branch left its base");
 }
 
 /// The tools, as MCP lists them.
@@ -921,14 +757,13 @@ export const REVIEW_TOOLS = [
   },
   {
     name: "update_draft",
-    description: "Change a draft: its text, its severity, the lines it is on, or whether the work has fixed it. Only what is given changes.",
+    description: "Change a draft: its text, its severity, or the lines it is on. Only what is given changes.",
     inputSchema: {
       type: "object",
       properties: {
         id: { type: "string" },
         body: { type: "string" },
         severity: { type: "string", enum: SEVERITIES },
-        resolved: { type: "boolean", description: "True once the work has fixed what it says; false if it was not fixed after all." },
         path: { type: "string" },
         line: { type: "integer", minimum: 1 },
         end_line: { type: "integer", minimum: 1 },
@@ -986,10 +821,7 @@ export class Review {
     this.lines = lines;
     this.target = path.join(dir, "review.json");
     const target = readJson(this.target);
-    /// A pull request's review, or one of the session's own work: one or the
-    /// other.
-    this.pull = target && !target.local ? target : null;
-    this.local = target?.local ?? null;
+    this.pull = target;
     this.limits = reviewLimits(target);
     const kept = readJson(this.file) ?? {};
     this.drafts = Array.isArray(kept.drafts) ? kept.drafts : [];
@@ -999,160 +831,12 @@ export class Review {
     /// The limit its agent last ran into, `{reason, turns, at}`, until it
     /// next finishes a turn without one.
     this.ended = kept.ended ?? null;
-    /// A review of the session's own work, round by round: `{n, from, snap,
-    /// tree, started, cost, turns, ended}`, `ended` null while it runs.
-    this.rounds = Array.isArray(kept.rounds) ? kept.rounds : [];
-    /// The loop of rounds, the last one started: `{rounds, budget, severity,
-    /// auto, from, spentFrom, started, waiting, stopped}`. `from` is how many
-    /// rounds there were before it, `spentFrom` what had been spent; `waiting`
-    /// is who the next round waits on, `you` or `agent`; `stopped` why it
-    /// ended, null while it goes on.
-    this.loop = kept.loop ?? null;
     this.next = this.drafts.reduce((n, d) => Math.max(n, Number(String(d.id).slice(1)) || 0), 0) + 1;
   }
 
   /// Whether this session is a review at all.
   get on() {
-    return this.pull !== null || this.local !== null;
-  }
-
-  /// Whether a conversation is the review's: every one of a pull request's
-  /// review session, and only the reviewer of the session's own work.
-  for(record) {
-    return this.pull !== null || (this.local !== null && record?.reviewer === true);
-  }
-
-  /// Made a review of the session's own work, if it was not one already.
-  beLocal(base) {
-    if (this.pull) throw new Error("this session reviews a pull request");
-    if (this.local) return;
-    this.local = { base: base ?? null };
-    writeAtomically(this.target, JSON.stringify({ local: this.local }) + "\n");
-  }
-
-  /// The round under way, if one is.
-  get running() {
-    const last = this.rounds.at(-1);
-    return last && !last.ended ? last : null;
-  }
-
-  /// A round starts, at `snap`, on what changed since `from`.
-  begin({ from, snap, tree, model = null }) {
-    if (this.running) throw new Error(`round ${this.running.n} is still going`);
-    const round = { n: this.rounds.length + 1, from, snap, tree, model, started: this.now(), cost: 0, turns: null, ended: null };
-    this.rounds.push(round);
-    this.#save();
-    return round;
-  }
-
-  /// The round under way stopped without finishing: its query failed, or the
-  /// host that ran it is gone. What it filed is kept.
-  interrupt() {
-    const round = this.running;
-    if (!round) return;
-    round.ended = "interrupted";
-    if (this.looping) this.loop.stopped = "interrupted";
-    this.#save();
-  }
-
-  /// A loop of rounds begins, held to its rounds and its budget from now.
-  startLoop({ rounds, budget, severity, auto, model } = {}) {
-    if (this.looping) throw new Error("a loop is going already");
-    const count = (n, fallback, cap) => {
-      const v = Number(n);
-      return Number.isFinite(v) && v > 0 ? Math.min(v, cap) : fallback;
-    };
-    this.loop = {
-      rounds: Math.ceil(count(rounds, LOOP_DEFAULTS.rounds, LOOP_CAPS.rounds)),
-      budget: count(budget, LOOP_DEFAULTS.budget, LOOP_CAPS.budget),
-      severity: SEVERITIES.includes(severity) ? severity : LOOP_DEFAULTS.severity,
-      auto: auto === true,
-      model: reviewModel(model),
-      from: this.rounds.length,
-      spentFrom: this.spent,
-      started: this.now(),
-      waiting: null,
-      stopped: null,
-      work: 0,
-    };
-    this.#save();
-    return this.loop;
-  }
-
-  /// The loop going on, if one is.
-  get looping() {
-    return this.loop && !this.loop.stopped ? this.loop : null;
-  }
-
-  /// Kept with what it came to: the rounds after it, and what is spent
-  /// after, are not the loop's.
-  stopLoop(reason) {
-    const loop = this.looping;
-    if (!loop) return;
-    loop.stopped = reason;
-    loop.waiting = null;
-    loop.done = this.rounds.length - loop.from;
-    loop.spent = this.spent - loop.spentFrom + (loop.work ?? 0);
-    this.#save();
-  }
-
-  waitOn(who) {
-    if (!this.looping) return;
-    this.loop.waiting = who;
-    this.#save();
-  }
-
-  /// What the loop has left to spend, the reviewer's rounds and the agent's
-  /// fixing together; no end without one.
-  get remaining() {
-    const loop = this.looping;
-    return loop ? loop.budget - (this.spent - loop.spentFrom) - (loop.work ?? 0) : Infinity;
-  }
-
-  /// What the session's agent spent on what the loop handed it.
-  chargeWork(cost) {
-    const loop = this.looping;
-    if (!loop || !(cost > 0)) return;
-    loop.work = (loop.work ?? 0) + cost;
-    this.#save();
-  }
-
-  /// The drafts kept and not fixed, at `severity` or worse.
-  open(severity = "question") {
-    const worst = SEVERITIES.indexOf(severity);
-    return this.drafts.filter((d) => d.state === "draft" && !d.resolved && SEVERITIES.indexOf(d.severity) <= worst);
-  }
-
-  /// A round of the loop has ended: whether the loop does too, and why, or
-  /// who the next round waits on. The one place the loop is judged, so each
-  /// way it can end is here to read:
-  ///
-  /// - `interrupted`: the round did not finish.
-  /// - `cut`: the round ran into its own limits, so it did not finish either.
-  /// - `clean`: nothing is left open at the loop's severity.
-  /// - `repeating`: the round filed nothing but what was thrown away before.
-  /// - `rounds`, `budget`: as many as it was allowed, as much as it had.
-  judge() {
-    const loop = this.looping;
-    const round = this.rounds.at(-1);
-    if (!loop || !round || !round.ended) return null;
-    const stop = (reason) => (this.stopLoop(reason), { stop: reason });
-    if (round.ended === "interrupted") return stop("interrupted");
-    if (this.remaining <= 0) return stop("budget");
-    if (round.ended !== "done") return stop("cut");
-    if (!this.open(loop.severity).length) return stop("clean");
-    const filed = this.drafts.filter((d) => d.round === round.n).length;
-    if (filed === 0 && (round.refused ?? 0) > 0) return stop("repeating");
-    if (this.rounds.length - loop.from >= loop.rounds) return stop("rounds");
-    const who = loop.auto ? "agent" : "you";
-    this.waitOn(who);
-    return { wait: who };
-  }
-
-  /// The commit a draft's lines are read at: the round's, in a review of
-  /// the session's own work.
-  get at() {
-    return this.rounds.at(-1)?.snap ?? "HEAD";
+    return this.pull !== null;
   }
 
   view() {
@@ -1160,39 +844,24 @@ export class Review {
       pull: this.pull,
       drafts: this.drafts,
       summary: this.summary,
-      local: this.local,
       limits: this.limits,
       spent: this.spent,
       ended: this.ended,
-      rounds: this.rounds,
-      loop: this.loop,
     };
   }
 
   #save() {
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    const kept = { drafts: this.drafts, summary: this.summary, spent: this.spent, ended: this.ended, rounds: this.rounds, loop: this.loop };
+    const kept = { drafts: this.drafts, summary: this.summary, spent: this.spent, ended: this.ended };
     writeAtomically(this.file, JSON.stringify(kept, null, 1) + "\n");
   }
 
   /// A turn of its agent's ended: what it cost beyond what was counted, and
   /// whether a limit is what ended it. Answers with the limit, if so.
-  /// A round under way ends with the turn, how ever it ended.
   account({ cost = 0, subtype, turns = null }) {
     const reason = LIMIT_STOPS[subtype] ?? null;
-    const spent = Math.max(0, Number(cost) || 0);
-    this.spent += spent;
+    this.spent += Math.max(0, Number(cost) || 0);
     this.ended = reason ? { reason, turns, at: this.now() } : null;
-    const round = this.running;
-    if (round) Object.assign(round, { cost: round.cost + spent, turns, ended: reason ?? "done" });
-    // A round stopped under it: what its last turn cost arrives after.
-    const last = this.rounds.at(-1);
-    if (!round && last?.ended === "interrupted") {
-      last.cost += spent;
-      // And on the loop it was the last round of, stopped with it.
-      const loop = this.loop;
-      if (loop?.stopped && loop.done != null && this.rounds.length === loop.from + loop.done) loop.spent += spent;
-    }
     this.#save();
     return reason;
   }
@@ -1247,15 +916,11 @@ export class Review {
     if (!body) throw new Error("a draft needs something to say");
     const place = this.#place(input);
     const at = this.now();
-    const anchor = place.path ? this.lines({ ...place, at: this.at }) : null;
+    const anchor = place.path ? this.lines(place) : null;
     if (origin === "agent") {
       const mark = fingerprint({ ...place, body, excerpt: anchor?.excerpt ?? null });
       const thrown = this.drafts.find((d) => d.state === "dismissed" && fingerprint(d) === mark);
       if (thrown) {
-        if (this.running) {
-          this.running.refused = (this.running.refused ?? 0) + 1;
-          this.#save();
-        }
         throw new Error(`${thrown.id} said this about these lines, and it was thrown away: do not raise it again`);
       }
     }
@@ -1269,9 +934,6 @@ export class Review {
       edited: false,
       excerpt: anchor?.excerpt ?? null,
       head: anchor?.head ?? null,
-      round: this.rounds.at(-1)?.n ?? null,
-      handed: null,
-      resolved: null,
       thread: [],
       created: at,
       updated: at,
@@ -1290,7 +952,7 @@ export class Review {
     const moved = ["path", "line", "end_line", "side"].some((k) => patch[k] !== undefined);
     if (moved) {
       Object.assign(d, this.#place(patch, d));
-      const anchor = d.path ? this.lines({ ...d, at: this.at }) : null;
+      const anchor = d.path ? this.lines(d) : null;
       d.excerpt = anchor?.excerpt ?? null;
       d.head = anchor?.head ?? null;
     }
@@ -1300,7 +962,6 @@ export class Review {
       d.body = body;
     }
     d.severity = this.#severity(patch.severity, d.severity);
-    if (patch.resolved !== undefined) d.resolved = patch.resolved ? this.now() : null;
     if (patch.state !== undefined) {
       if (by !== "you") throw new Error("only you dismiss or restore a draft");
       if (!["draft", "dismissed"].includes(patch.state)) throw new Error("a draft is kept or dismissed");
@@ -1332,25 +993,6 @@ export class Review {
     return this.summary;
   }
 
-  /// The drafts kept, not yet fixed and not yet handed over, for the
-  /// session's agent to fix. Marked as handed over by `handed`, once the
-  /// message has gone.
-  ///
-  /// One handed over before the last round began, and still open after it,
-  /// goes again: the round looked, and the work had not fixed it.
-  toHandOver(severity = "question") {
-    const since = this.rounds.at(-1)?.started ?? -Infinity;
-    const list = this.open(severity).filter((d) => !d.handed || d.handed < since);
-    if (!list.length) throw new Error("there is nothing kept to hand over");
-    return list;
-  }
-
-  handed(list) {
-    const at = this.now();
-    for (const d of list) d.handed = at;
-    this.#save();
-  }
-
   /// What the forge made of a published draft, so it is not posted twice.
   published(id, ref) {
     const d = this.#find(id);
@@ -1366,7 +1008,7 @@ export class Review {
     switch (name) {
       case "propose_comment": {
         const d = this.add(args, "agent");
-        return `Filed ${d.id}${d.path ? ` on ${d.path}:${d.line}${d.end_line ? `-${d.end_line}` : ""}` : ` on the whole ${this.local ? "change" : "pull request"}`}.`;
+        return `Filed ${d.id}${d.path ? ` on ${d.path}:${d.line}${d.end_line ? `-${d.end_line}` : ""}` : " on the whole pull request"}.`;
       }
       case "update_draft": {
         const { id, ...patch } = args;
@@ -1393,11 +1035,10 @@ function agentView(d) {
   return {
     id: d.id,
     by: d.origin,
-    where: d.path ? `${d.path}:${d.line}${d.end_line ? `-${d.end_line}` : ""}` : d.round != null ? "the whole change" : "the whole pull request",
+    where: d.path ? `${d.path}:${d.line}${d.end_line ? `-${d.end_line}` : ""}` : "the whole pull request",
     severity: d.severity,
     body: d.body,
     state: d.state,
-    ...(d.round != null && { handed_over_to_be_fixed: Boolean(d.handed), resolved: Boolean(d.resolved) }),
     edited_by_you: d.edited,
     thread: d.thread.map((t) => `${t.by}: ${t.text}`),
   };
@@ -1496,19 +1137,11 @@ export const REVIEW_SERVER = "hura-review";
 
 /// What a review session's `query()` is given beside the rest: the tools,
 /// and the prompt that says how to use them.
-export function reviewOptions(host, file = fileURLToPath(import.meta.url), reviewer = false) {
+export function reviewOptions(host, file = fileURLToPath(import.meta.url)) {
   const limits = host.review?.limits ?? REVIEW_LIMITS;
-  const own = reviewer && {
-    systemPrompt: { type: "preset", preset: "claude_code", append: LOCAL_REVIEW_PROMPT },
-    disallowedTools: REVIEWER_DENIED,
-    // Blocking on a failure: a guard that could not answer is no guard.
-    hooks: { PreToolUse: [{ hooks: [reviewerGuard()], onFailure: "block" }] },
-  };
   return {
     maxTurns: limits.turns,
-    // No more than the loop has left, so a round cannot take it past its
-    // budget.
-    maxBudgetUsd: Math.max(0.01, Math.min(limits.budget, host.review?.remaining ?? Infinity)),
+    maxBudgetUsd: limits.budget,
     mcpServers: {
       [REVIEW_SERVER]: {
         type: "stdio",
@@ -1518,7 +1151,6 @@ export function reviewOptions(host, file = fileURLToPath(import.meta.url), revie
       },
     },
     systemPrompt: { type: "preset", preset: "claude_code", append: REVIEW_PROMPT },
-    ...own,
   };
 }
 
@@ -1549,8 +1181,6 @@ export class Host {
     /// The pull request this session reviews, and the drafts so far: off
     /// unless the session was made to review one.
     this.review = new Review(dir, { lines: gitLines(cwd) });
-    // A round can only be under way in a host that is running it.
-    this.review.interrupt();
     /// The port the review tools reach this host on; set by `serve`.
     this.port = LISTEN;
     for (const record of this.#readRegistry()) {
@@ -1647,142 +1277,6 @@ export class Host {
     fs.rmSync(path.join(this.uploads, name), { recursive: true, force: true });
     this.report();
     log(`closed ${name}`);
-  }
-
-  /// Who the work is being done by: the agent's conversation while it is
-  /// there, else whichever other than the reviewer was in use last.
-  worker() {
-    const agent = this.conversations.get(AGENT);
-    if (agent) return agent;
-    const recent = [...this.conversations.values()]
-      .filter((c) => !c.record.reviewer)
-      .sort((a, b) => b.activeAt - a.activeAt)[0];
-    return recent ?? this.open();
-  }
-
-  /// The drafts kept, to the session's agent to fix, as one message; marked
-  /// as handed over once it has gone, so a failed send hands nothing over.
-  async handOver(severity = "question") {
-    if (!this.review.local) throw new Error("only a review of the session's own work hands drafts to its agent");
-    const list = this.review.toHandOver(severity);
-    await this.worker().send(fixMessage(list));
-    this.review.handed(list);
-    // A loop waiting on you goes on once the agent has done with these.
-    this.review.waitOn("agent");
-    return list;
-  }
-
-  /// A loop of rounds: the first now, the next each time the session's
-  /// agent has done with what it was handed, until `Review.judge` says it
-  /// is over. A loop that cannot start its first round is not left going.
-  ///
-  /// When nothing has changed since a round that finished, the loop starts
-  /// from that round's drafts instead: judged, and handed over or waiting on
-  /// you, as if it had just ended. One round and then "until clean" is the
-  /// natural order, and a second look at the same code would only cost.
-  async startLoop(options = {}) {
-    this.review.beLocal(options.base ?? null);
-    const last = this.review.rounds.at(-1);
-    const same = last?.ended === "done" && !this.review.running && snapshot(this.cwd).tree === last.tree;
-    this.review.startLoop(options);
-    if (same) {
-      await this.afterRound();
-      return null;
-    }
-    try {
-      return await this.startRound({ base: options.base ?? null, model: options.model ?? null });
-    } catch (e) {
-      this.review.stopLoop(/nothing has changed|nothing on it/.test(e.message) ? "unchanged" : "interrupted");
-      throw e;
-    }
-  }
-
-  /// Stop the loop, and the round under way if there is one; what it filed
-  /// is kept.
-  async stopLoop() {
-    this.review.stopLoop("stopped");
-    if (!this.review.running) return;
-    this.review.interrupt();
-    // Its turn stopped, and its Claude Code let go of, so nothing is left
-    // running; what the turn cost still arrives, and is counted.
-    const reviewer = this.conversations.get(REVIEWER);
-    await reviewer?.interrupt();
-    reviewer?.letGo();
-  }
-
-  /// A round has ended: the loop judged, and the drafts handed over when it
-  /// goes on by itself.
-  async afterRound() {
-    const next = this.review.judge();
-    if (next?.stop) log(`review loop: ${next.stop}`);
-    if (next?.wait !== "agent") return;
-    try {
-      await this.handOver(this.review.loop.severity);
-    } catch (e) {
-      log(`review loop: could not hand over: ${e.message}`);
-      this.review.stopLoop("interrupted");
-    }
-  }
-
-  /// A turn of a conversation ended with nothing queued behind it: when it
-  /// is the worker's, and a loop waits on it, the next round.
-  async workDone(c) {
-    if (c.record.reviewer || c !== this.worker() || this.review.looping?.waiting !== "agent") return;
-    this.review.waitOn(null);
-    try {
-      await this.startRound({ base: this.review.local?.base ?? null, model: this.review.loop.model });
-    } catch (e) {
-      log(`review loop: ${e.message}`);
-      this.review.stopLoop(/nothing has changed/.test(e.message) ? "unchanged" : "interrupted");
-    }
-  }
-
-  /// Who a question about a draft is for: in a review of the session's own
-  /// work its reviewer, and in a pull request's whoever is addressed.
-  reviewer() {
-    if (!this.review.local) return this.addressee();
-    return this.conversations.get(REVIEWER) ?? this.open(REVIEWER, null, { reviewer: true });
-  }
-
-  /// A round of reviewing the session's own work: the working copy as a
-  /// commit, kept under a ref so git does not collect it, and the reviewer
-  /// started afresh on what changed since the last round, or since the
-  /// branch left its base. Refused while a round is under way, and when
-  /// nothing has changed since the last.
-  ///
-  /// The reviewer runs on `model` when one is asked for, and otherwise on
-  /// what the session's agent is running on now, at its effort: the session's
-  /// choice is the one you made for this work.
-  async startRound({ base = null, model = null } = {}) {
-    const chosen = reviewModel(model);
-    const review = this.review;
-    review.beLocal(base);
-    if (review.running) throw new Error(`round ${review.running.n} is still going`);
-    const c = this.reviewer();
-    if (c.query && c.activity !== "idle") throw new Error("the reviewer is still at something; wait for it, or stop it");
-    const { snap, tree } = snapshot(this.cwd);
-    // From the last round that finished: one cut short or interrupted did not
-    // read all of what changed, and the next must, or it is never read.
-    const last = review.rounds.findLast((r) => r.ended === "done");
-    if (last?.tree === tree) throw new Error(`nothing has changed since round ${last.n}`);
-    const from = last?.snap ?? forkPoint(this.cwd, snap, review.local.base);
-    if (!last && from === snap) throw new Error("this branch has nothing on it to review");
-    execFileSync("git", ["update-ref", `refs/hura/review/${snap}`, snap], { cwd: this.cwd });
-    const agent = this.conversations.get(AGENT);
-    const runs = { model: chosen ?? agent?.model ?? agent?.record.model ?? null, effort: chosen ? null : (agent?.effort ?? null) };
-    const round = review.begin({ from, snap, tree, model: runs.model });
-    const said = (state) => review.drafts.filter((d) => d.state === state && !d.resolved);
-    try {
-      c.restart();
-      c.model = c.record.model = runs.model;
-      c.effort = c.record.effort = runs.effort;
-      this.saveRegistry();
-      await c.send(roundMessage({ n: round.n, from, snap, first: !last, open: last ? said("draft") : [], dismissed: said("dismissed") }));
-    } catch (e) {
-      review.interrupt();
-      throw e;
-    }
-    return round;
   }
 
   /// Who something said to no conversation in particular is for: the agent's
@@ -2013,9 +1507,7 @@ class Conversation {
       // read receipt.
       extraArgs: { "replay-user-messages": null },
     };
-    if (this.host.review.for(this.record)) {
-      Object.assign(options, reviewOptions(this.host, undefined, this.record.reviewer === true));
-    }
+    if (this.host.review.on) Object.assign(options, reviewOptions(this.host));
     if (this.mode) options.permissionMode = this.mode;
     if (this.model) options.model = this.model;
     if (this.effort) options.effort = this.effort;
@@ -2052,7 +1544,6 @@ class Conversation {
   /// the limits again.
   #reviewed(msg) {
     const total = Number(msg.total_cost_usd) || 0;
-    const round = this.host.review.running;
     const reason = this.host.review.account({
       cost: total - this.charged,
       subtype: msg.subtype,
@@ -2063,18 +1554,7 @@ class Conversation {
       const { turns, budget } = this.host.review.limits;
       this.append({ kind: "error", message: limitMessage(reason, { turns, budget }) });
     }
-    // A round is a query of its own, so the next has its limits whole.
-    if (reason || round) this.letGo();
-    if (round && this.record.reviewer) void this.host.afterRound();
-  }
-
-  /// A turn of the work ended: what it cost goes on a loop that is waiting on
-  /// it, which pays for the fixing as well as for the reviewing.
-  #worked(msg) {
-    const total = Number(msg.total_cost_usd) || 0;
-    const loop = this.host.review.looping;
-    if (loop?.waiting === "agent" && this === this.host.worker()) this.host.review.chargeWork(total - this.charged);
-    this.charged = total;
+    if (reason) this.letGo();
   }
 
   /// End the query and forget it. By the end of its input, rather than
@@ -2087,16 +1567,6 @@ class Conversation {
     this.query = null;
     this.inbox = null;
     inbox?.close();
-  }
-
-  /// Start again from nothing: the next message begins a new Claude session.
-  /// The transcript here goes on, so what was said before is still to read.
-  restart() {
-    this.letGo();
-    this.record.session = randomUUID();
-    this.record.resumable = false;
-    delete this.record.fork;
-    this.host.saveRegistry();
   }
 
   #commands(heard, terminal) {
@@ -2116,9 +1586,6 @@ class Conversation {
       if (this.query === q) this.append({ kind: "error", message: String(e.message ?? e) });
     } finally {
       if (this.query === q) {
-        // A round whose query died before its result; one let go of after
-        // its result is over already, and the next may be under way.
-        if (this.record.reviewer) this.host.review.interrupt();
         this.query = null;
         this.inbox = null;
         this.activity = "idle";
@@ -2194,16 +1661,12 @@ class Conversation {
       }
       case "result":
         this.spend = { ...this.spend, cost: msg.total_cost_usd, duration: msg.duration_ms };
-        if (this.host.review.for(this.record)) this.#reviewed(msg);
+        if (this.host.review.on) this.#reviewed(msg);
         this.tool = null;
         // The end of a turn, unless another message is queued behind it. The
         // state events say so as well; this is for a Claude Code that does
         // not send them.
-        if (!this.record.reviewer) this.#worked(msg);
-        if (!(msg.queued_turn_count > 0)) {
-          this.activity = "idle";
-          if (!this.record.reviewer) void this.host.workDone(this);
-        }
+        if (!(msg.queued_turn_count > 0)) this.activity = "idle";
         this.#resumable();
         this.#measure();
         break;
@@ -2298,9 +1761,6 @@ class Conversation {
   #ask(tool, input, opts) {
     // The review tools write nothing but drafts, which is what they are for.
     if (tool.startsWith(`mcp__${REVIEW_SERVER}__`)) return Promise.resolve({ behavior: "allow", updatedInput: input });
-    // Nor does a reviewer's reading, which is all it can do: asking you about
-    // every `git diff` would be a review you sit through.
-    if (this.record.reviewer && reviewerReads(tool, input, opts)) return Promise.resolve({ behavior: "allow", updatedInput: input });
     return new Promise((resolve) => {
       const id = opts.toolUseID ?? randomUUID();
       const request = {
@@ -2634,39 +2094,13 @@ class Client {
         const to = String(req.to ?? "");
         if (!/^[0-9a-f]{7,64}$/.test(to)) throw new Error(`\`${to}\` is not a commit`);
         const from = /^[0-9a-f]{7,64}$/.test(String(req.from ?? "")) ? String(req.from) : null;
-        await this.host.reviewer().send(recheckMessage(from, to));
+        await this.host.addressee().send(recheckMessage(from, to));
         return this.#reply({ draft: null });
-      }
-      case "review-handover": {
-        await this.host.handOver();
-        return this.#reply({ draft: null });
-      }
-      case "review-loop": {
-        const round = await this.host.startLoop({
-          base: typeof req.base === "string" && req.base ? req.base : null,
-          rounds: req.rounds,
-          budget: req.budget,
-          severity: req.severity,
-          auto: req.auto === true,
-          model: req.model ?? null,
-        });
-        return this.#reply({ draft: null, round });
-      }
-      case "review-stop": {
-        await this.host.stopLoop();
-        return this.#reply({ draft: null });
-      }
-      case "review-round": {
-        const round = await this.host.startRound({
-          base: typeof req.base === "string" && req.base ? req.base : null,
-          model: req.model ?? null,
-        });
-        return this.#reply({ draft: null, round });
       }
       case "review-ask": {
         const text = String(req.text ?? "");
         const d = this.host.review.reply(String(req.id), text, "you");
-        await this.host.reviewer().send(askMessage(d, text));
+        await this.host.addressee().send(askMessage(d, text));
         return this.#reply({ draft: d });
       }
       // Answer a request by its id alone, without attaching: what an answer
@@ -2845,8 +2279,8 @@ async function main(argv) {
     // changes one, and so on for add, ask and published.
     case "review": {
       const op = name ? `review-${name}` : "review";
-      if (!["review", "review-add", "review-edit", "review-ask", "review-recheck", "review-published", "review-round", "review-handover", "review-loop", "review-stop"].includes(op)) {
-        throw new Error("usage: hura-agent review [add|edit|ask|recheck|published|round|handover|loop|stop]");
+      if (!["review", "review-add", "review-edit", "review-ask", "review-recheck", "review-published"].includes(op)) {
+        throw new Error("usage: hura-agent review [add|edit|ask|recheck|published]");
       }
       const body = op === "review" ? {} : JSON.parse((await readStdin()).trim() || "{}");
       const reply = await request({ ...body, op });

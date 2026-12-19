@@ -58,7 +58,7 @@ export function WorkspaceHeader({
       data-tauri-drag-region="deep"
       className={cn(
         "flex h-(--topbar) shrink-0 items-center gap-3 bg-background px-3 sm:px-5",
-        !sidebarOpen && "in-[.mac]:pl-[86px]",
+        !sidebarOpen && "in-[.mac:not(.fullscreen)]:pl-[86px]",
         atEdge && "in-[.frameless]:pr-[calc(var(--window-controls)+0.75rem)]!",
       )}
     >

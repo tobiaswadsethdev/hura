@@ -11,6 +11,9 @@ inbox. What the screenshots on gethura.app are taken against.
 The desktop selects the first worktree in the list when it opens; set
 FAKE_FIRST to a session's name to have that one first. FAKE_CHATS=n opens n
 conversations in each, for a strip of tabs too long for the window.
+FAKE_STREAM=1 has a working session's agent go on: a look at a screenshot,
+then a command every two seconds, for what an open menu or picture does
+while a turn goes on.
 
 A terminal shows a canned screen. With FAKE_TMUX=1 it is a real tmux instead,
 on a socket of its own (`tmux -L hura-fake`), set up as hurad sets up the
@@ -175,6 +178,21 @@ def result(tid, text, error=False):
     return {"kind": "sdk", "msg": {"type": "user", "parent_tool_use_id": None,
                                    "message": {"content": [{"type": "tool_result", "tool_use_id": tid, "content": text, "is_error": error}]}}}
 
+def pictured(tid, w=480, h=300):
+    """A tool's result that is a picture, as Read answers for an image: a
+    PNG drawn here, bands of the Grove palette."""
+    import zlib
+    bands = [(0x0b, 0x17, 0x11), (0x13, 0x26, 0x1c), (0xe9, 0xd6, 0xb0), (0x8a, 0xd8, 0xff)]
+    rows = b"".join(b"\0" + bytes(bands[y * len(bands) // h]) * w for y in range(h))
+    chunk = lambda kind, data: (struct.pack(">I", len(data)) + kind + data
+                                + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff))
+    png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+           + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+    return {"kind": "sdk", "msg": {"type": "user", "parent_tool_use_id": None, "message": {"content": [
+        {"type": "tool_result", "tool_use_id": tid, "is_error": False, "content": [
+            {"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                         "data": base64.b64encode(png).decode()}}]}]}}}
+
 def system(subtype, **fields):
     """A Claude Code system event, as the transcript keeps it: a background
     task starting or ending."""
@@ -222,6 +240,8 @@ conversations = {
         result("t1", "export default defineConfig({\n  title: \"hura\",\n  themeConfig: { nav, sidebar },\n})"),
         tool("t2", "Write", file_path="/sandbox/repo/docs/scripts/build-search-index.ts", content=SEARCH_INDEX),
         result("t2", "File created successfully at: /sandbox/repo/docs/scripts/build-search-index.ts"),
+        tool("t2b", "Read", file_path="/sandbox/repo/docs/public/search-dialog.png"),
+        pictured("t2b"),
         tool("t3", "Bash", command="npm run docs:build", description="Build the docs with the index"),
         # Claude Code follows the commands it waits on as tasks too.
         system("task_started", task_id="b2f9d1", tool_use_id="t3", task_type="local_bash",
@@ -896,6 +916,30 @@ class H(BaseHTTPRequestHandler):
                     frames = chat_frames(name, cid, ch.get("conv"))
                     chats[cid] = {"seq": frames[0]["frame"]["seq"], "state": frames[1]["frame"]["state"]}
                     for frame in frames: send(frame)
+                    if os.environ.get("FAKE_STREAM") and frames[1]["frame"]["state"]["activity"] == "running":
+                        # A look at a screenshot first, then a command at a
+                        # time, which the turn folds into its work log as
+                        # they come: what is open over a row is redrawn.
+                        def stream(cid=cid):
+                            n = 0
+                            while cid in chats:
+                                time.sleep(2)
+                                n += 1
+                                tid = f"t-stream-{n}"
+                                evs = ([tool(tid, "Read", file_path="/sandbox/repo/docs/public/shortcut.png"), pictured(tid)]
+                                       if n == 1 else
+                                       [tool(tid, "Bash", command=f"npm test -- shortcut {n}", description=f"Run the shortcut tests, round {n}"),
+                                        result(tid, f"✓ {n} passed")])
+                                for ev in evs:
+                                    chats[cid]["seq"] += 1
+                                    try:
+                                        send({"is": "chat", "id": cid, "frame": {"t": "entry", "entry": {
+                                            "seq": chats[cid]["seq"], "at": int(time.time() * 1000), "ev": ev}}})
+                                    except OSError:
+                                        return
+                                # Long enough to open the picture.
+                                if n == 1: time.sleep(8)
+                        threading.Thread(target=stream, daemon=True).start()
                 elif kind == "status":
                     send({"is": "status", "id": cid, "poll": poll(name)})
                 elif kind == "events":
@@ -951,7 +995,8 @@ def pull(n, title, review, hours, checks="passing", verdict=None, draft=False, c
     return {"tracker": "github", "kind": "git-hub", "id": str(n), "key": f"#{n}", "title": title,
             "url": f"https://github.com/acme/storefront/pull/{n}", "repo": "acme/storefront",
             "repo_url": "https://github.com/acme/storefront.git", "relation": "assigned" if review else "created",
-            "review_requested": review, "author": "sam" if review else "tobias", "branch": branch or f"feature/{n}",
+            "review_requested": review, "author": "sam" if review else "tobias",
+            "author_avatar": f"https://avatars.githubusercontent.com/u/{102 if review else 101}?s=64&v=4", "branch": branch or f"feature/{n}",
             "base": "main", "draft": draft, "fork": False, "conflicts": conflicts, "checks": checks,
             "review": verdict, "comments": comments, "updated": iso(hours)}
 inbox = {

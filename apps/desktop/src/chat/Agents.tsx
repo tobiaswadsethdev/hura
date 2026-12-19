@@ -218,8 +218,8 @@ export function AgentPanel({
           )}
           {running && (
             <p className="chat-working" role="status">
-              <Working size={22} />
-              {progress?.last_tool_name ?? "working"}
+              <Working size={14} />
+              {progress?.last_tool_name ? `Running ${progress.last_tool_name}` : "Working…"}
             </p>
           )}
           {!running && children.length === 0 && <p className="chat-note dim">Nothing it did came through.</p>}

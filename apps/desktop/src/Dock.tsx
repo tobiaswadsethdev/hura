@@ -78,8 +78,7 @@ export function Dock({
   /// The window's refresh interval, which the events feed and git re-read on.
   refreshMs: number;
   onOpenFile: (path: string) => void;
-  /// `line`: one to show, from a review draft.
-  onOpenDiff: (path: string, against: Against, line?: number) => void;
+  onOpenDiff: (path: string, against: Against) => void;
   /// A port's page in a tab of the window: see `panes/Preview.tsx`.
   onPreview: (port: number, url: string) => void;
 }) {

@@ -107,7 +107,7 @@ export function Sidebar({
     >
       <div
         data-tauri-drag-region="deep"
-        className="flex h-(--topbar) shrink-0 items-center gap-3 pr-3 pl-3 in-[.mac]:pl-[86px]"
+        className="flex h-(--topbar) shrink-0 items-center gap-3 pr-3 pl-3 in-[.mac:not(.fullscreen)]:pl-[86px]"
       >
         <Button
           variant="ghost"

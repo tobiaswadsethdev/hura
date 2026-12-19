@@ -366,6 +366,7 @@ mod tests {
             relation: Relation::Created,
             review_requested: false,
             author: "me".into(),
+            author_avatar: None,
             branch: "b".into(),
             base: "main".into(),
             draft: false,

@@ -1161,63 +1161,57 @@ function Worktree({
               {project && <span className="mr-1.5">{project}</span>}
               {s.repo && telling(branch, s) && <span className="font-mono text-[11px]">{telling(branch, s)}</span>}
             </span>
-            {/* The diff as wide as it is, right-aligned against the marks,
-                whose places are fixed: its right edge lines up down the
-                list, and a row with none gives its room to the branch. */}
-            <span className="grid shrink-0 grid-flow-col items-center gap-x-1 [grid-template-columns:auto_auto_16px_16px_20px]">
-              <span className="inline-flex items-center justify-end gap-1.5">
-                {s.hibernated != null && <AsleepMark />}
-                {s.backend === "worktree" && (
-                  <span className="inline-flex text-warning-foreground" title="A worktree on the server: not isolated">
-                    <Unsandboxed className="size-3.5" />
-                  </span>
-                )}
-                {usage && <Context usage={usage} />}
-                {s.agent && s.agent !== "claude" && <AgentMark agent={s.agent} className="size-3.5 opacity-60" />}
-              </span>
-              <span className="inline-flex justify-end">{stat && <Stat stat={stat} />}</span>
-              <span className="inline-flex justify-center">
-                {pull && (
-                  // Inside the row's button, so a span and not a button of
-                  // its own: a click on it opens the pull request instead of
-                  // selecting the worktree, and the row's menu has the same
-                  // for the keyboard.
-                  <span
-                    className={cn(
-                      "inline-flex cursor-pointer rounded-sm hover:text-sidebar-foreground",
-                      pull.checks === "passing" && "text-success-foreground",
-                      pull.checks === "failing" && "text-error-foreground",
-                      pull.checks === "pending" && "text-info-foreground",
-                    )}
-                    title={`${pullName(pull)} ${pull.title}${pull.checks ? `\nChecks ${pull.checks === "passing" ? "passed" : pull.checks === "failing" ? "failing" : "running"}` : ""}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onPull(pull);
-                    }}
-                  >
-                    <PullRequest className="size-3.5" />
-                  </span>
-                )}
-              </span>
-              <span className="inline-flex justify-center">
-                {(listening.length > 0 || previewed.length > 0) && (
-                  // Previewed, not merely listening: the globe lights up while
-                  // this machine is forwarding one of the session's ports.
-                  <span
-                    className={cn("inline-flex", previewed.length > 0 && "text-success-foreground")}
-                    title={
-                      previewed.length > 0
-                        ? `Previewing ${previewed.map((p) => `${p.port} → localhost:${p.local}`).join(", ")}`
-                        : `Listening on ${listening.join(", ")}`
-                    }
-                  >
-                    <Ports className="size-3.5" />
-                  </span>
-                )}
-              </span>
-              <span className="inline-flex justify-start">
-                <WaitingMessages messages={waiting} />
-              </span>
+            {/* The rest against the right edge, in the same order on every
+                row so the last of them ends the line: what is rarer (asleep,
+                a full context, another agent), how far it has got, not
+                sandboxed, its pull request, a port, and messages waiting. A
+                row with none gives the room to the branch. */}
+            <span className="flex shrink-0 items-center justify-end gap-1.5">
+              {s.hibernated != null && <AsleepMark />}
+              {usage && <Context usage={usage} />}
+              {s.agent && s.agent !== "claude" && <AgentMark agent={s.agent} className="size-3.5 opacity-60" />}
+              {stat && <Stat stat={stat} />}
+              {s.backend === "worktree" && (
+                <span className="inline-flex text-warning-foreground" title="A worktree on the server: not isolated">
+                  <Unsandboxed className="size-3.5" />
+                </span>
+              )}
+              {pull && (
+                // Inside the row's button, so a span and not a button of
+                // its own: a click on it opens the pull request instead of
+                // selecting the worktree, and the row's menu has the same
+                // for the keyboard.
+                <span
+                  className={cn(
+                    "inline-flex cursor-pointer rounded-sm hover:text-sidebar-foreground",
+                    pull.checks === "passing" && "text-success-foreground",
+                    pull.checks === "failing" && "text-error-foreground",
+                    pull.checks === "pending" && "text-info-foreground",
+                  )}
+                  title={`${pullName(pull)} ${pull.title}${pull.checks ? `\nChecks ${pull.checks === "passing" ? "passed" : pull.checks === "failing" ? "failing" : "running"}` : ""}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onPull(pull);
+                  }}
+                >
+                  <PullRequest className="size-3.5" />
+                </span>
+              )}
+              {(listening.length > 0 || previewed.length > 0) && (
+                // Previewed, not merely listening: the globe lights up while
+                // this machine is forwarding one of the session's ports.
+                <span
+                  className={cn("inline-flex", previewed.length > 0 && "text-success-foreground")}
+                  title={
+                    previewed.length > 0
+                      ? `Previewing ${previewed.map((p) => `${p.port} → localhost:${p.local}`).join(", ")}`
+                      : `Listening on ${listening.join(", ")}`
+                  }
+                >
+                  <Ports className="size-3.5" />
+                </span>
+              )}
+              <WaitingMessages messages={waiting} />
             </span>
           </span>
           {/* What it is waiting on you for, said, so it can be read from the

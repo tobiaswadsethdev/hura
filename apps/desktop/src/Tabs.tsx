@@ -37,11 +37,7 @@ export type Tab =
   /// One file's diff, side by side. `against` is part of the key: the staged
   /// and unstaged diffs of one file are two different questions, and opening
   /// one should not replace the other.
-  ///
-  /// `reveal` is a line to show, from a review draft: not part of the key, so
-  /// it goes to the tab already open, and `at` makes the same line asked for
-  /// twice a second request rather than no change.
-  | { kind: "filediff"; path: string; against: Against; reveal?: { line: number; at: number } }
+  | { kind: "filediff"; path: string; against: Against }
   /// A port in the sandbox, its page drawn in the tab. `url` is this
   /// machine's end of the port's preview.
   | { kind: "preview"; port: number; url: string };
@@ -547,7 +543,6 @@ export function Tabs({
                 name={name}
                 path={tab.path}
                 against={tab.against}
-                reveal={tab.reveal ?? null}
               />
             )}
             {tab.kind === "file" && (
