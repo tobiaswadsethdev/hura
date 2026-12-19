@@ -1107,7 +1107,7 @@ def cloud(method, path, body):
     if path == "/v1/seen": return {"items": [], "at": None}
     if path == "/v1/push": return {"configured": False, "broken": None}
     if path == "/v1/trackers": return trackers
-    if path == "/v1/connect": return {"git-hub": True, "jira": True}
+    if path == "/v1/connect": return {"github": True, "jira": True}
     if path == "/v1/tracker":
         op = body.get("op")
         if op == "inbox": return {"ok": inbox}
