@@ -3449,56 +3449,72 @@ img.zoomable { cursor: zoom-in; }
 @container chat (max-width: 640px) {
   .chat > * { --lane-gutter: 12px; }
 }
-/* Above the box: the subagents, running ones first. One row, scrolled across.
-   As wide as the composer's box, not its padded column: a scroller draws its
-   content through its own padding, so chips scrolled into a padded gutter
-   would hang out past the box's edges. */
-.chat-agents {
-  flex: none;
-  display: flex;
+/* The work beside the conversation, along the top of the composer's card
+   (`RunningWork` in chat/Agents.tsx): one or two as chips, more as the newest
+   and a summary that opens the tray under them, a list in the card that
+   scrolls past six. */
+.chat-work { display: flex; align-items: center; gap: 6px; padding: 10px 12px 0; min-width: 0; }
+.chat-work-chip {
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  width: calc(100% - 2 * var(--lane-gutter));
-  max-width: 736px;
-  margin: 0 auto;
-  padding: 10px 0 6px;
-  border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-/* Dragged across (see `useSideScroll`): the chips do not light up under a
-   pointer that is moving the row, and no text is picked up on the way. */
-.chat-agents.dragging { cursor: grabbing; }
-.chat-agents.dragging > * { pointer-events: none; }
-.chat-agents-count {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-  color: var(--dim);
-  font-size: 11px;
-}
-.chat-agent-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex: none;
-  max-width: 240px;
-  padding: 3px 8px;
-  background: var(--surface-2);
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0 10px;
   border: 1px solid transparent;
   border-radius: 999px;
-  color: var(--text);
+  background: var(--hover);
+  color: var(--dim);
+  font: inherit;
   font-size: 12px;
   cursor: pointer;
 }
-.chat-agent-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-agent-chip.running { color: var(--working); }
-.chat-agent-chip.running span { color: var(--text); }
-.chat-agent-chip:is(.completed, .failed, .stopped) { color: var(--dim); }
-.chat-agent-chip.failed { color: var(--bad); }
-.chat-agent-chip:hover { background: var(--hover); }
-.chat-agent-chip.on { border-color: var(--ring); }
+.chat-work-chip:hover { background: var(--selected); color: var(--text); }
+.chat-work-chip.on, .chat-work-sum[aria-expanded="true"] { border-color: var(--selected-line); background: var(--selected); color: var(--text); }
+.chat-work-chip svg { flex: none; width: 13px; height: 13px; }
+.chat-work-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-work-chip.running { color: var(--working); }
+.chat-work-chip.running > span:not(.chat-work-time) { color: var(--text); }
+.chat-work-chip.failed { color: var(--bad); }
+.chat-work-time { flex: none; color: var(--working); font-variant-numeric: tabular-nums; }
+.chat-work-kind { color: var(--dim); }
+.chat-work-sum { flex: none; }
+.chat-work-of { color: var(--dimmer); }
+.chat-work-tray {
+  margin: 8px 10px 0;
+  padding: 4px;
+  max-height: 216px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  border-radius: 14px;
+  background: var(--sunken);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.chat-work-tray button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 10px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.chat-work-tray button:hover, .chat-work-tray li.on button { background: var(--hover); }
+.chat-work-tray svg { flex: none; width: 14px; height: 14px; color: var(--dim); }
+.chat-work-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-work-state { flex: none; color: var(--dim); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.chat-work-tray li.running .chat-work-state { color: var(--working); }
+.chat-work-tray li.completed .chat-work-state { color: var(--ok); }
+.chat-work-tray li:is(.failed, .stopped) .chat-work-state { color: var(--bad); }
 .chat-agent-panel {
   display: flex;
   flex-direction: column;
@@ -3535,7 +3551,6 @@ img.zoomable { cursor: zoom-in; }
 .chat-agent-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-top: 8px; }
 /* A background command, followed: the command, and under it the end of what
    it has written, as a terminal shows it. */
-.chat-agent-chip .chat-agent-kind { width: 12px; height: 12px; color: var(--dim); }
 .chat-command-panel { display: flex; flex-direction: column; gap: 8px; padding: 12px 20px 24px; }
 .chat-command-panel > .chat-note { margin: 0; }
 .chat-command-panel .chat-command-output { max-height: none; overflow: visible; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
@@ -4054,17 +4069,23 @@ p.chat-quiet { margin: 0; font-size: 12px; }
   margin: 0 auto;
   padding: 6px var(--lane-gutter) 20px;
 }
+/* The composer as the phone's: one card, 22 round, holding everything about
+   the next message. Its sections (the work, a question, an earlier message
+   being edited) are laid along its top, a hairline under each. */
 .chat-box {
-  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
   -webkit-backdrop-filter: blur(16px) saturate(1.08);
   backdrop-filter: blur(16px) saturate(1.08);
-  border-radius: var(--r-lg);
-  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.05), inset 0 1px 0 rgb(255 255 255 / 0.03);
+  border-radius: 22px;
+  box-shadow: 0 0 0 1px var(--line-strong), 0 16px 40px -24px rgb(0 0 0 / 0.7);
   cursor: text;
+  overflow: hidden;
 }
 [data-theme="light"] .chat-box {
-  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.05);
+  box-shadow: 0 0 0 1px var(--line-strong), 0 10px 30px -18px rgb(60 40 10 / 0.3);
 }
+.chat-box > .chat-questions { border-bottom: 1px solid var(--line); cursor: default; }
+.chat-box > .chat-branching { margin: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
 .chat-field { position: relative; font-size: 14px; line-height: 1.625; }
 .chat-box textarea {
   display: block;
@@ -4121,8 +4142,24 @@ p.chat-quiet { margin: 0; font-size: 12px; }
 }
 .chat-mode svg { flex: none; }
 .chat-mode span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The footer: attach on the left, everything else gathered on the right. */
-.chat-controls { display: flex; align-items: center; gap: 2px; padding: 0 8px 8px; cursor: default; }
+/* The footer, the phone's: + on the left, the model and the mode as pills
+   beside it, and on the right the context and the round button. */
+.chat-controls { display: flex; align-items: center; gap: 6px; padding: 2px 8px 8px; cursor: default; }
+.chat-plus {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--hover);
+  color: var(--text);
+  cursor: pointer;
+}
+.chat-plus:hover, .chat-plus[aria-expanded="true"] { background: var(--selected); }
 .chat-facts {
   display: inline-flex;
   gap: 10px;
@@ -4147,7 +4184,6 @@ p.chat-quiet { margin: 0; font-size: 12px; }
   cursor: pointer;
 }
 .chat-ghost-button:hover { background: var(--hover); color: var(--text); }
-.chat-controls > .chat-ghost-button:first-child { margin-right: 8px; }
 /* The mode and the model: words with a glyph, borderless until pointed at, so
    two of them in a row read as a sentence about the next turn rather than a
    form. T3 Code's `ComposerControl`. */
@@ -4157,20 +4193,27 @@ p.chat-quiet { margin: 0; font-size: 12px; }
   align-items: center;
   gap: 6px;
   min-width: 0;
-  height: 28px;
-  padding: 0 8px;
+  height: 32px;
+  padding: 0 12px;
   border: none;
-  border-radius: var(--r-md);
-  background: none;
-  color: rgb(var(--fg) / 0.8);
+  border-radius: 999px;
+  background: var(--hover);
+  color: var(--text);
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
 }
-[data-theme="light"] .chat-control { color: var(--text); }
-.chat-control:hover, .chat-control[aria-expanded="true"] { background: var(--hover); }
+.chat-control:hover, .chat-control[aria-expanded="true"] { background: var(--selected); }
+/* A narrow column: the pills down to their marks, named by their tooltips,
+   and the work's summary to its count. */
+@container chat (max-width: 560px) {
+  .chat-control :is(.chat-control-name, .chat-control-quiet) { display: none; }
+  .chat-control { padding: 0 9px; }
+  .chat-work-of { display: none; }
+  .chat-work-sum ~ * { display: none; }
+}
 .chat-control svg { flex: none; color: var(--dim); }
 .chat-control-name { min-width: 0; max-width: 224px; overflow: hidden; text-overflow: ellipsis; }
 /* The agent's mark before the model, T3 Code's provider icon, at 16. */
@@ -4371,38 +4414,16 @@ p.chat-quiet { margin: 0; font-size: 12px; }
 .chat-mention-icon img, .chat-mention-icon svg { width: 16px; height: 16px; }
 .chat-commands li.chat-mention-note { color: var(--dim); font-size: 12px; cursor: default; }
 .chat-command-about { min-width: 0; color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* The stash: a tab standing on the box's top edge at the right, and the
-   prompts put aside in the drawer, each two lines and how long ago. */
-/* The stash's tab stands above the box: room for it, so it does not sit on
-   the line over the composer (a waiting message's Edit and Remove). */
-.chat-composer:has(> .chat-stash-tab) { margin-top: 18px; }
+/* The stash: the prompts put aside, opened from the + menu into the drawer,
+   each two lines and how long ago. */
 /* While Claude asks, the composer gives way rather than running out of the
    pane: it may shrink, and of what is in it only the question's drawer
    does, scrolling, so the box to answer in words stays whole under it. */
-.chat-composer:has(> .chat-questions) { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
-.chat-composer:has(> .chat-questions) > * { flex: none; }
-.chat-composer > .chat-questions { flex: 0 1 auto; min-height: 96px; }
-.chat-stash-tab {
-  position: absolute;
-  bottom: calc(100% - 6px);
-  right: calc(var(--lane-gutter) + 22px);
-  z-index: 4;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 24px;
-  padding: 0 10px;
-  border: none;
-  border-radius: var(--r-md) var(--r-md) 0 0;
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
-  box-shadow: 0 0 0 1px rgb(var(--fg) / 0.06);
-  color: var(--dim);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.chat-stash-tab:hover, .chat-stash-tab.on { color: var(--text); }
-.chat-stash-tab svg { width: 12px; height: 12px; }
+.chat-composer:has(.chat-questions) { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
+.chat-composer:has(.chat-questions) > * { flex: none; }
+.chat-composer > .chat-box:has(> .chat-questions) { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 0; }
+.chat-box:has(> .chat-questions) > * { flex: none; }
+.chat-box > .chat-questions { flex: 0 1 auto; min-height: 96px; }
 .chat-stash li { align-items: flex-start; }
 .chat-stash-text {
   flex: 1;
@@ -4424,27 +4445,6 @@ p.chat-quiet { margin: 0; font-size: 12px; }
 /* The pull request a chat's worktree is on, over the composer as Claude
    Code's desktop app has it. As wide as the box under it; a click opens it
    beside the sidebar. */
-.chat-pull {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: calc(100% - 2 * var(--lane-gutter));
-  max-width: 736px;
-  margin: 8px auto 0;
-  padding: 6px 12px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-  color: var(--text);
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-}
-.chat-pull:hover { background: var(--surface-2); border-color: var(--line-strong); }
-.chat-pull-key { flex: none; font-weight: 600; }
-.chat-pull-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
-.chat-pull-state { flex: none; display: inline-flex; align-items: center; gap: 6px; }
 
 /* Search: every conversation this machine has kept. A row per entry found,
    saying where it was, who said it and what it touched; the words looked for

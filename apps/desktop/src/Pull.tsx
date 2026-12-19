@@ -597,7 +597,6 @@ export function PullPanel({
                 agent={reviewing.agent}
                 nested
                 usage={null}
-                pull={null}
                 onPull={() => {}}
               />
             </div>

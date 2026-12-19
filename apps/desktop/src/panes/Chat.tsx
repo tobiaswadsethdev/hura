@@ -37,6 +37,7 @@ import {
   Close,
   Edit,
   FileIcon,
+  Plus,
   SideChat as SideGlyph,
   Folder,
   ModeAsk,
@@ -93,9 +94,8 @@ import { arrived, build, group, type Item, locate, settle, turnStart } from "../
 import { Since, Ticking } from "../chat/elapsed";
 import { readDraft, writeDraft } from "../chat/drafts";
 import { useFitHeight } from "../chat/fit";
-import { AgentPanel, AgentsBar, CommandPanel, type TaskProgress } from "../chat/Agents";
+import { AgentPanel, CommandPanel, RunningWork, type TaskProgress } from "../chat/Agents";
 import { HeldPictures, type PictureSource } from "../chat/pictures";
-import { PullBar } from "../chat/PullBar";
 import type { PullRequest as Pull } from "../gen/PullRequest";
 import { ContextRing } from "../chat/Usage";
 
@@ -538,6 +538,7 @@ function Composer({
   branching,
   onBranch,
   onCancelBranch,
+  running,
 }: {
   /// Which conversation's draft the box holds: see `chat/drafts.ts`.
   draftKey: string;
@@ -573,8 +574,12 @@ function Composer({
   branching: boolean;
   onBranch: (text: string) => void;
   onCancelBranch: () => void;
+  /// The work going on beside the conversation, along the card's top: see
+  /// `RunningWork` in `chat/Agents.tsx`.
+  running?: React.ReactNode;
 }) {
   const [text, setText] = useState(() => readDraft(draftKey));
+  const plusMenu = useButtonMenu();
   // Kept a moment after typing stops, and at once when the pane goes, so a
   // switch to another worktree mid-word keeps the word.
   const latest = useRef(text);
@@ -818,25 +823,6 @@ function Composer({
   const effort = state?.effort ?? null;
   return (
     <div className="chat-composer">
-      {asking && <QuestionDrawer flow={flow} onPick={(label) => flow.toggle(label, () => setText(""))} />}
-      {branching && (
-        <p className="chat-branching">
-          <Edit aria-hidden />
-          <span>Editing an earlier message: sending it starts a new conversation from just before it, and this one stays as it is.</span>
-          <button onClick={onCancelBranch}>Cancel</button>
-        </p>
-      )}
-      {!asking && !branching && !shownFound && offered.length === 0 && stash.all.length > 0 && (
-        <button
-          className={`chat-stash-tab${stashOpen ? " on" : ""}`}
-          title={`Prompts Put Aside${keysOf("stash").label ? ` (${keysOf("stash").label} puts one here)` : ""}`}
-          aria-expanded={stashOpen}
-          onClick={() => setStashOpen(!stashOpen)}
-        >
-          <StashGlyph aria-hidden />
-          Stash {stash.all.length}
-        </button>
-      )}
       {!asking && !shownFound && offered.length === 0 && stashOpen && stash.all.length > 0 && (
         <ul className="chat-commands chat-stash" aria-label="Prompts put aside">
           {stash.all.map((s) => (
@@ -870,14 +856,25 @@ function Composer({
       {!asking && offered.length > 0 && (
         <CommandList id={listId} commands={offered} active={active} onHover={setActive} onPick={complete} />
       )}
-      {/* One box: what you write, and under it, in the same frame, what it
-          will run under. The controls are words until pointed at, because
-          they are read far more often than they are changed. A click on the
-          box's own padding is a click on the text. */}
+      {/* One card, as the phone's (docs/design/chat.html, "A · One card"):
+          along its top what is going on beside the conversation, then
+          Claude's question or the earlier message being edited as a section
+          of it, what is attached, what you write, and under it, in the same
+          frame, what it will run under. A click on the card's own padding is
+          a click on the text. */}
       <div
         className={`chat-box${what.kind === "shell" ? " shell" : ""}`}
         onClick={(e) => e.target === e.currentTarget && box.current?.focus()}
       >
+        {running}
+        {asking && <QuestionDrawer flow={flow} onPick={(label) => flow.toggle(label, () => setText(""))} />}
+        {branching && (
+          <p className="chat-branching">
+            <Edit aria-hidden />
+            <span>Editing an earlier message: sending it starts a new conversation from just before it, and this one stays as it is.</span>
+            <button onClick={onCancelBranch}>Cancel</button>
+          </p>
+        )}
         <AttachedFiles files={files} onRemove={onRemove} />
         {later !== null && (
           <div className="chat-later">
@@ -1045,36 +1042,73 @@ function Composer({
           />
         </div>
         <ModeNote what={what} open={offered.length > 0} />
-        {/* T3 Code's footer: what goes with the message on the left, and on
-            the right what the next turn runs under, then the one round
-            button that sends it (or, while a turn runs and nothing is
-            written, stops it). */}
+        {/* The phone's footer: + holding what goes with the message and
+            what to do with it instead of sending it now, the model and the
+            mode as pills, and on the right how full the context is and the
+            one round button that sends it (or, while a turn runs and nothing
+            is written, stops it). */}
         <div className="chat-controls">
+          <button
+            className="chat-plus"
+            title="Attach, Send Later or Put Aside"
+            aria-label="More"
+            aria-haspopup="menu"
+            onClick={plusMenu(
+              () => [
+                ...(state?.files
+                  ? [{ label: "Attach Files…", icon: Attach, run: () => picker.current?.click() }]
+                  : []),
+                // Text only: a file is not something the server keeps for later.
+                ...(later === null && what.kind !== "shell" && !files.length
+                  ? [
+                      {
+                        label: "Send Later…",
+                        icon: Scheduled,
+                        run: () => {
+                          setLater(localInput(Date.now() + 60 * 60 * 1000));
+                          box.current?.focus();
+                        },
+                      },
+                    ]
+                  : []),
+                "separator" as const,
+                {
+                  label: "Put Aside",
+                  icon: StashGlyph,
+                  hint: keysOf("stash").label || undefined,
+                  disabled: !text.trim(),
+                  run: () => {
+                    stash.put(text);
+                    setText("");
+                  },
+                },
+                ...(stash.all.length
+                  ? [
+                      {
+                        label: stashOpen ? "Hide What Is Put Aside" : `Put Aside (${stash.all.length})`,
+                        run: () => setStashOpen(!stashOpen),
+                      },
+                    ]
+                  : []),
+              ],
+              { up: true },
+            )}
+          >
+            <Plus size={16} />
+          </button>
           {state?.files && (
-            <>
-              <button
-                className="chat-ghost-button"
-                title="Attach Files"
-                aria-label="Attach Files"
-                onClick={() => picker.current?.click()}
-              >
-                <Attach size={16} />
-              </button>
-              <input
-                ref={picker}
-                type="file"
-                multiple
-                hidden
-                onChange={(e) => {
-                  onAttach([...(e.target.files ?? [])]);
-                  // So picking the same file again is still a change.
-                  e.target.value = "";
-                }}
-              />
-            </>
+            <input
+              ref={picker}
+              type="file"
+              multiple
+              hidden
+              onChange={(e) => {
+                onAttach([...(e.target.files ?? [])]);
+                // So picking the same file again is still a change.
+                e.target.value = "";
+              }}
+            />
           )}
-          <span className="chat-facts">{state?.status === "compacting" && <span>compacting</span>}</span>
-          <ModeControl mode={state?.mode ?? "auto"} onChange={(mode) => onCommand({ op: "mode", mode })} />
           {models.length > 0 && (
             <ModelControl
               agent={agent}
@@ -1086,20 +1120,8 @@ function Composer({
               onEffort={(next) => onCommand({ op: "effort", effort: next })}
             />
           )}
-          {/* Text only: a file is not something the server keeps for later. */}
-          {later === null && what.kind !== "shell" && !files.length && (
-            <button
-              className="chat-ghost-button"
-              title="Send Later, at a Time"
-              aria-label="Send Later"
-              onClick={() => {
-                setLater(localInput(Date.now() + 60 * 60 * 1000));
-                box.current?.focus();
-              }}
-            >
-              <Scheduled size={16} />
-            </button>
-          )}
+          <ModeControl mode={state?.mode ?? "auto"} onChange={(mode) => onCommand({ op: "mode", mode })} />
+          <span className="chat-facts">{state?.status === "compacting" && <span>compacting</span>}</span>
           {(state?.started || usage) && (
             <ContextRing
               percentage={state?.context_percentage ?? null}
@@ -1240,7 +1262,7 @@ function ModeControl({ mode, onChange }: { mode: string; onChange: (mode: string
       )}
     >
       <Icon size={15} />
-      <span>{current.label}</span>
+      <span className="chat-control-name">{current.label}</span>
     </button>
   );
 }
@@ -1464,7 +1486,6 @@ export function ChatPane({
   nested = false,
   onBranch,
   usage,
-  pull,
   onPull,
   jump = null,
   onJumped,
@@ -1482,8 +1503,6 @@ export function ChatPane({
   onBranch?: (from: string | null, at: string | null, text: string) => void;
   /// The session's, from its poll: what the account's limits are.
   usage: Usage | null;
-  /// The open pull request the worktree is on, if the inbox knows it.
-  pull: Pull | null;
   onPull: (pull: Pull) => void;
   /// An entry a search found here, to open the conversation at. Taken, and
   /// `onJumped` said, so that coming back to the worktree later does not
@@ -1880,8 +1899,6 @@ export function ChatPane({
                 setLoaded({ text: m.text, nonce: Date.now() });
               }}
             />
-            <AgentsBar agents={agents} commands={commands} open={following} onOpen={setFollowing} />
-            <PullBar pull={pull} onOpen={onPull} />
             <ChatBanner
               down={view.down}
               failure={refused ?? view.error}
@@ -1914,6 +1931,7 @@ export function ChatPane({
               question={question}
               onAnswer={answerQuestion}
               agent={agent}
+              running={<RunningWork agents={agents} commands={commands} open={following} onOpen={setFollowing} />}
             />
           </div>
         </Unpin.Provider>
@@ -1940,7 +1958,7 @@ export function ChatPane({
           </header>
           <p className="chat-agent-facts">With this conversation's context, which goes on untouched</p>
           <div className="chat-side-body">
-            <ChatPane server={server} name={name} conv={side} agent={agent} usage={usage} pull={null} onPull={onPull} nested />
+            <ChatPane server={server} name={name} conv={side} agent={agent} usage={usage} onPull={onPull} nested />
           </div>
         </aside>
       )}

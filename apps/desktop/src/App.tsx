@@ -1603,7 +1603,6 @@ export default function App() {
                   failure={session.state === "failed" ? session.failure : null}
                   listed={!!shells[session.name] && (session.interface !== "chat" || !!chats[session.name])}
                   usage={polls[session.name]?.usage ?? null}
-                  pull={sessionPull(session, inbox?.pulls ?? [])}
                   onPull={showPull}
                   jump={jump && jump.server === server && jump.session === session.name ? jump : null}
                   onJumped={jumped}

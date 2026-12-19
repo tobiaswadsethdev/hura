@@ -201,7 +201,6 @@ export function Tabs({
   failure,
   listed,
   usage,
-  pull,
   onPull,
   jump = null,
   onJumped,
@@ -224,9 +223,6 @@ export function Tabs({
   listed: boolean;
   /// The session's, for a chat composer to show the account's limits.
   usage: Usage | null;
-  /// The open pull request the worktree is on, for a chat to show over its
-  /// composer.
-  pull: Pull | null;
   onPull: (pull: Pull) => void;
   /// An entry a search found in one of this worktree's conversations, for
   /// that conversation's pane to open at. See `ChatPane`.
@@ -539,7 +535,6 @@ export function Tabs({
                 agent={agent}
                 onBranch={onBranch}
                 usage={usage}
-                pull={pull}
                 onPull={onPull}
                 jump={jump?.conv === tab.conv ? jump : null}
                 onJumped={onJumped}

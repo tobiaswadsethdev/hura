@@ -110,8 +110,9 @@ export function useQuestions(ask: ChatAsk | null, onAnswer: Answer) {
 
 export type QuestionFlow = ReturnType<typeof useQuestions>;
 
-/// The drawer: the question's header and where it is among them, the
-/// question, and its choices, each with the number key that picks it.
+/// The question, as the top section of the composer's card: its header and
+/// where it is among them, the question, and its choices, each with the
+/// number key that picks it.
 export function QuestionDrawer({ flow, onPick }: { flow: QuestionFlow; onPick: (label: string) => void }) {
   const q = flow.question;
   if (!q) return null;
@@ -123,7 +124,7 @@ export function QuestionDrawer({ flow, onPick }: { flow: QuestionFlow; onPick: (
     <section
       data-tw
       aria-live="polite"
-      className="chat-questions mx-[22px] max-h-[50vh] overflow-y-auto overscroll-contain rounded-t-2xl bg-card/90 px-3 pt-2.5 pb-3 text-xs ring-1 ring-border backdrop-blur-md"
+      className="chat-questions max-h-[50vh] overflow-y-auto overscroll-contain px-3.5 pt-3 pb-2.5 text-xs"
     >
       <header className="flex items-center gap-2">
         {q.header && (
