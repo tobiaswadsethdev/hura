@@ -90,9 +90,14 @@ struct Loaded<T, Content: View>: View {
         if let value {
             content(value)
         } else if let error {
+            // On the canvas, as the screen it stands in for: bare, it was
+            // the system's black or white under a Grove bar.
             ContentUnavailableView("Couldn't read it", image: Glyph.warning.name, description: Text(error))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.canvas.ignoresSafeArea())
         } else {
             Spinner().foregroundStyle(Color.dim).frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.canvas.ignoresSafeArea())
         }
     }
 }

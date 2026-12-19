@@ -17,7 +17,9 @@ struct PairView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            // On the canvas, with its rows the cards every other form has:
+            // the system's grouped greys here were the last of them.
+            CanvasForm {
                 if let p = parsed {
                     confirm(p)
                 } else {

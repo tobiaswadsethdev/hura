@@ -63,7 +63,7 @@ private struct PermissionForm: View {
                     .onSubmit(decline)
                 Button("Decline", role: .destructive, action: decline)
                     .buttonStyle(.borderedProminent)
-                    .tint(.red)
+                    .tint(Color.bad)
             }
             Button("Back") { declining = false }.font(.caption)
         } else {
@@ -78,11 +78,11 @@ private struct PermissionForm: View {
                     declining = true
                 } label: {
                     Label("Decline…", systemImage: "xmark")
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Color.bad)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
-                .tint(.red)
+                .tint(Color.bad)
             }
             if ask.canRemember {
                 Button("Allow, and don't ask again") {
@@ -102,10 +102,12 @@ private struct PermissionForm: View {
         case "Edit":
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(text("old_string").split(separator: "\n", omittingEmptySubsequences: false).prefix(20).enumerated()), id: \.offset) {
-                    Text("- " + $0.element).foregroundStyle(.red)
+                    // The states' red and green, as the desktop's diff has
+                    // them: the system's are too pale on the light canvas.
+                    Text("- " + $0.element).foregroundStyle(Color.bad)
                 }
                 ForEach(Array(text("new_string").split(separator: "\n", omittingEmptySubsequences: false).prefix(20).enumerated()), id: \.offset) {
-                    Text("+ " + $0.element).foregroundStyle(.green)
+                    Text("+ " + $0.element).foregroundStyle(Color.ok)
                 }
             }
             .font(.caption.monospaced())

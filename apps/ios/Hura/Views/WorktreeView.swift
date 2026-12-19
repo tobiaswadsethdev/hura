@@ -121,7 +121,7 @@ struct WorktreeView: View {
                     .safeAreaInset(edge: .top, spacing: 0) {
                         if tabs.count > 1 { tabStrip(dark: dark) }
                     }
-                    .toolbarBackground(dark ? Color.black : Color.canvas, for: .navigationBar)
+                    .toolbarBackground(dark ? Color(uiColor: TerminalLook(.dark).background) : Color.canvas, for: .navigationBar)
                     .toolbarBackground(.visible, for: .navigationBar)
                     .toolbarColorScheme(dark ? .dark : nil, for: .navigationBar)
             } else if hasWorkspace, !listed, tabs.isEmpty {
@@ -293,7 +293,7 @@ struct WorktreeView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
         }
-        .background(dark ? Color.black : Color.canvas)
+        .background(dark ? Color(uiColor: TerminalLook(.dark).background) : Color.canvas)
         .overlay(alignment: .bottom) { Rectangle().fill(Color.line).frame(height: 1) }
         .environment(\.colorScheme, dark ? .dark : colorScheme)
     }
