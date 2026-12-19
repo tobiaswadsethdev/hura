@@ -101,7 +101,13 @@ of the window can grow into it.
   asks in an amber line. Only the open one is a card. Tickets and pull
   requests are rows in the same shape: a mark in the colour of where it
   stands, the title and its age, and the key, the status or the review as a
-  pill, and the rest under them.
+  pill, and the rest under them. *Rethought* (docs/design/inbox.html,
+  layout 3): a pull request is led by its author's picture with the forge's
+  mark on it, a ticket by its mark ringed in its status's colour; the title
+  takes one line with its age, and under it one sentence where a state is a
+  word in its colour rather than a pill ("#229 · Changes requested · on
+  saved-carts · checks failing"), cut short at the end, the worktree on it
+  early so it is the last to go.
 - [x] **4. The phone's canvas.** The Grove canvas and its glow behind the
   lists, the conversation and the detail screens. Cards as a translucent tint
   (`.card()`), and large titles in New York.

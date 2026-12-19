@@ -1081,17 +1081,19 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 }
 .inbox .empty { padding: 24px 14px; }
 
-/* One ticket or pull request: a row, as a session's in the sidebar
-   (docs/design/lists.html, "A · Rows"): its mark, the title and its age, and
-   one line under them. Only the one open in the panel is a card. */
+/* One ticket or pull request, as layout 3 of docs/design/inbox.html: who it
+   is from (or what it is), the title on one line and its age, and under them
+   one sentence where a state is a word in its colour rather than a pill. Two
+   lines, always; what does not fit is cut short at the end. Only the one open
+   in the panel is a card. */
 .inbox-rows { list-style: none; margin: 0 0 4px; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 .inbox-row {
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) auto;
-  column-gap: 9px;
-  row-gap: 3px;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
+  column-gap: 10px;
+  row-gap: 1px;
   margin: 0;
-  padding: 8px 10px 8px 9px;
+  padding: 8px 10px;
   border: 1px solid transparent;
   border-radius: 10px;
   cursor: pointer;
@@ -1103,136 +1105,89 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 .inbox-row:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }
 .inbox-row.on { background: var(--row-active); border-color: var(--card-on-line); box-shadow: 0 6px 16px -10px rgb(0 0 0 / 0.5); }
 [data-theme="light"] .inbox-row.on { background: var(--card-rest); }
-.inbox-lead { grid-row: span 2; width: 15px; height: 15px; margin-top: 2px; color: var(--dimmer); }
-:is(.inbox-lead, .inbox-status).is-working { color: var(--working); }
-:is(.inbox-lead, .inbox-status).is-attention { color: var(--attention); }
-:is(.inbox-lead, .inbox-status).is-ok { color: var(--ok); }
-:is(.inbox-lead, .inbox-status).is-bad { color: var(--bad); }
-/* The corner: where it stands, the one thing the column is scanned for. */
-.inbox-row > :is(.inbox-review, .inbox-status) { align-self: start; margin-top: 1px; max-width: 112px; }
-.inbox-row > .inbox-meta { grid-column: 2 / 4; }
-.inbox-row > .inbox-refused { grid-column: 2 / 4; }
-.inbox-key { flex: none; font-variant-numeric: tabular-nums; font-size: 11.5px; color: var(--text); }
-.inbox-out { flex: none; width: 11px; height: 11px; color: var(--dimmer); }
-.inbox-type { min-width: 0; font-size: 11px; color: var(--dimmer); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The ticket's status as a pill tinted with where it stands. */
-.inbox-status {
-  flex: none;
+
+/* The lead: a pull request's author with the forge's mark on their picture,
+   or a ticket's mark ringed in the colour of where it stands. */
+.inbox-lead { grid-row: span 2; position: relative; width: 26px; height: 26px; margin-top: 2px; color: var(--dimmer); }
+.inbox-lead.person .avatar { width: 26px; height: 26px; font-size: 10px; }
+.inbox-lead-mark {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 15px;
+  height: 15px;
+  padding: 2px;
+  border-radius: 50%;
+  background: var(--bg);
+}
+.inbox-lead.ticket { display: grid; place-items: center; border-radius: 50%; box-shadow: inset 0 0 0 1.5px currentColor; }
+.inbox-lead.ticket svg { width: 13px; height: 13px; }
+
+.inbox-row-title {
+  margin: 0;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 0 7px;
-  border: 1px solid color-mix(in srgb, currentColor 32%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, currentColor 10%, transparent);
-  font-size: 10.5px;
-  font-weight: 600;
-  line-height: 16px;
-  color: var(--dim);
-}
-/* Two lines and then an ellipsis: a row is a glance, and the whole title is
-   one hover away. */
-.inbox-row-title {
-  margin: 0;
   font-size: 13.5px;
   font-weight: 550;
-  line-height: 1.35;
+  line-height: 1.4;
   color: var(--text);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
-/* One line, never wrapped: what does not fit is cut short, the worktree's
-   name first, rather than a pill dropping to a line of its own. */
-.inbox-meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: nowrap;
-  gap: 8px;
+.inbox-age { align-self: center; font-size: 11.5px; color: var(--dimmer); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* The sentence: cut short at the column's end, the row's buttons after it. */
+.inbox-line { grid-column: 2 / 4; display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 20px; }
+.inbox-said {
+  flex: 1;
   min-width: 0;
-  min-height: 20px;
   overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--secondary-label);
 }
-.inbox-meta .inbox-key { color: var(--secondary-label); font-size: 11.5px; }
-.inbox-meta > * { flex: none; }
-/* What gives way when the line is short: the repository's name and the
-   ticket's type. The number, the counts and the worktree working on it stay
-   whole; who commented last is in the count's tooltip. */
-.inbox-meta > :is(.inbox-repo, .inbox-type) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.inbox-meta .inbox-commenter { display: none; }
-.inbox-repo { min-width: 3ch; }
-.inbox-repo + .inbox-key { margin-left: -4px; }
-.inbox-meta > .inbox-worktree { flex: none; max-width: 45%; }
-.inbox-comments { display: inline-flex; align-items: center; gap: 3px; }
-.inbox-comments .lucide { width: 11px; height: 11px; }
-.inbox-conflicts { color: var(--bad); }
-/* The worktree this row belongs to, pushed to the end of the line: the
-   agent's state and the name, as in the tree, and a click goes there. */
-.inbox-worktree {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  max-width: 60%;
-  padding: 1px 6px 1px 3px;
+.inbox-said b { font-weight: 600; }
+.inbox-sep { margin: 0 5px; color: var(--dimmer); }
+.inbox-key { font-variant-numeric: tabular-nums; }
+.inbox-out { width: 11px; height: 11px; margin-left: 3px; vertical-align: -1px; color: var(--dimmer); }
+/* A state, as a word in its colour. */
+:is(.inbox-said, .inbox-lead) .is-working, .inbox-lead.is-working { color: var(--working); }
+:is(.inbox-said, .inbox-lead) .is-attention, .inbox-lead.is-attention { color: var(--attention); }
+:is(.inbox-said, .inbox-lead) .is-ok, .inbox-lead.is-ok { color: var(--ok); }
+:is(.inbox-said, .inbox-lead) .is-bad, .inbox-lead.is-bad { color: var(--bad); }
+.inbox-lead-mark.is-dim { color: var(--dimmer); }
+/* The worktree on it: "on price-rounding", its name in its agent's colour, a
+   click away. */
+.inbox-on {
+  padding: 0;
+  border: none;
   background: none;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  color: var(--dim);
+  color: var(--text);
   font: inherit;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-weight: 600;
   cursor: pointer;
 }
-.inbox-worktree > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.inbox-worktree:hover { color: var(--text); border-color: var(--line-strong); }
-.inbox-worktree .state-dot { width: 12px; height: 12px; }
+.inbox-on:hover { text-decoration: underline; }
+.inbox-ticket { padding: 0; border: none; background: none; font: inherit; color: inherit; cursor: pointer; }
+.inbox-ticket:hover { color: var(--text); text-decoration: underline; }
 /* Start, out of the way until the row is wanted. Visible to the keyboard
    always: a control that appears only on hover is one Tab cannot find. */
-.inbox-start { margin-left: auto; }
+.inbox-start { flex: none; width: 22px; height: 22px; }
 @media (hover: hover) {
   .inbox-row .inbox-start { opacity: 0; transition: opacity 120ms, background-color 150ms, color 150ms; }
   .inbox-row:hover .inbox-start,
   .inbox-row:focus-within .inbox-start,
   .inbox-row .inbox-start:focus-visible { opacity: 1; }
 }
-
-/* The Jira ticket that handed out a review, and picking it: Pick sits where
-   Start would, and Start moves along beside it once there is a Pick. */
-.inbox-ticket { font-family: var(--font-mono); font-size: 10.5px; color: var(--dim); }
-.inbox-pick { margin-left: auto; padding: 1px 8px; font-size: 11px; }
-.inbox-pick + .inbox-start { margin-left: 0; }
-.inbox-refused { margin: 2px 0 0; font-size: 11px; color: var(--bad); }
-
-/* A pull request's checks, as one mark on its line. */
+/* Picking it, for a review a Jira ticket handed out. */
+.inbox-pick { flex: none; padding: 1px 8px; font-size: 11px; }
+.inbox-refused { grid-column: 2 / 4; margin: 2px 0 0; font-size: 11px; color: var(--bad); }
+/* A pull request's checks, as one mark, where the sidebar shows them. */
 .inbox-checks { width: 13px; height: 13px; }
 .inbox-checks.ok { color: var(--ok); }
 .inbox-checks.bad { color: var(--bad); }
 .inbox-checks.running { color: var(--working); }
-/* Where its reviews stand, in the ticket status's pill: outlined, and
-   filled in its colour for approved and changes requested, the two a list
-   is read down for. */
-.inbox-review {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 7px 0 5px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 500;
-  line-height: 16px;
-  color: var(--dim);
-  white-space: nowrap;
-}
-.inbox-review .lucide { flex: none; width: 11px; height: 11px; }
-.inbox-review.ok { border-color: color-mix(in srgb, var(--ok) 35%, transparent); background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); }
-.inbox-review.bad { border-color: color-mix(in srgb, var(--bad) 35%, transparent); background: color-mix(in srgb, var(--bad) 15%, transparent); color: var(--bad); }
 
 
 
