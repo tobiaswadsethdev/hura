@@ -116,10 +116,14 @@ export function QuestionDrawer({ flow, onPick }: { flow: QuestionFlow; onPick: (
   const q = flow.question;
   if (!q) return null;
   return (
+    // At most half the window's height, and less when the window has less
+    // to spare, scrolling past that (`.chat-questions` in style.css): a
+    // question with long choices otherwise pushed the box it sits on, and
+    // the way to answer in words, out of the bottom of the window.
     <section
       data-tw
       aria-live="polite"
-      className="mx-[22px] rounded-t-2xl bg-card/90 px-3 pt-2.5 pb-3 text-xs ring-1 ring-border backdrop-blur-md"
+      className="chat-questions mx-[22px] max-h-[50vh] overflow-y-auto overscroll-contain rounded-t-2xl bg-card/90 px-3 pt-2.5 pb-3 text-xs ring-1 ring-border backdrop-blur-md"
     >
       <header className="flex items-center gap-2">
         {q.header && (

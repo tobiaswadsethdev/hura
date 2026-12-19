@@ -4205,7 +4205,7 @@ p.chat-quiet { margin: 0; font-size: 12px; }
 .chat-stop-square { width: 8px; height: 8px; border-radius: 1.5px; background: currentColor; }
 /* Answering a question: T3 Code's pills where send was, the way on in the
    accent and the way back outlined. */
-.chat-answer { display: inline-flex; align-items: center; gap: 6px; margin-left: 4px; }
+.chat-answer { display: inline-flex; flex: none; align-items: center; gap: 6px; margin-left: 4px; white-space: nowrap; }
 .chat-answer button {
   height: 28px;
   padding: 0 14px;
@@ -4376,6 +4376,12 @@ p.chat-quiet { margin: 0; font-size: 12px; }
 /* The stash's tab stands above the box: room for it, so it does not sit on
    the line over the composer (a waiting message's Edit and Remove). */
 .chat-composer:has(> .chat-stash-tab) { margin-top: 18px; }
+/* While Claude asks, the composer gives way rather than running out of the
+   pane: it may shrink, and of what is in it only the question's drawer
+   does, scrolling, so the box to answer in words stays whole under it. */
+.chat-composer:has(> .chat-questions) { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
+.chat-composer:has(> .chat-questions) > * { flex: none; }
+.chat-composer > .chat-questions { flex: 0 1 auto; min-height: 96px; }
 .chat-stash-tab {
   position: absolute;
   bottom: calc(100% - 6px);
