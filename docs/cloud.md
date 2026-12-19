@@ -19,7 +19,9 @@ runs anywhere else.
 | `RESEND_API_KEY` | sends sign-in codes through [Resend](https://resend.com) |
 | `MAIL_FROM` | who they are from, `hura <sign-in@gethura.app>` unless set. Its domain has to be verified on the Resend account |
 | `HURA_CLOUD_MASTER_KEY` | required: 32 bytes in base64, from `openssl rand -base64 32`. It wraps each account's key for its trackers' tokens, so **losing it loses every stored token**: keep a copy somewhere safe that is not the database's backups |
-| `HURA_CLOUD_RELAY` | the push relay tracker notifications go through, `https://hura-relay.twadseth.workers.dev` unless set. The service sends only there, whatever a phone says |
+| `HURA_CLOUD_APNS_KEY` | the APNs key the [push relay](#the-push-relay) sends with: the contents of `AuthKey_XXXXXXXXXX.p8` from the Apple Developer portal, or just the base64 between its lines. Without it the relay takes registrations and events but nothing reaches a phone, and the service says so at start |
+| `HURA_CLOUD_APNS_KEY_ID`, `HURA_CLOUD_APNS_TEAM_ID` | that key's ID and its team's: `DV9JF5ZU2F` and `5CLNYT78JN` unless set. Pushes go to the app `HURA_CLOUD_APPLE_AUDIENCE` names |
+| `HURA_CLOUD_RELAY` | another push relay for tracker notifications to go through, instead of the one in this service. The service sends only there, whatever a phone says |
 | `HURA_CLOUD_APPLE_AUDIENCE` | the iOS app's bundle ID, which a Sign in with Apple token must be for: `dev.tobiaswadseth.hura.ios` unless set |
 | `HURA_CLOUD_APPLE_SERVICES_ID` | the Services ID the desktop signs in with Apple as, through the browser. Its return URL at Apple is `{HURA_CLOUD_URL}/v1/oauth/apple/callback`, under the iOS app as its primary App ID so an Apple ID is the same account on both. Unset, only the iOS app signs in with Apple |
 | `HURA_CLOUD_CLIENT_IP_HEADER` | the header the proxy in front puts the client's address in, which rate limits count by: `CF-Connecting-IP` unless set, for Cloudflare. Set it empty to count by the connection's address, with nothing in front. Only trust it when every request comes through that proxy |
@@ -56,10 +58,46 @@ The image is `ghcr.io/tobiaswadsethdev/hura-cloud`, built from main by
    `/healthz`. The package is private unless made public on GitHub; a private
    one needs ghcr.io credentials (a token with `read:packages`) added to
    Coolify.
-3. **Its environment**: `DATABASE_URL`, `RESEND_API_KEY` and
-   `HURA_CLOUD_MASTER_KEY` as secrets.
+3. **Its environment**: `DATABASE_URL`, `RESEND_API_KEY`,
+   `HURA_CLOUD_MASTER_KEY` and `HURA_CLOUD_APNS_KEY` as secrets.
 4. **Redeploy** to take a new `latest`, by hand or with Coolify's webhook from
    the workflow.
+
+## The push relay
+
+The relay ([relay-api.md](relay-api.md)) is in this service, under `/relay`:
+`https://api.gethura.app/relay` is the address the iOS app registers with
+and hands to each `hurad`. It keeps its own tables (`relay_*`), its own
+credentials (device secrets and push tokens, not accounts) and its own error
+shape, as it had when it was a Cloudflare Worker; tracker notifications go
+to it in-process. Every five minutes it ends Live Activities whose turn
+finished half an hour ago and clears old rows.
+
+**Moving it off Cloudflare**, once, in this order:
+
+1. Deploy this service with `HURA_CLOUD_APNS_KEY` set and, for now,
+   `HURA_CLOUD_RELAY=https://hura-relay.twadseth.workers.dev`: until the rows
+   are copied, the push tokens phones gave this service are known only to
+   the Worker, and its own relay would refuse them and mark every route
+   broken. Check that it reaches APNs: register a made-up device and send it
+   a test, as [`services/relay/README.md`](../services/relay/README.md) shows,
+   against `https://api.gethura.app/relay`. A `BadDeviceToken` answer means it
+   works. Delete the test device afterwards.
+2. Copy the Worker's rows over, so every phone and `hurad` keeps the
+   credentials it holds:
+   `services/cloud/scripts/relay-from-d1.sh > relay.sql`, then
+   `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f relay.sql`. Running it again
+   adds only what is missing.
+3. Deploy `services/relay`, now a forwarder, with `npm run deploy`. From then
+   on anything still at `hura-relay.twadseth.workers.dev` reaches this
+   service, and the D1 database is no longer read: run step 2 once more right
+   after, for whatever came in between. Then unset `HURA_CLOUD_RELAY` and
+   redeploy, so tracker notifications stay in-process.
+4. Ship the iOS app built with `HURA_RELAY_HOST = api.gethura.app/relay`. On
+   launch it links again every server whose `hurad` still sends to the old
+   address, which moves that `hurad` over.
+5. Once the Worker's logs show nothing for a while, delete it, its D1
+   database and `services/relay`.
 
 ## The API
 

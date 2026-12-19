@@ -1,42 +1,34 @@
-# The hura relay
+# The relay's old address
 
-How `hurad` reaches a phone: a Cloudflare Worker with a D1 database. It holds
-the APNs key, accepts notification events from `hurad`, and is the only thing
-that talks to Apple. The API is in [docs/relay-api.md](../docs/relay-api.md),
-and what `hurad` sends, and when, is in
-[docs/notifications.md](../docs/notifications.md).
+The hura relay, how `hurad` reaches a phone, is part of hura cloud now
+([`services/cloud/src/relay`](../cloud/src/relay), at
+`https://api.gethura.app/relay`). Its API is in
+[docs/relay-api.md](../../docs/relay-api.md), and what `hurad` sends, and when,
+is in [docs/notifications.md](../../docs/notifications.md).
+
+Until December 2026 it was this Cloudflare Worker, with a D1 database, at
+`https://hura-relay.twadseth.workers.dev`. Every `hurad` a phone linked before
+then sends there, and so does an app built before then. This Worker now only
+forwards each request, unchanged, to the relay in hura cloud. The moving
+itself, the D1 rows included, is in
+[docs/cloud.md](../../docs/cloud.md#the-push-relay).
+
+Registrations that come this way are counted against the Worker's address
+rather than the phone's: ten an hour for every phone on an old app that has
+never registered. A phone that has registered before keeps its device.
+
+**Delete it** once its logs (Workers & Pages → hura-relay → Logs) show nothing
+for a while: the app links each `hurad` again with the new address when it
+sees one still sending to this one.
 
 ## Develop
 
 ```sh
 npm ci            # if npm 10.9 trips over this tree, use: npx npm@11 ci
-npm test          # vitest inside workerd, with D1 and a stubbed APNs
+npm test
 npm run typecheck
+npm run deploy    # needs `npx wrangler login`
 ```
-
-The tests need no Cloudflare account and never reach Apple.
-
-## Deploy
-
-You need a Cloudflare account and, from the Apple Developer portal, an APNs
-key (`AuthKey_XXXXXXXXXX.p8`) for the team that signs the hura iOS app. One key
-works for every app in a team, so a key already used for another app's push
-will do.
-
-`wrangler.jsonc` already names the key ID, the team ID and the topic
-(`dev.tobiaswadseth.hura.ios`, the app's bundle ID). Change them there if yours
-differ.
-
-```sh
-npx wrangler login
-npx wrangler d1 create hura-relay                 # copy database_id into wrangler.jsonc
-npx wrangler secret put APNS_KEY_P8 < AuthKey_XXXXXXXXXX.p8
-npm run deploy                                    # applies migrations, then deploys
-```
-
-The relay is then at `https://hura-relay.<your-subdomain>.workers.dev`. The
-app is built with that host (see `apps/ios`), so this is the address phones
-will register with.
 
 ## Check that the relay can reach APNs
 
@@ -44,7 +36,7 @@ This needs no app. Register a device with a made-up token and ask the relay for
 a test push:
 
 ```sh
-RELAY=https://hura-relay.<your-subdomain>.workers.dev
+RELAY=https://api.gethura.app/relay
 curl -s $RELAY/v1/devices -H 'content-type: application/json' \
   -d "{\"apns_token\":\"$(printf '0%.0s' {1..64})\",\"environment\":\"sandbox\"}"
 # → {"device_id":"d_…","device_secret":"hud_…"}
@@ -55,7 +47,7 @@ curl -s -X POST $RELAY/v1/devices/<device_id>/test -H "authorization: Bearer <de
 |---|---|
 | `"apns_status":400,"apns_reason":"BadDeviceToken"` | The relay reached APNs over HTTP/2 and the key works. Only the fake token was refused |
 | `"apns_status":403,"apns_reason":"InvalidProviderToken"` | The relay reached APNs, but the key ID, the team ID or the `.p8` is wrong |
-| `"apns_status":0` | The relay never got an answer: Workers couldn't reach APNs |
+| `"apns_status":0` | The relay never got an answer. `"apns_reason":"the APNs key is not configured"` means `HURA_CLOUD_APNS_KEY` is not set |
 
 Delete the test device afterwards:
 

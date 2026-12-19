@@ -36,6 +36,7 @@ mod outbound;
 mod plans;
 pub mod push;
 pub mod rate;
+pub mod relay;
 mod seen;
 mod sign_in;
 mod token;
@@ -55,6 +56,8 @@ pub struct State {
     pub mail: Mailer,
     pub keys: crypto::Keys,
     pub relay: push::Relay,
+    /// Apple's push service, which the relay sends through.
+    pub apns: Arc<relay::apns::Apns>,
     pub live: live::Live,
     pub apple: apple::Apple,
     pub limits: rate::Limits,
@@ -143,6 +146,7 @@ pub fn app(state: Shared) -> Router {
             "/v1/push",
             get(push::status).put(push::configure).delete(push::remove),
         )
+        .nest("/relay", relay::router())
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             rate::limit,

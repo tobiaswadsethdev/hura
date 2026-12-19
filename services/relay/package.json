@@ -1,11 +1,11 @@
 {
   "name": "hura-relay",
   "private": true,
-  "description": "The hura push relay (Cloudflare Worker)",
+  "description": "The hura relay's old address, forwarding to hura cloud (Cloudflare Worker)",
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler d1 migrations apply hura-relay --remote && wrangler deploy",
+    "deploy": "wrangler deploy",
     "test": "vitest run",
     "typecheck": "wrangler types --strict-vars=false --check && tsc --noEmit",
     "types": "wrangler types --strict-vars=false"

@@ -19,13 +19,13 @@ use tower::ServiceExt as _;
 
 use crate::{Mailer, Shared, State};
 
-struct Test {
-    app: Router,
-    state: Shared,
+pub(crate) struct Test {
+    pub(crate) app: Router,
+    pub(crate) state: Shared,
 }
 
 /// A service on a database of its own, or `None` with nothing to run on.
-async fn service() -> Option<Test> {
+pub(crate) async fn service() -> Option<Test> {
     service_with(crate::rate::Limits::off()).await
 }
 
@@ -59,6 +59,7 @@ async fn service_with(limits: crate::rate::Limits) -> Option<Test> {
             sent: Mutex::new(Vec::new()),
             statuses: Mutex::new(Vec::new()),
         },
+        apns: Arc::new(crate::relay::apns::Apns::kept()),
         live: Default::default(),
         apple: crate::apple::Apple::fixed(
             "dev.example.app",
@@ -84,7 +85,7 @@ async fn service_with(limits: crate::rate::Limits) -> Option<Test> {
 }
 
 impl Test {
-    async fn call(
+    pub(crate) async fn call(
         &self,
         method: Method,
         path: &str,

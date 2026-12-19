@@ -6,9 +6,10 @@
 //! events with the token, and encrypts every notification's text with the
 //! key, so the relay and Apple see only that something changed.
 //!
-//! **Only to the service's own relay** (`HURA_CLOUD_RELAY`), whatever the
-//! phone uses: an address a client chose would be one more way to make the
-//! server send requests where it should not.
+//! **Only to the service's own relay**, whatever the phone uses: the one in
+//! this process (see [`crate::relay`]), or the one `HURA_CLOUD_RELAY` names.
+//! An address a client chose would be one more way to make the server send
+//! requests where it should not.
 
 use std::time::Duration;
 
@@ -27,8 +28,6 @@ use crate::Shared;
 use crate::auth::Signed;
 use crate::error::{Error, Result};
 
-pub const DEFAULT_RELAY: &str = "https://hura-relay.twadseth.workers.dev";
-
 /// What became of one event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Sent {
@@ -42,10 +41,13 @@ pub enum Sent {
 }
 
 pub enum Relay {
-    Https {
-        base: String,
-        agent: ureq::Agent,
+    /// The relay in this process, called without a request.
+    Local {
+        db: sqlx::PgPool,
+        apns: std::sync::Arc<crate::relay::apns::Apns>,
     },
+    /// Another relay, over HTTPS.
+    Https { base: String, agent: ureq::Agent },
     /// Kept for the tests to read, answering with the status at the front of
     /// the queue (200 when empty).
     #[cfg(test)]
@@ -112,6 +114,20 @@ impl Relay {
         body: Option<&Value>,
     ) -> std::result::Result<(u16, String), String> {
         match self {
+            Relay::Local { db, apns } => {
+                let token = Some(token);
+                let answer = match (method, body) {
+                    ("GET", _) => crate::relay::check_link(db, token).await,
+                    (_, Some(Value::Object(body))) => {
+                        crate::relay::post_event(db, apns, token, body).await
+                    }
+                    _ => return Err(format!("no relay call {method} {path}")),
+                };
+                Ok(match answer {
+                    Ok(v) => (200, v.to_string()),
+                    Err(fail) => (fail.status.as_u16(), fail.body().to_string()),
+                })
+            }
             Relay::Https { base, agent } => {
                 let (agent, url, token) =
                     (agent.clone(), format!("{base}{path}"), token.to_string());
@@ -205,7 +221,7 @@ pub fn encrypt(key: &[u8], server_id: &str, text: &Text) -> std::result::Result<
 }
 
 /// At most `max` characters, the last an ellipsis when it was cut.
-fn clip(s: &str, max: usize) -> String {
+pub(crate) fn clip(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
         return s.to_string();
     }

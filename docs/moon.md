@@ -41,7 +41,7 @@ moon's cache (`.moon/cache`, ignored by git) rather than run again.
 | `hurad` | `hurad/daemon` | `fmt`, `clippy`, `test`, `build` (release), `check-windows` |
 | `sandbox-image` | `hurad/images` | `test`: the chat host; `check-windows`, the same on Windows |
 | `hura-cloud` | `services/cloud` | `fmt`, `clippy`, `test`, `image` |
-| `relay` | `services/relay` | `typecheck`, `test`, `dev` |
+| `relay` | `services/relay` (the forwarder at the relay's old address) | `typecheck`, `test`, `dev` |
 | `desktop` | `apps/desktop` | `types`, `bindings`, `tauri-versions`, `check-windows`, `dev`, `build` |
 | `hurakit` | `apps/ios/HuraKit` | `test` |
 | `ios` | `apps/ios` | `test`, `testflight` |

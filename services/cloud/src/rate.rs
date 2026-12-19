@@ -23,7 +23,7 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use axum::extract::{ConnectInfo, Request, State};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
@@ -117,22 +117,28 @@ fn kind(path: &str) -> Option<Kind> {
     }
 }
 
+impl Limits {
+    /// The address a request came from: the proxy's header, or the
+    /// connection's.
+    pub fn address(&self, headers: &HeaderMap, connection: Option<SocketAddr>) -> String {
+        let from_proxy = (!self.header.is_empty())
+            .then(|| headers.get(self.header.as_str()))
+            .flatten()
+            .and_then(|v| v.to_str().ok())
+            .map(|v| v.trim().to_string());
+        from_proxy
+            .or_else(|| connection.map(|c| c.ip().to_string()))
+            .unwrap_or_else(|| "unknown".into())
+    }
+}
+
 /// The client a request is counted against: its address.
 fn client(limits: &Limits, request: &Request) -> String {
-    let from_proxy = (!limits.header.is_empty())
-        .then(|| request.headers().get(limits.header.as_str()))
-        .flatten()
-        .and_then(|v| v.to_str().ok())
-        .map(|v| v.trim().to_string());
-    let from_connection = || {
-        request
-            .extensions()
-            .get::<ConnectInfo<SocketAddr>>()
-            .map(|c| c.0.ip().to_string())
-    };
-    from_proxy
-        .or_else(from_connection)
-        .unwrap_or_else(|| "unknown".into())
+    let connection = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| c.0);
+    limits.address(request.headers(), connection)
 }
 
 /// The middleware: on to the route, or 429 with how long to wait.

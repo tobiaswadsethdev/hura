@@ -3,8 +3,9 @@
 The desktop application tells you when a session starts waiting on you, but
 only while it is open. To tell you on a phone, `hurad` watches the sessions
 itself and sends notifications to the **hura iOS app** through the **hura
-relay**. The relay is a small Cloudflare Worker in [`services/relay/`](../services/relay) that
-holds the APNs key. Its API is in [relay-api.md](relay-api.md).
+relay**. The relay is part of hura cloud ([`services/cloud/src/relay`](../services/cloud/src/relay)),
+at `https://api.gethura.app/relay`, and holds the APNs key. Its API is in
+[relay-api.md](relay-api.md).
 
 ```
    iPhone (hura app)                                the hurad machine
@@ -122,7 +123,7 @@ Step 3 is one request on `/rpc`:
 
 ```json
 → {"op": "push-configure",
-   "relay_url": "https://hura-relay.example.workers.dev",
+   "relay_url": "https://api.gethura.app/relay",
    "push_token": "hup_…",
    "push_key": "<32 bytes, base64url without padding>",
    "server_id": "h_aaaabbbbccccdddd",

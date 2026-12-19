@@ -72,7 +72,8 @@ Inside that, the crates and an application:
 | `crates/hura-client` | the client half: paired servers, and one certificate-pinned connection to each. Its own crate because the CLI and the desktop application both need it, and a webview cannot pin a certificate for itself |
 | `hurad/images`, `hurad/policies` | the sandbox image the server builds and the policy templates it ships, compiled into `hura-core` |
 | `services/cloud` | the hura cloud service: accounts, devices and the trackers they keep, which the apps read through it, on Postgres. See [cloud.md](cloud.md) |
-| `services/relay` | the push relay, a Cloudflare Worker that holds the APNs key. See [relay-api.md](relay-api.md) |
+| `services/cloud/src/relay` | the push relay, which holds the APNs key, served by hura cloud under `/relay`. See [relay-api.md](relay-api.md) |
+| `services/relay` | the relay's old address: a Cloudflare Worker that forwards to hura cloud, until nothing uses it |
 | `apps/desktop` | Tauri v2 and React. Deliberately *not* a workspace member: `cargo build --workspace` would otherwise need a GUI toolkit installed to check that a session store reconciles |
 
 ## Where things live

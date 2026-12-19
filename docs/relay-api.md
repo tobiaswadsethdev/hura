@@ -1,10 +1,15 @@
 # The hura relay, version 1
 
-The relay is how `hurad` reaches a phone. It is a Cloudflare Worker in
-[`services/relay/`](../services/relay) that holds the APNs key, and the only thing that talks to
-Apple. The hura iOS app registers the phone with the relay and links each
-server it has paired to the phone. Each `hurad` then sends events to the relay
-with a push token that can do nothing else.
+The relay is how `hurad` reaches a phone. It is part of hura cloud, in
+[`services/cloud/src/relay`](../services/cloud/src/relay), served at `https://api.gethura.app/relay`:
+every path below is under that. It holds the APNs key, and is the only thing
+that talks to Apple. (It was a Cloudflare Worker until December 2026; the
+Worker's address, `hura-relay.twadseth.workers.dev`, forwards to it while
+anything still uses it. See [cloud.md](cloud.md#the-push-relay).)
+
+The hura iOS app registers the phone with the relay and links each server it
+has paired to the phone. Each `hurad` then sends events to the relay with a
+push token that can do nothing else.
 
 ```
 app ──register device, link server──► relay ◄──events (push token)── hurad
