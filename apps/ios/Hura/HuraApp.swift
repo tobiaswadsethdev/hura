@@ -221,7 +221,7 @@ struct LockView: View {
                             Label("Unlock", systemImage: "faceid")
                                 .frame(minWidth: 180)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.borderedProminent).foregroundStyle(Color.accentInk)
                         .buttonBorderShape(.capsule)
                         .controlSize(.large)
                         .disabled(lock.isAuthenticating)

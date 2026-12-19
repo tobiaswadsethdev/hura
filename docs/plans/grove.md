@@ -1,0 +1,66 @@
+# Plan: Grove, hura's own look
+
+hura took T3 Code's look in [t3-style-desktop.md](t3-style-desktop.md) and
+[t3-style-ios.md](t3-style-ios.md). It kept the features that came with it
+but now drops the look for one of its own, called Grove after the icon: a
+seed pod in cream on deep green, with a blue glow at its heart. Both apps
+take it. On the phone it sits under the system's Liquid Glass rather than
+beside it.
+
+The directions were drawn before anything was decided, and the mockups are
+kept: [desktop.html](../design/desktop.html) ("B + Grove" is the one chosen)
+and [ios.html](../design/ios.html) ("B · Grove glass").
+
+## Why
+
+T3 Code's look was a good teacher: one calm surface, hairlines instead of
+greys, a composer that does a lot quietly. But it is T3 Code's. The black and
+grey with one blue made hura read as a copy of it. The parts that are hura's
+own (the sandbox, the policy, the trackers) had no look that said so.
+
+The icon and the site already have a palette nobody else uses. The pull
+request and ticket pages already have a layout that reads well, and the rest
+of the window can grow into it.
+
+## Decisions
+
+| | |
+|---|---|
+| **The palette** | Grove, from the icon and `site/style.css`. Dark is green-black (`#0b1711`) with cream ink (`#f3ead7`), and cards a step up in green. Light is cream paper (`#fbf7ee`) with deep green ink (`#14261c`). |
+| **The accent** | Cream in dark, deep green (`#1d4b36`) in light. It is the primary button, the focus ring, a link and a mention. It is never blue, because blue means working. |
+| **The states** | Working is the pod's glow (`#8ad8ff`), needs you is amber, done is green and failed is coral-red, each in a deeper shade on light. As before, nothing else may use them. |
+| **The layout (desktop)** | The page: what the pull request and ticket views have now. A hero with the title, its state as a pill, the branch, the model and the sandbox; tabs under it; cards in a reading column; facts in a column on the right. A session becomes one: Conversation, Changes, Sandbox, Ports and Shell are its tabs, and what the sandbox did shows as facts beside the conversation. |
+| **The type** | The UI stays in the system's sans (Mona Sans off a Mac). Titles (a page's hero, the brand) are set in a serif: New York on Apple platforms. Elsewhere we need a bundled OFL serif, still to be chosen (Source Serif 4 is the first candidate). |
+| **The phone** | Grove glass. The system's iOS 26 parts are used as they are: a `TabView` with search as its own tab, glass toolbars, swipe actions, sheets and `.glassProminent` buttons. They sit over a Grove canvas (green-black, lit from the top by the glow) with translucent tinted cards, so the glass takes on the colour. On iOS 17 the same layout falls back to a material, as `Glass.swift` already does. |
+| **The tokens are still the contract** | Every colour comes from the custom properties at the top of `style.css` and from `Theme.swift`, under the same names. The first phase changes only their values, so the whole window turns at once and nothing moves. |
+| **Kept from T3 Code** | The features and the behaviour: the composer and its footer, the work log, the queue, steer, `@` mentions, the drawer, the tooltips. Only the look changes. |
+
+## Phases
+
+- [ ] **0. The palette.** Grove's values in place of T3 Code's, in both
+  themes: `style.css`'s tokens, `Theme.swift`, and the phone's accent colour
+  in the asset catalogue. No layout change. Check the terminal, Monaco and the
+  diff (which copy the palette through `palette.ts`), and the contrast of the
+  states on both canvases.
+- [ ] **1. The type.** The serif for titles: the page hero, the brand in the
+  sidebar's head, a screen's title, and the phone's large titles. A bundled
+  serif for Windows and Linux.
+- [ ] **2. The session as a page.** The header over the conversation becomes
+  the hero (title, state, branch, model, sandbox, and Open pull request),
+  with the tabs under it. The right panel's tabs move into the page's:
+  Changes, Sandbox and Ports are tabs, and the Conversation tab keeps a facts
+  column (this session, network, policy) that can fold away. Shells stay in
+  the drawer, with Shell as a tab that opens it.
+- [ ] **3. The sidebar.** Rows as the pages have them: the state as a pill on
+  the right rather than a glyph, with the primary New session button.
+- [ ] **4. The phone's canvas.** The Grove canvas and its glow behind the
+  lists, the conversation and the detail screens. Cards as a translucent tint
+  (`.card()`), and large titles in New York.
+- [ ] **5. The phone's glass.** On iOS 26: `TabView` with `Tab(role:
+  .search)` and `.tabBarMinimizeBehavior(.onScrollDown)`, toolbar buttons in
+  shared glass, permission choices as `.glassProminent` and `.glass`, the
+  pull request's segmented control and its bottom bar of actions. The
+  iOS 17 fallback is checked as well.
+- [ ] **6. The rest,** screen by screen in both themes on both apps:
+  settings, the create forms, dialogs, empty states, the widgets and the
+  notification's look.

@@ -91,7 +91,7 @@ struct InboxView: View {
                 } description: {
                     Text("Add GitHub, Azure DevOps, Jira or Fizzy to see your tickets and pull requests here, on every device signed in to your account.")
                 } actions: {
-                    Button("Add a Tracker") { settings = true }.buttonStyle(.borderedProminent)
+                    Button("Add a Tracker") { settings = true }.buttonStyle(.borderedProminent).foregroundStyle(Color.accentInk)
                 }
             } else if trackers.inbox == nil {
                 Spinner().foregroundStyle(Color.dim)
@@ -542,7 +542,7 @@ struct SignInForTrackers: View {
                 trackers.showAccount = true
                 dismiss()
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.borderedProminent).foregroundStyle(Color.accentInk)
         }
     }
 }

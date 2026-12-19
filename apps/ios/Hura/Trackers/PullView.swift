@@ -552,7 +552,7 @@ struct PullView: View {
                     // laid out but not drawn, which pushes the title off centre.
                     Text(words.method(first)).frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.borderedProminent).foregroundStyle(Color.accentInk)
                 Button { merging = .now } label: {
                     Image(systemName: "gearshape")
                 }
@@ -864,7 +864,7 @@ struct PullEntryRow: View {
             }
         }
         .swipeActions {
-            if t.canReply, !folded { Button("Reply", systemImage: "arrowshape.turn.up.left") { writing.replying = t }.tint(Color.accentColor) }
+            if t.canReply, !folded { Button("Reply", systemImage: "arrowshape.turn.up.left") { writing.replying = t }.tint(Color.accentFill) }
             if let r = t.resolve {
                 Button(t.resolved ? "Reopen" : "Resolve", systemImage: t.resolved ? "arrow.uturn.backward" : "checkmark") { resolve(r, !t.resolved) }
                     .tint(t.resolved ? Color.dim : Color.ok)

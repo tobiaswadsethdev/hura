@@ -1,5 +1,8 @@
 # Plan: the phone in T3 Code's shape
 
+> Superseded on 2026-12-19 by [grove.md](grove.md): hura keeps the features
+> taken here but drops T3 Code's look for its own.
+
 The desktop took T3 Code's look and its features in
 [t3-style-desktop.md](t3-style-desktop.md). This is the same for the iOS app:
 the palette, the list's rows, the conversation and its composer, and the

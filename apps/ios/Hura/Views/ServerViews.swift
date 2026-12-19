@@ -189,7 +189,7 @@ struct ServerView: View {
                     Text("A project is a repository on this server that you start worktrees from.")
                 } actions: {
                     Button("New Project") { addingProject = true }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.borderedProminent).foregroundStyle(Color.accentInk)
                     Button("New Chat") { creatingChat = true }
                 }
                 .canvasRow(.card)

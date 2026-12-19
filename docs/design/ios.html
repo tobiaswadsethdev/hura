@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>hura iOS: design directions</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/* Two directions for the phone on iOS 26, each on the same three screens: the
+   sessions, a conversation, and a pull request. Liquid Glass is drawn here
+   with backdrop-filter; on the device it is the system's (`glassEffect`,
+   `.glass` and `.glassProminent` button styles, the tab bar and toolbars).
+   Open with ?dir=system|grove&theme=dark|light. */
+
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+/* ---------- A · System: what iOS 26 draws, with hura's accent ---------- */
+[data-dir="system"][data-theme="dark"] {
+  --page: #0c0c0e;
+  --canvas: #000; --group: #1c1c1e; --group-2: #2c2c2e; --sep: rgb(84 84 88 / .55);
+  --ink: #fff; --dim: rgb(235 235 245 / .6); --dimmer: rgb(235 235 245 / .3);
+  --accent: #0a84ff; --accent-ink: #fff; --bubble: #0a84ff; --bubble-ink: #fff;
+  --working: #64d2ff; --attention: #ff9f0a; --ok: #30d158; --bad: #ff453a;
+  --glass: rgb(36 36 40 / .38); --glass-hi: rgb(255 255 255 / .32); --glass-lo: rgb(255 255 255 / .06); --glass-edge: rgb(255 255 255 / .12); --glass-on: rgb(255 255 255 / .14);
+  --code: #2c2c2e; --edge: #000;
+  color-scheme: dark;
+}
+[data-dir="system"][data-theme="light"] {
+  --page: #dfe3e8;
+  --canvas: #f2f2f7; --group: #fff; --group-2: #f2f2f7; --sep: rgb(60 60 67 / .22);
+  --ink: #000; --dim: rgb(60 60 67 / .6); --dimmer: rgb(60 60 67 / .3);
+  --accent: #007aff; --accent-ink: #fff; --bubble: #007aff; --bubble-ink: #fff;
+  --working: #0071a4; --attention: #c26a00; --ok: #248a3d; --bad: #d70015;
+  --glass: rgb(255 255 255 / .46); --glass-hi: rgb(255 255 255 / .95); --glass-lo: rgb(255 255 255 / .4); --glass-edge: rgb(0 0 0 / .07); --glass-on: rgb(0 0 0 / .07);
+  --code: #f2f2f7; --edge: #f2f2f7;
+  color-scheme: light;
+}
+
+/* ---------- B · Grove glass: hura's colours under the system's glass ---------- */
+[data-dir="grove"][data-theme="dark"] {
+  --page: radial-gradient(120% 80% at 30% 0%, #133826, #050d09 70%);
+  --canvas: radial-gradient(120% 60% at 50% -10%, #1b4a34 0%, #0a1912 55%, #07110c 100%);
+  --group: rgb(243 234 215 / .06); --group-2: rgb(243 234 215 / .1); --sep: rgb(243 234 215 / .1);
+  --ink: #f3ead7; --dim: rgb(243 234 215 / .62); --dimmer: rgb(243 234 215 / .36);
+  --accent: #e9d6b0; --accent-ink: #0b1711; --bubble: rgb(233 214 176 / .16); --bubble-ink: #f3ead7;
+  --working: #8ad8ff; --attention: #f0b45a; --ok: #7bd69f; --bad: #ff7b6b;
+  --glass: rgb(20 48 34 / .34); --glass-hi: rgb(243 234 215 / .3); --glass-lo: rgb(243 234 215 / .06); --glass-edge: rgb(243 234 215 / .13); --glass-on: rgb(243 234 215 / .14);
+  --code: rgb(0 0 0 / .28); --edge: #07110c;
+  color-scheme: dark;
+}
+[data-dir="grove"][data-theme="light"] {
+  --page: radial-gradient(120% 80% at 30% 0%, #efe5cf, #cdbf9f 75%);
+  --canvas: radial-gradient(120% 60% at 50% -10%, #f1e6cc 0%, #f8f3e8 50%, #fbf8f1 100%);
+  --group: rgb(255 255 255 / .72); --group-2: #efe6d2; --sep: rgb(20 38 28 / .1);
+  --ink: #14261c; --dim: rgb(20 38 28 / .62); --dimmer: rgb(20 38 28 / .36);
+  --accent: #1d4b36; --accent-ink: #f6ecd8; --bubble: #1d4b36; --bubble-ink: #f6ecd8;
+  --working: #1f6fb0; --attention: #a86200; --ok: #1d7a4b; --bad: #c03a2b;
+  --glass: rgb(255 251 240 / .5); --glass-hi: rgb(255 255 255 / .95); --glass-lo: rgb(255 255 255 / .4); --glass-edge: rgb(20 38 28 / .08); --glass-on: rgb(20 38 28 / .08);
+  --code: rgb(20 38 28 / .06); --edge: #fbf8f1;
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--page); min-height: 100vh; font: 17px/1.3 var(--font); color: var(--ink); -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; align-items: center; }
+svg.i { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+button { font: inherit; color: inherit; border: 0; background: none; padding: 0; }
+
+.switcher { position: sticky; top: 0; z-index: 10; margin: 14px 0 0; display: flex; gap: 14px; padding: 6px 8px; border-radius: 12px; background: rgb(20 20 20 / .72); color: #eee; backdrop-filter: blur(20px); box-shadow: 0 0 0 1px rgb(255 255 255 / .12); font: 12px var(--font); }
+.switcher .grp { display: flex; gap: 2px; background: rgb(255 255 255 / .06); border-radius: 8px; padding: 2px; }
+.switcher button { padding: 4px 10px; border-radius: 6px; color: #bbb; }
+.switcher button.on { background: rgb(255 255 255 / .16); color: #fff; }
+.about { width: 1300px; margin: 14px 0 0; font-size: 13px; }
+.about h2 { margin: 0 0 2px; font: 600 17px var(--font-display); }
+.about p { margin: 0; opacity: .7; max-width: 920px; line-height: 1.5; }
+.about [data-for] { display: none; }
+[data-dir="system"] .about [data-for="system"], [data-dir="grove"] .about [data-for="grove"] { display: block; }
+[data-theme="dark"] .about { color: #eee; } [data-theme="light"] .about { color: #111; }
+
+.phones { display: flex; gap: 40px; margin: 20px 0 10px; align-items: flex-start; }
+.col { width: 402px; }
+.note { margin-top: 14px; font-size: 12.5px; line-height: 1.5; }
+.note b { display: block; font-size: 13px; margin-bottom: 3px; }
+.note code { font: 11.5px var(--mono); opacity: .9; }
+[data-theme="dark"] .note { color: rgb(255 255 255 / .75); } [data-theme="light"] .note { color: rgb(0 0 0 / .7); }
+
+/* ---------- The phone ---------- */
+.phone { width: 402px; height: 874px; border-radius: 62px; position: relative; overflow: hidden; background: var(--canvas); box-shadow: 0 0 0 10px #111, 0 0 0 11px #3a3a3c, 0 40px 80px -20px rgb(0 0 0 / .6); isolation: isolate; }
+.island { position: absolute; top: 11px; left: 50%; translate: -50% 0; width: 124px; height: 36px; border-radius: 20px; background: #000; z-index: 30; }
+.status { position: absolute; top: 0; left: 0; right: 0; height: 54px; display: flex; align-items: center; justify-content: space-between; padding: 6px 34px 0 44px; font: 600 17px var(--font); z-index: 25; }
+.status .r { display: flex; gap: 6px; align-items: center; }
+.status .bat { width: 27px; height: 13px; border-radius: 4px; border: 1.2px solid currentColor; opacity: .9; position: relative; }
+.status .bat::after { content: ""; position: absolute; inset: 1.5px; right: 5px; border-radius: 2px; background: currentColor; }
+.home { position: absolute; bottom: 8px; left: 50%; translate: -50% 0; width: 140px; height: 5px; border-radius: 3px; background: var(--ink); z-index: 30; opacity: .85; }
+.scroll { position: absolute; inset: 0; overflow: hidden; padding: 54px 0 0; }
+/* The scroll edge: content softening under the bars, as iOS 26 does. */
+.edge-top { position: absolute; top: 0; left: 0; right: 0; height: 120px; z-index: 15; pointer-events: none; backdrop-filter: blur(6px); -webkit-mask: linear-gradient(#000 40%, transparent); background: linear-gradient(color-mix(in srgb, var(--edge) 60%, transparent), transparent); }
+.edge-bot { position: absolute; bottom: 0; left: 0; right: 0; height: 130px; z-index: 15; pointer-events: none; backdrop-filter: blur(5px); -webkit-mask: linear-gradient(transparent, #000 60%); background: linear-gradient(transparent, color-mix(in srgb, var(--edge) 70%, transparent)); }
+
+/* Liquid Glass */
+.glass {
+  background: var(--glass);
+  backdrop-filter: blur(10px) saturate(190%); -webkit-backdrop-filter: blur(10px) saturate(190%);
+  box-shadow: inset 0 1px 0.5px var(--glass-hi), inset 0 -0.5px 1px var(--glass-lo), 0 0 0 .5px var(--glass-edge), 0 8px 24px -6px rgb(0 0 0 / .28);
+}
+.glass.prominent { background: color-mix(in srgb, var(--accent) 88%, transparent); color: var(--accent-ink); }
+.circle { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; }
+.capsule { height: 48px; border-radius: 24px; display: inline-flex; align-items: center; padding: 0 6px; }
+.capsule .b { width: 40px; height: 40px; display: grid; place-items: center; }
+
+.topbar { position: absolute; top: 54px; left: 16px; right: 16px; height: 52px; display: flex; align-items: center; gap: 10px; z-index: 20; }
+.topbar .grow { flex: 1; }
+.topbar .title { flex: 1; text-align: center; min-width: 0; }
+.topbar .title b { display: block; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topbar .title span { font-size: 12px; color: var(--dim); display: inline-flex; align-items: center; gap: 5px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; }
+
+.large { padding: 64px 20px 14px; }
+.large h1 { margin: 0; font: 700 34px/1.15 var(--font-display); letter-spacing: .01em; }
+.large .sub { color: var(--dim); font-size: 15px; margin-top: 2px; display: flex; gap: 6px; align-items: center; }
+
+.search { margin: 8px 16px 14px; height: 40px; border-radius: 20px; background: var(--group-2); display: flex; align-items: center; gap: 8px; padding: 0 14px; color: var(--dim); }
+
+.sect { margin: 0 16px 18px; }
+.sect h3 { margin: 0 0 7px 16px; font: 600 15px var(--font); color: var(--dim); display: flex; align-items: center; gap: 7px; }
+.sect h3 .n { margin-left: auto; margin-right: 16px; font-weight: 400; color: var(--dimmer); }
+.grouped { border-radius: 26px; background: var(--group); overflow: hidden; }
+.cell { display: grid; grid-template-columns: 34px 1fr auto; column-gap: 12px; align-items: center; padding: 11px 16px; position: relative; min-height: 64px; }
+.cell + .cell::before { content: ""; position: absolute; top: 0; left: 62px; right: 0; height: .5px; background: var(--sep); }
+.cell .ic { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; }
+.cell .ic svg { width: 17px; height: 17px; stroke-width: 2.3; }
+.cell .t { font-size: 17px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cell .s { font-size: 13.5px; color: var(--dim); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; gap: 6px; }
+.cell .s .m { font-family: var(--mono); font-size: 12.5px; }
+.cell .tr { text-align: right; font-size: 13.5px; color: var(--dim); display: flex; align-items: center; gap: 6px; }
+.cell .tr svg { width: 14px; height: 14px; color: var(--dimmer); stroke-width: 2.4; }
+.ic.working { background: color-mix(in srgb, var(--working) 20%, transparent); color: var(--working); }
+.ic.attention { background: var(--attention); color: #fff; }
+.ic.ok { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+.ic.bad { background: color-mix(in srgb, var(--bad) 18%, transparent); color: var(--bad); }
+.ic.queued { border: 1.6px dashed var(--dimmer); color: var(--dim); }
+.tr.attention { color: var(--attention); font-weight: 600; }
+.tr.working { color: var(--working); }
+
+/* A row swiped open: its actions as the system's capsules. */
+.swiped { position: relative; }
+.swiped .cell { translate: -164px 0; }
+.swipe-acts { position: absolute; right: 10px; top: 50%; translate: 0 -50%; display: flex; gap: 8px; }
+.swipe-acts span { width: 72px; height: 48px; border-radius: 24px; display: grid; place-items: center; font-size: 13px; font-weight: 600; color: #fff; }
+
+.tabbar { position: absolute; bottom: 26px; left: 16px; right: 16px; display: flex; gap: 10px; z-index: 20; align-items: center; }
+.tabs { flex: 1; height: 62px; border-radius: 31px; display: flex; padding: 4px; }
+.tab { flex: 1; border-radius: 27px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10.5px; font-weight: 600; color: var(--ink); position: relative; }
+.tab svg { width: 23px; height: 23px; }
+.tab.on { background: var(--glass-on); color: var(--accent); }
+[data-dir="grove"][data-theme="dark"] .tab.on { color: var(--ink); }
+.tab .badge { position: absolute; top: 4px; left: 50%; margin-left: 6px; min-width: 18px; height: 18px; border-radius: 9px; background: var(--bad); color: #fff; font-size: 11px; display: grid; place-items: center; padding: 0 5px; }
+.tabbar .circle { width: 62px; height: 62px; }
+
+/* Conversation */
+.thread { padding: 116px 16px 0; }
+.you { display: flex; justify-content: flex-end; margin-bottom: 14px; }
+.you .b { max-width: 82%; padding: 9px 14px; border-radius: 20px; background: var(--bubble); color: var(--bubble-ink); font-size: 16px; line-height: 1.35; }
+.prose { font-size: 16px; line-height: 1.45; margin-bottom: 12px; }
+.prose code, .wl code { font: 13.5px var(--mono); padding: 1px 5px; border-radius: 6px; background: var(--code); }
+.wl { border-radius: 22px; background: var(--group); margin-bottom: 12px; overflow: hidden; }
+.wl .h { display: flex; align-items: center; gap: 8px; padding: 12px 16px; font-size: 15px; font-weight: 600; }
+.wl .h span { color: var(--dim); font-weight: 400; }
+.wl .h svg { width: 15px; height: 15px; color: var(--dim); stroke-width: 2.4; }
+.wl .st { display: flex; align-items: center; gap: 10px; padding: 9px 16px; font-size: 14px; border-top: .5px solid var(--sep); color: var(--dim); }
+.wl .st svg { width: 16px; height: 16px; }
+.wl .st .l { flex: 1; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wl .st .l code { font-size: 12.5px; background: none; padding: 0; color: var(--dim); }
+.ask { border-radius: 24px; padding: 14px 16px; margin-bottom: 12px; background: color-mix(in srgb, var(--attention) 14%, var(--group)); }
+[data-dir="grove"] .ask { background: color-mix(in srgb, var(--attention) 14%, transparent); }
+.ask .q { font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.ask .q svg { color: var(--attention); width: 18px; height: 18px; }
+.ask .d { font-size: 13.5px; color: var(--dim); margin: 4px 0 12px 26px; font-family: var(--mono); }
+.ask .acts { display: flex; gap: 8px; }
+.pbtn { height: 40px; padding: 0 16px; border-radius: 20px; display: inline-flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 600; }
+.ask .acts .pbtn { flex: 1; }
+
+.composer { position: absolute; bottom: 26px; left: 12px; right: 12px; z-index: 20; display: flex; gap: 8px; align-items: flex-end; }
+.composer .field { flex: 1; min-height: 48px; border-radius: 24px; display: flex; align-items: center; gap: 6px; padding: 0 5px 0 16px; color: var(--dim); font-size: 16px; }
+.composer .field .grow { flex: 1; }
+.composer .model { font-size: 12.5px; font-weight: 600; color: var(--dim); padding: 0 8px; }
+.composer .send { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); }
+.running { position: absolute; bottom: 86px; left: 16px; z-index: 20; height: 32px; border-radius: 16px; padding: 0 12px; display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 500; }
+.running + .running { left: auto; right: 16px; }
+
+/* Pull request */
+.pr-head { padding: 116px 20px 0; }
+.pr-head .k { font-size: 14px; color: var(--dim); }
+.pr-head h1 { margin: 2px 0 10px; font: 700 26px/1.2 var(--font-display); }
+.pr-head .meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; color: var(--dim); }
+.state { height: 28px; padding: 0 12px; border-radius: 14px; display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; }
+.state.open { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+.av { width: 24px; height: 24px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 10px; font-weight: 700; color: #fff; background: #4b6d9b; flex: none; }
+.branches { margin-top: 10px; font: 13px var(--mono); color: var(--dim); display: flex; gap: 6px; align-items: center; }
+.branches span { padding: 3px 8px; border-radius: 8px; background: var(--glass-on); }
+.segmented { margin: 16px 16px 16px; height: 40px; border-radius: 20px; padding: 3px; display: flex; }
+.segmented button { flex: 1; border-radius: 17px; font-size: 14px; font-weight: 600; color: var(--ink); }
+.segmented button.on { background: var(--glass-on); box-shadow: inset 0 .5px 0 var(--glass-hi); }
+.segmented .n { color: var(--dim); font-weight: 400; }
+.body-text { padding: 14px 16px; font-size: 15.5px; line-height: 1.45; }
+.body-text p { margin: 0 0 8px; }
+.body-text ul { margin: 0; padding-left: 20px; }
+.prbar { position: absolute; bottom: 26px; left: 16px; right: 16px; display: flex; gap: 10px; z-index: 20; }
+.prbar .pbtn { height: 52px; border-radius: 26px; font-size: 16px; }
+.prbar .grow { flex: 1; }
+[data-dir="grove"] .large h1, [data-dir="grove"] .pr-head h1 { font-family: "New York", "Iowan Old Style", Charter, Georgia, serif; font-weight: 600; letter-spacing: 0; }
+</style>
+</head>
+<body data-dir="system" data-theme="dark">
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 7h16M7 12h10M10 17h4"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z"/></symbol>
+  <symbol id="i-hand" viewBox="0 0 24 24"><path d="M12 8V4.5a1.5 1.5 0 0 1 3 0V11m-3-3a1.5 1.5 0 0 0-3 0v4m6-1V6.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7c-3 0-4.5-1.5-6-4l-2-3.5a1.5 1.5 0 0 1 2.6-1.5L9 13.5V9"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-stack" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="14" width="16" height="6" rx="2"/></symbol>
+  <symbol id="i-tray" viewBox="0 0 24 24"><path d="M4 13h4l1.5 3h5L16 13h4M4 13l2.5-7h11L20 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></symbol>
+  <symbol id="i-term" viewBox="0 0 24 24"><path d="m5 8 4 4-4 4M12 16h7"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-safari" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/><path d="M8 7.5h.01M8 16.5h.01"/></symbol>
+</svg>
+
+<div class="switcher">
+  <div class="grp" data-key="dir"><button data-v="system">A · System</button><button data-v="grove">B · Grove glass</button></div>
+  <div class="grp" data-key="theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div>
+</div>
+
+<div class="about">
+  <div data-for="system"><h2>A · System: iOS 26 as Apple draws it, with hura's states</h2><p>Grouped lists on the system's backgrounds, large titles, and Liquid Glass only where the system puts it: the floating tab bar with search as its own button, the toolbar buttons, the composer and the bottom actions. Content scrolls under the glass and softens at the edges. You send in the accent bubble, as in Messages. The states keep their meaning: blue for working, orange for needs you, green for done, red for failed. Pairs with desktop B or C.</p></div>
+  <div data-for="grove"><h2>B · Grove glass: hura's colours under the system's glass</h2><p>The same system components (tab bar, toolbars, sheets, swipe actions) over a canvas in hura's green and cream, with the pod's glow lighting the top. Cards are a translucent tint rather than opaque grey, so the glass picks up the brand colour as you scroll. The primary action is cream, or deep green in light mode. Pairs with desktop A.</p></div>
+</div>
+
+<div class="phones">
+  <!-- 1. Sessions -->
+  <div class="col">
+    <div class="phone">
+      <div class="island"></div>
+      <div class="status"><span>9:41</span><span class="r"><svg class="i" style="width:17px;height:17px"><use href="#i-chart"/></svg><span class="bat"></span></span></div>
+      <div class="edge-top"></div>
+      <div class="topbar">
+        <button class="glass circle"><svg class="i"><use href="#i-server"/></svg></button>
+        <span class="grow"></span>
+        <span class="glass capsule"><span class="b"><svg class="i"><use href="#i-filter"/></svg></span><span class="b"><svg class="i"><use href="#i-plus"/></svg></span></span>
+      </div>
+      <div class="scroll">
+        <div class="large"><h1>Sessions</h1><div class="sub"><span class="dot" style="background:var(--ok)"></span>mac-studio · 7 running</div></div>
+        <div class="sect">
+          <h3>Needs you</h3>
+          <div class="grouped">
+            <div class="cell"><span class="ic attention"><svg class="i"><use href="#i-hand"/></svg></span><div><div class="t">Relay off Cloudflare</div><div class="s"><span>Allow developer.apple.com?</span></div></div><span class="tr attention">Now</span></div>
+          </div>
+        </div>
+        <div class="sect">
+          <h3>hura<span class="n">5</span></h3>
+          <div class="grouped">
+            <div class="cell"><span class="ic working"><svg class="i"><use href="#i-spark"/></svg></span><div><div class="t">Liquid Glass tab bar</div><div class="s"><span class="m">glass-tab-bar</span><span style="color:var(--ok)">+214</span><span style="color:var(--bad)">−38</span></div></div><span class="tr working">2m<svg class="i"><use href="#i-chev"/></svg></span></div>
+            <div class="swiped"><div class="cell"><span class="ic ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="t">Find in view and languages</div><div class="s"><span>#241 merged</span></div></div><span class="tr">2h<svg class="i"><use href="#i-chev"/></svg></span></div>
+              <div class="swipe-acts"><span style="background:#ff9f0a">Snooze</span><span style="background:#30d158">Settle</span></div></div>
+            <div class="cell"><span class="ic bad"><svg class="i"><use href="#i-x"/></svg></span><div><div class="t">Ports panel previews</div><div class="s"><span>Failed · exit 101</span></div></div><span class="tr">14m<svg class="i"><use href="#i-chev"/></svg></span></div>
+            <div class="cell"><span class="ic queued"><svg class="i"><use href="#i-clock"/></svg></span><div><div class="t">Nightly dependency sweep</div><div class="s"><span>Weekdays at 03:00</span></div></div><span class="tr"><svg class="i"><use href="#i-chev"/></svg></span></div>
+          </div>
+        </div>
+        <div class="sect">
+          <h3>inet-shop<span class="n">2</span></h3>
+          <div class="grouped">
+            <div class="cell"><span class="ic working"><svg class="i"><use href="#i-spark"/></svg></span><div><div class="t">Checkout retry on 502</div><div class="s"><span class="m">SHOP-1182-retry</span></div></div><span class="tr working">8m<svg class="i"><use href="#i-chev"/></svg></span></div>
+            <div class="cell"><span class="ic ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="t">Price feed parser</div><div class="s"><span>PR #88 open</span></div></div><span class="tr">1d<svg class="i"><use href="#i-chev"/></svg></span></div>
+          </div>
+        </div>
+      </div>
+      <div class="edge-bot"></div>
+      <div class="tabbar">
+        <div class="glass tabs">
+          <div class="tab on"><svg class="i"><use href="#i-stack"/></svg>Sessions</div>
+          <div class="tab"><svg class="i"><use href="#i-tray"/></svg>Inbox<span class="badge">2</span></div>
+          <div class="tab"><svg class="i"><use href="#i-chart"/></svg>Usage</div>
+        </div>
+        <button class="glass circle"><svg class="i" style="width:23px;height:23px"><use href="#i-search"/></svg></button>
+      </div>
+      <div class="home"></div>
+    </div>
+    <div class="note"><b>Sessions</b>A <code>TabView</code> with <code>Tab(role: .search)</code>, so search gets its own glass button and the bar shrinks as you scroll (<code>.tabBarMinimizeBehavior(.onScrollDown)</code>). Toolbar buttons sit in a shared glass capsule (<code>ToolbarItemGroup</code>). "Needs you" stays pinned as its own section, and swipe actions do snooze and settle.</div>
+  </div>
+
+  <!-- 2. Conversation -->
+  <div class="col">
+    <div class="phone">
+      <div class="island"></div>
+      <div class="status"><span>9:41</span><span class="r"><svg class="i" style="width:17px;height:17px"><use href="#i-chart"/></svg><span class="bat"></span></span></div>
+      <div class="edge-top" style="height:140px"></div>
+      <div class="topbar">
+        <button class="glass circle"><svg class="i"><use href="#i-back"/></svg></button>
+        <div class="title"><b>Liquid Glass tab bar</b><span><span class="dot" style="background:var(--working)"></span>Working · 2m 14s</span></div>
+        <span class="glass capsule"><span class="b"><svg class="i"><use href="#i-shield"/></svg></span><span class="b"><svg class="i"><use href="#i-more"/></svg></span></span>
+      </div>
+      <div class="scroll">
+        <div class="thread">
+          <div class="you"><div class="b">Use the system's Liquid Glass tab bar on 26, with search on its own button. Keep the flat fallback for 17.</div></div>
+          <div class="wl"><div class="h"><svg class="i"><use href="#i-chev"/></svg>Worked for 1m 02s <span>· 9 files read</span></div></div>
+          <div class="prose"><code>Glass.swift</code> already wraps glass, so the bar can be a <code>TabView</code> with a search tab behind an availability check. The Inbox badge comes from <code>.badge(_:)</code>.</div>
+          <div class="wl">
+            <div class="h"><svg class="i"><use href="#i-down"/></svg>Working for 1m 12s</div>
+            <div class="st"><svg class="i"><use href="#i-file"/></svg><span class="l">Read <code>RootView.swift</code></span>0.2s</div>
+            <div class="st"><svg class="i"><use href="#i-edit"/></svg><span class="l">Edit <code>RootView.swift</code> <span style="color:var(--ok)">+48</span> <span style="color:var(--bad)">−21</span></span>1.1s</div>
+            <div class="st"><svg class="i" style="color:var(--working)"><use href="#i-term"/></svg><span class="l">xcodebuild -scheme Hura</span>38s</div>
+          </div>
+          <div class="ask">
+            <div class="q"><svg class="i"><use href="#i-shield"/></svg>Reach developer.apple.com?</div>
+            <div class="d">blocked by policy</div>
+            <div class="acts"><button class="pbtn glass prominent">Allow</button><button class="pbtn glass">Always</button><button class="pbtn glass">Deny</button></div>
+          </div>
+          <div class="prose" style="color:var(--dim)">Waiting on you before it reads the TabView docs…</div>
+        </div>
+      </div>
+      <div class="edge-bot"></div>
+      <span class="running glass"><span class="dot" style="background:var(--working)"></span>xcodebuild · 38s</span>
+      <span class="running glass">Context 38%</span>
+      <div class="composer">
+        <button class="glass circle"><svg class="i"><use href="#i-plus"/></svg></button>
+        <div class="glass field">Queue a message<span class="grow"></span><span class="model">Opus 5.5</span><span class="send"><svg class="i" style="width:18px;height:18px;stroke-width:2.4"><use href="#i-up"/></svg></span></div>
+      </div>
+      <div class="home"></div>
+    </div>
+    <div class="note"><b>Conversation</b>The thread scrolls under a glass toolbar (back, title and state, then sandbox and more), with the system's scroll edge effect. The composer is a glass capsule in <code>safeAreaBar</code> (already in <code>Glass.swift</code>). Running work floats as small glass chips above it. Permission prompts use <code>.buttonStyle(.glassProminent)</code> for the main choice and <code>.glass</code> for the rest.</div>
+  </div>
+
+  <!-- 3. Pull request -->
+  <div class="col">
+    <div class="phone">
+      <div class="island"></div>
+      <div class="status"><span>9:41</span><span class="r"><svg class="i" style="width:17px;height:17px"><use href="#i-chart"/></svg><span class="bat"></span></span></div>
+      <div class="edge-top"></div>
+      <div class="topbar">
+        <button class="glass circle"><svg class="i"><use href="#i-back"/></svg></button>
+        <span class="grow"></span>
+        <span class="glass capsule"><span class="b"><svg class="i"><use href="#i-refresh"/></svg></span><span class="b"><svg class="i"><use href="#i-safari"/></svg></span></span>
+      </div>
+      <div class="scroll">
+        <div class="pr-head">
+          <div class="k">#242 · hura</div>
+          <h1>The push relay moves into hura cloud, off Cloudflare</h1>
+          <div class="meta"><span class="state open"><svg class="i" style="width:15px;height:15px;stroke-width:2.4"><use href="#i-check"/></svg>Open</span><span class="av">TW</span><span>Tobias · 7 commits</span></div>
+          <div class="branches"><span>move-relay-off-cloudflare</span>→<span>main</span></div>
+        </div>
+        <div class="glass segmented"><button class="on">Overview</button><button>Files <span class="n">12</span></button><button>Checks <span class="n">5</span></button></div>
+        <div class="sect"><div class="grouped body-text"><p>The relay that wakes the phone ran as a Worker on Cloudflare. It now runs inside hura cloud, so the phone has one host to trust.</p><ul><li>APNs keys move to Coolify's secrets</li><li>Older builds read the host from <code style="font:13px var(--mono)">/config</code></li></ul></div></div>
+        <div class="sect"><h3>Reviewers</h3>
+          <div class="grouped">
+            <div class="cell"><span class="av" style="background:#8a5a2b;width:34px;height:34px;font-size:12px">AL</span><div><div class="t">Anna L.</div><div class="s"><span>1 unresolved thread</span></div></div><span class="tr attention">Changes</span></div>
+            <div class="cell"><span class="av" style="background:#4d7a5e;width:34px;height:34px;font-size:12px">JK</span><div><div class="t">Jonas K.</div></div><span class="tr" style="color:var(--ok);font-weight:600">Approved</span></div>
+          </div>
+        </div>
+        <div class="sect"><h3>Checks</h3>
+          <div class="grouped">
+            <div class="cell"><span class="ic ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="t">cargo test</div></div><span class="tr">3m</span></div>
+            <div class="cell"><span class="ic working"><svg class="i"><use href="#i-refresh"/></svg></span><div><div class="t">ios build</div></div><span class="tr working">Running</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="edge-bot"></div>
+      <div class="prbar">
+        <button class="pbtn glass" style="padding:0 20px">Start session</button>
+        <span class="grow"></span>
+        <button class="pbtn glass prominent" style="padding:0 28px">Review</button>
+      </div>
+      <div class="home"></div>
+    </div>
+    <div class="note"><b>Pull request</b>The desktop's page grammar (title, state, who and where, then tabs) in iOS form: a large title, a glass segmented control, and grouped sections. Actions sit in a bottom glass toolbar, with Review as the prominent tinted button. Review opens as a sheet, which iOS 26 draws as glass at partial height.</div>
+  </div>
+</div>
+
+<script>
+const q = new URLSearchParams(location.search);
+for (const k of ["dir", "theme"]) if (q.get(k)) document.body.dataset[k] = q.get(k);
+function sync() {
+  for (const g of document.querySelectorAll(".switcher .grp"))
+    for (const b of g.children) b.classList.toggle("on", document.body.dataset[g.dataset.key] === b.dataset.v);
+}
+document.querySelector(".switcher").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-v]"); if (!b) return;
+  document.body.dataset[b.parentElement.dataset.key] = b.dataset.v; sync();
+});
+sync();
+</script>
+</body>
+</html>

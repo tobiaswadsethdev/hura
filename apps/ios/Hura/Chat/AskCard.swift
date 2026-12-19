@@ -73,7 +73,7 @@ private struct PermissionForm: View {
                 } label: {
                     Label("Allow", systemImage: "checkmark").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.borderedProminent).foregroundStyle(Color.accentInk)
                 Button(role: .destructive) {
                     declining = true
                 } label: {
@@ -289,7 +289,7 @@ private struct QuestionsForm: View {
             } label: {
                 Text(last ? (qs.count > 1 ? "Submit Answers" : "Submit Answer") : "Next Question")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(Color.accentInk)
                     .padding(.horizontal, 16)
                     .frame(height: 36)
                     .background(Color.accentColor, in: Capsule())
@@ -385,7 +385,7 @@ private struct OptionRow: View {
             if on {
                 Image(systemName: "checkmark")
                     .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.accentInk)
             }
         }
         .frame(width: 18, height: 18)
@@ -423,7 +423,7 @@ private struct PlanForm: View {
                     .onAppear { typing = true }
                     .submitLabel(.send)
                     .onSubmit(sendBack)
-                Button("Send Back", action: sendBack).buttonStyle(.borderedProminent)
+                Button("Send Back", action: sendBack).buttonStyle(.borderedProminent).foregroundStyle(Color.accentInk)
             }
             Button("Back") { revising = false }.font(.caption)
         } else {
@@ -432,7 +432,7 @@ private struct PlanForm: View {
             } label: {
                 Text("Approve, and accept edits").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.borderedProminent).foregroundStyle(Color.accentInk)
             HStack {
                 Button {
                     onAnswer(ChatDecision(allow: true, mode: "default"))

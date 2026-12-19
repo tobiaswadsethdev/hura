@@ -1,5 +1,8 @@
 # Plan: the desktop in T3 Code's shape
 
+> Superseded on 2026-12-19 by [grove.md](grove.md): hura keeps the features
+> taken here but drops T3 Code's look for its own.
+
 The desktop window takes the look and the layout of
 [T3 Code](https://github.com/pingdotgg/t3code), an MIT-licensed desktop for
 coding agents, and keeps the two things T3 Code does not have: a sandbox per

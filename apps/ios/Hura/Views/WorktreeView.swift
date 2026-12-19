@@ -409,7 +409,7 @@ struct WorktreeView: View {
         } actions: {
             if session?.isChat == true {
                 Button("New Conversation", glyph: .newConversation) { newConversation() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.borderedProminent).foregroundStyle(Color.accentInk)
             } else {
                 Button("New Agent", glyph: .agent) { newAgent() }
                     .buttonStyle(.borderedProminent)

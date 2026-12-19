@@ -87,7 +87,7 @@ struct EventsPane: View {
                 Button("Allow", systemImage: "checkmark") { asking = Asking(kind: .allow, endpoint: g.endpoint, requests: g.requests) }.tint(Color.ok)
             }
             if g.denied > 0, !s.whole, g.requests.isEmpty, s.watch == nil {
-                Button("Paths", systemImage: "point.topleft.down.to.point.bottomright.curvepath") { watch(g.endpoint) }.tint(Color.accentColor)
+                Button("Paths", systemImage: "point.topleft.down.to.point.bottomright.curvepath") { watch(g.endpoint) }.tint(Color.accentFill)
             }
             if s.open, !s.denied {
                 Button("Block", systemImage: "nosign") { asking = Asking(kind: .block, endpoint: g.endpoint, requests: []) }.tint(Color.bad)

@@ -902,7 +902,7 @@ private struct Round: View {
     var body: some View {
         Image(systemName: symbol)
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.white)
+            .foregroundStyle(Color.accentInk)
             .frame(width: 32, height: 32)
             .background(fill, in: Circle())
             .opacity(dim ? 0.4 : 1)
