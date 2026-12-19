@@ -25,7 +25,6 @@ import {
   Busy,
   Disclosure,
   Edit,
-  Heads,
   Integrations,
   Model,
   Plus,
@@ -45,7 +44,6 @@ import {
   Tracker,
   Unsandboxed,
 } from "./icons";
-import type { Facts } from "./gen/Facts";
 import type { Interface } from "./gen/Interface";
 import type { NewOptions } from "./gen/NewOptions";
 import type { Picked } from "./gen/Picked";
@@ -225,7 +223,6 @@ function Form({
   const picker = useRef<HTMLInputElement>(null);
   // A sandbox unless this server allows otherwise and you say so.
   const [worktree, setWorktree] = useState(false);
-  const [facts, setFacts] = useState<Facts | null>(null);
   const [busy, setBusy] = useState(false);
   // Now, once the server's queue has room, or at a time. The time is this
   // machine's, in the form a datetime input gives it, and goes to the server
@@ -304,7 +301,6 @@ function Form({
       .inspect(server, project.path, fromPull?.pull.base ?? null)
       .then((picked: Picked) => {
         if (!live) return;
-        setFacts(picked.facts);
         setToolchains(own.toolchains ?? picked.facts.toolchains);
         // The base and the credentials are settled above, with the options.
         setPicked(picked);
@@ -754,12 +750,10 @@ function Form({
           </label>
         </div>
         </div>
-        {(error ?? loadError) ? (
+        {(error ?? loadError) && (
           <p className="draft-status error" title={error ?? loadError ?? undefined}>
             {error ?? loadError}
           </p>
-        ) : (
-          facts && <Drift facts={facts} />
         )}
         {options && !worktree && (
           <Extras
@@ -1079,27 +1073,4 @@ function ticketOf(task: Task) {
     url: task.url,
     repo: task.repo,
   };
-}
-
-/// What stays behind on the server's checkout.
-///
-/// The sandbox clones `origin`, so uncommitted work and unpushed commits are
-/// not coming with it. Worth saying before the session starts rather than after
-/// the agent has failed to find them.
-function Drift({ facts }: { facts: Facts }) {
-  const bits: string[] = [];
-  if (facts.uncommitted > 0) bits.push(`${facts.uncommitted} uncommitted`);
-  if (facts.unpushed) bits.push(`${facts.unpushed} unpushed`);
-  if (!facts.base_on_remote) bits.push("branch not pushed");
-  if (bits.length === 0) return null;
-  return (
-    // A line of the card of its own, and none when there is nothing to say;
-    // the tooltip says why it matters.
-    <p className="draft-status">
-      <span className="drift" title={`${bits.join(", ")}: the sandbox clones the remote, so this stays behind on the server's checkout`}>
-        <Heads />
-        <span>{bits.join(" · ")} — stays behind on the server's checkout</span>
-      </span>
-    </p>
-  );
 }

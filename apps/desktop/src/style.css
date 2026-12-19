@@ -3272,9 +3272,6 @@ img.zoomable { cursor: zoom-in; }
 .pill.held:hover { color: var(--dim); }
 .pill.held .local { color: var(--dimmer); }
 
-.drift { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--warn); cursor: help; }
-.drift .lucide { flex: none; }
-.drift > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pill:focus-visible, .update-badge:focus-visible { outline: 3px solid var(--ring); outline-offset: 0; }
 
 /* ------------------------------------------------------------------------- */
@@ -4766,7 +4763,7 @@ p.chat-quiet { margin: 0; font-size: 12px; }
   font: inherit;
 }
 .draft-field input::placeholder { color: var(--dim); }
-/* What the checkout said, or what went wrong, as a line of the card. */
+/* What went wrong, as a line of the card. */
 .draft-status { margin: 0; padding: 9px 12px 9px 120px; color: var(--dim); font-size: 12px; }
 .draft-status.error { color: var(--bad); }
 /* Toolchains, credentials, skills, MCP: a row each, its name where the
