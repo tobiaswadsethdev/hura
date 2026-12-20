@@ -12,18 +12,15 @@ struct CardAction: Identifiable {
 }
 
 extension View {
-    /// Swipe actions in the card's own shape. The system's are full-height
-    /// slabs against the screen's edge, which on a list of inset, rounded
-    /// cards stick out past the card above and below and leave a strip of
-    /// canvas between the card and the first button. These are cards
-    /// themselves: the row's height, its radius, beside it with the same gap
-    /// the cards have between them, in a tint of their colour.
-    ///
-    /// A full swipe runs the first action on that edge, as the system's does,
-    /// unless `fullSwipe` is off for an action that should not happen by
-    /// accident.
+    /// Swipe actions as iOS 26's Messages draws them: the row lifts into a
+    /// rounded card that follows the finger, and the actions are circles of
+    /// their colour with a glyph, the first at the screen's edge, each
+    /// growing from a dot as its room is uncovered. A full swipe stretches
+    /// the first into a capsule across the whole gap, the rest folding away,
+    /// and runs it when let go, unless `fullSwipe` is off for an action that
+    /// should not happen by accident. `radius` is the lifted card's.
     func cardSwipe(leading: [CardAction] = [], trailing: [CardAction] = [],
-                   fullSwipe: Bool = true, radius: CGFloat = Radius.card) -> some View {
+                   fullSwipe: Bool = true, radius: CGFloat = 20) -> some View {
         modifier(CardSwipe(leading: leading, trailing: trailing, fullSwipe: fullSwipe, radius: radius))
     }
 }
@@ -50,18 +47,32 @@ private struct CardSwipe: ViewModifier {
     @State private var size: CGSize = .zero
     @State private var armed = false
 
-    private static let width: CGFloat = 68
-    private static let gap: CGFloat = 6
+    /// A circle, at most; a short row takes a smaller one.
+    private static let circle: CGFloat = 44
+    private static let gap: CGFloat = 8
+    /// Between the outermost circle and the screen's edge.
+    private static let margin: CGFloat = 10
 
+    private var diameter: CGFloat { min(Self.circle, max(size.height - 12, 28)) }
+
+    /// How far a side opens to show its circles.
     private func reveal(_ count: Int) -> CGFloat {
-        CGFloat(count) * (Self.width + Self.gap)
+        count == 0 ? 0 : CGFloat(count) * (diameter + Self.gap) + Self.margin
     }
 
     /// Past this the first action runs when let go.
     private var fullAt: CGFloat { max(size.width * 0.6, reveal(2) + 40) }
 
     func body(content: Content) -> some View {
+        // The row lifts into a card in the first few points of the swipe,
+        // and goes back to the canvas as it closes.
+        let lift = min(abs(offset) / 24, 1)
         content
+            .background {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(Color.surface2)
+                    .opacity(lift)
+            }
             .background {
                 GeometryReader { g in
                     Color.clear
@@ -99,46 +110,47 @@ private struct CardSwipe: ViewModifier {
         if !actions.isEmpty {
             let shown = edge == .leading ? max(offset, 0) : max(-offset, 0)
             let full = armed && (edge == .leading ? offset > 0 : offset < 0)
-            // Short rows, a queued session or a shelf's, have room for the
-            // symbol alone.
-            let roomy = size.height >= 52
-            // Each button keeps a gap on the card's side of it. Past what they
-            // need the first takes the extra, so it grows with the finger
-            // rather than sit still and then leap; in a full swipe it takes
-            // the whole way and the rest, gaps and all, fold to nothing, so
-            // the row is never wider than what is shown and nothing is cut.
-            let first = max(shown - reveal(actions.count) + Self.width, Self.width)
-            HStack(spacing: 0) {
+            // Laid out from the screen's edge inward: the first action at the
+            // edge, as the system's are.
+            let outward: Alignment = edge == .leading ? .leading : .trailing
+            ZStack(alignment: outward) {
                 ForEach(Array(actions.enumerated()), id: \.element.id) { i, a in
+                    let width = full ? (i == 0 ? max(shown - Self.margin - Self.gap, diameter) : diameter) : diameter
                     Button {
                         close()
                         a.run()
                     } label: {
-                        VStack(spacing: 3) {
-                            Image(systemName: a.systemImage).font(.body.weight(.semibold))
-                            if roomy {
-                                Text(a.label).font(.caption2.weight(.semibold)).lineLimit(1)
-                            }
-                        }
-                        .foregroundStyle(a.tint)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(a.tint.opacity(full && i == 0 ? 0.3 : 0.16),
-                                    in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                            .strokeBorder(a.tint.opacity(0.35), lineWidth: 1))
+                        Image(systemName: a.systemImage)
+                            .font(.system(size: diameter * 0.4, weight: .semibold))
+                            // The canvas's colour: dark on Grove's light
+                            // tints in dark mode, light on its deep ones in
+                            // light mode, where white was faint on the greens.
+                            .foregroundStyle(Color.canvas)
+                            .frame(width: diameter, height: diameter)
+                            // Stretched, the glyph rides the capsule's end
+                            // nearest the row, as Messages' does.
+                            .frame(width: width, alignment: edge == .leading ? .trailing : .leading)
+                            .background(a.tint, in: Capsule())
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(a.label)
-                    .frame(width: full ? (i == 0 ? max(shown - Self.gap, 0) : 0) : (i == 0 ? first : Self.width))
-                    .padding(edge == .leading ? .trailing : .leading, full && i != 0 ? 0 : Self.gap)
-                    .opacity(full && i != 0 ? 0 : 1)
+                    .scaleEffect(full ? (i == 0 ? 1 : 0.01) : grown(i, shown: shown))
+                    .opacity(full ? (i == 0 ? 1 : 0) : min(grown(i, shown: shown) * 1.6, 1))
+                    .offset(x: (Self.margin + CGFloat(i) * (diameter + Self.gap)) * (edge == .leading ? 1 : -1))
                 }
             }
-            .frame(width: max(shown, 0), alignment: edge == .leading ? .trailing : .leading)
+            .frame(width: max(shown, 0), height: size.height, alignment: outward)
             .clipped()
-            .frame(height: size.height)
-            .animation(.snappy(duration: 0.2), value: full)
+            .animation(.spring(response: 0.32, dampingFraction: 0.78), value: full)
         }
+    }
+
+    /// How far the `i`th circle from the edge has grown: a dot as its room
+    /// starts to show, whole once all of it has.
+    private func grown(_ i: Int, shown: CGFloat) -> CGFloat {
+        let from = Self.margin + CGFloat(i) * (diameter + Self.gap)
+        return min(max((shown - from) / (diameter + Self.gap), 0), 1)
     }
 
     /// Before iOS 18 a drag on the row and the list's scroll both run; from
