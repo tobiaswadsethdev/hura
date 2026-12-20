@@ -85,6 +85,7 @@ export function NewWorktreeDraft({
   onProject,
   from,
   fromPull,
+  prompt,
   onClose,
   onCreated,
   onQueued,
@@ -109,6 +110,8 @@ export function NewWorktreeDraft({
   from?: Task | null;
   /// Or the pull request, and whether it is to be worked on or reviewed.
   fromPull?: { pull: PullRequest; mode: PullStart } | null;
+  /// Or what to ask, typed in the command palette.
+  prompt?: string;
   /// Leave the draft: Escape in an empty box.
   onClose: () => void;
   onCreated: (name: string) => void;
@@ -143,6 +146,7 @@ export function NewWorktreeDraft({
         onProject={onProject}
         from={from ?? null}
         fromPull={fromPull ?? null}
+        prompt={prompt ?? ""}
         options={options}
         loadError={error}
         onClose={onClose}
@@ -164,6 +168,7 @@ function Form({
   project,
   from,
   fromPull,
+  prompt,
   options,
   loadError,
   onClose,
@@ -180,6 +185,7 @@ function Form({
   canRepeat: boolean;
   from: Task | null;
   fromPull: { pull: PullRequest; mode: PullStart } | null;
+  prompt: string;
   /// Null until the server has answered; the server's choices wait for it.
   options: NewOptions | null;
   loadError: string | null;
@@ -196,7 +202,7 @@ function Form({
       ? `${from.key}: ${from.title}\n\n${from.url}`
       : fromPull
         ? pullTask(fromPull.pull, fromPull.mode)
-        : "",
+        : prompt,
   );
   // A name as a person writes one. The server makes the slug the sandbox and
   // the branch are keyed by from it, so a ticket's is its key and summary.
