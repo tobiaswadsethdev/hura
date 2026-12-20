@@ -46,6 +46,12 @@ private struct CardSwipe: ViewModifier {
     @State private var horizontal: Bool?
     @State private var size: CGSize = .zero
     @State private var armed = false
+    /// A finger on it: the row follows it exactly. Off it, every move of
+    /// the row -- back home, open, closed by another -- is a spring, set on
+    /// the view rather than by `withAnimation`, which a change made from the
+    /// UIKit pan's callback did not carry: the row landed at once while the
+    /// buttons behind it were still moving.
+    @State private var dragging = false
 
     /// A circle, at most; a short row takes a smaller one.
     private static let circle: CGFloat = 44
@@ -61,7 +67,7 @@ private struct CardSwipe: ViewModifier {
     }
 
     /// Past this the first action runs when let go.
-    private var fullAt: CGFloat { max(size.width * 0.6, reveal(2) + 40) }
+    private var fullAt: CGFloat { max(size.width * 0.5, reveal(2) + 40) }
 
     func body(content: Content) -> some View {
         // The row lifts into a card in the first few points of the swipe,
@@ -89,6 +95,7 @@ private struct CardSwipe: ViewModifier {
             .offset(x: offset)
             .background(alignment: .leading) { buttons(leading, edge: .leading) }
             .background(alignment: .trailing) { buttons(trailing, edge: .trailing) }
+            .animation(dragging ? nil : .snappy(duration: 0.28), value: offset)
             .modifier(Pan(changed: dragged, ended: letGo, legacy: drag))
             .sensoryFeedback(.impact(weight: .medium), trigger: armed) { _, now in now }
             .onChange(of: OpenCard.shared.id) { _, open in
@@ -110,47 +117,51 @@ private struct CardSwipe: ViewModifier {
         if !actions.isEmpty {
             let shown = edge == .leading ? max(offset, 0) : max(-offset, 0)
             let full = armed && (edge == .leading ? offset > 0 : offset < 0)
-            // Laid out from the screen's edge inward: the first action at the
-            // edge, as the system's are.
+            let d = diameter
+            // Past where the side rests open, the edge action stretches by
+            // as much again, the others riding inward beside it, so the gap
+            // is always filled, as Messages' is.
+            let extra = max(shown - reveal(actions.count), 0)
             let outward: Alignment = edge == .leading ? .leading : .trailing
             ZStack(alignment: outward) {
                 ForEach(Array(actions.enumerated()), id: \.element.id) { i, a in
-                    let width = full ? (i == 0 ? max(shown - Self.margin - Self.gap, diameter) : diameter) : diameter
+                    // From the screen's edge to where this one starts.
+                    let start = Self.margin + (i == 0 ? 0 : CGFloat(i) * (d + Self.gap) + extra)
+                    // As wide as the room it has uncovered, up to a circle:
+                    // it grows from nothing inside the gap, never under the
+                    // row.
+                    let room = min(max(shown - Self.gap - start, 0), d)
+                    let width = full
+                        ? (i == 0 ? max(shown - Self.margin - Self.gap, d) : 0)
+                        : (i == 0 ? room + extra : room)
+                    let height = full ? (i == 0 ? d : 0) : room
                     Button {
                         close()
                         a.run()
                     } label: {
                         Image(systemName: a.systemImage)
-                            .font(.system(size: diameter * 0.4, weight: .semibold))
+                            .font(.system(size: max(height, 1) * 0.4, weight: .semibold))
                             // The canvas's colour: dark on Grove's light
                             // tints in dark mode, light on its deep ones in
                             // light mode, where white was faint on the greens.
                             .foregroundStyle(Color.canvas)
-                            .frame(width: diameter, height: diameter)
+                            .opacity(height > d * 0.5 ? 1 : 0)
+                            .frame(width: height, height: height)
                             // Stretched, the glyph rides the capsule's end
-                            // nearest the row, as Messages' does.
-                            .frame(width: width, alignment: edge == .leading ? .trailing : .leading)
+                            // nearest the row.
+                            .frame(width: width, height: height, alignment: edge == .leading ? .trailing : .leading)
                             .background(a.tint, in: Capsule())
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(a.label)
-                    .scaleEffect(full ? (i == 0 ? 1 : 0.01) : grown(i, shown: shown))
-                    .opacity(full ? (i == 0 ? 1 : 0) : min(grown(i, shown: shown) * 1.6, 1))
-                    .offset(x: (Self.margin + CGFloat(i) * (diameter + Self.gap)) * (edge == .leading ? 1 : -1))
+                    .padding(edge == .leading ? .leading : .trailing, full && i != 0 ? Self.margin : start)
                 }
             }
             .frame(width: max(shown, 0), height: size.height, alignment: outward)
             .clipped()
-            .animation(.spring(response: 0.32, dampingFraction: 0.78), value: full)
+            .animation(.spring(response: 0.3, dampingFraction: 0.8), value: full)
         }
-    }
-
-    /// How far the `i`th circle from the edge has grown: a dot as its room
-    /// starts to show, whole once all of it has.
-    private func grown(_ i: Int, shown: CGFloat) -> CGFloat {
-        let from = Self.margin + CGFloat(i) * (diameter + Self.gap)
-        return min(max((shown - from) / (diameter + Self.gap), 0), 1)
     }
 
     /// Before iOS 18 a drag on the row and the list's scroll both run; from
@@ -174,6 +185,7 @@ private struct CardSwipe: ViewModifier {
     }
 
     private func dragged(_ width: CGFloat) {
+        dragging = true
         if OpenCard.shared.id != id { OpenCard.shared.id = id }
         var x = start + width
         if x > 0, leading.isEmpty { x = 0 }
@@ -193,13 +205,21 @@ private struct CardSwipe: ViewModifier {
         let side = offset > 0 ? leading : trailing
         if armed, let first = side.first {
             armed = false
-            close()
-            first.run()
+            start = 0
+            if OpenCard.shared.id == id { OpenCard.shared.id = nil }
+            dragging = false
+            offset = 0
+            // Once the row is home, so a dialog does not open over it moving.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(280))
+                first.run()
+            }
             return
         }
         let flung = start + predicted
         let limit = reveal(side.count)
         let open = !side.isEmpty && abs(flung) > limit / 2 && (flung > 0) == (offset > 0)
+        dragging = false
         withAnimation(.snappy(duration: 0.25)) {
             offset = open ? limit * (offset > 0 ? 1 : -1) : 0
         }
@@ -209,6 +229,7 @@ private struct CardSwipe: ViewModifier {
 
     private func close() {
         armed = false
+        dragging = false
         withAnimation(.snappy(duration: 0.25)) { offset = 0 }
         start = 0
         if OpenCard.shared.id == id { OpenCard.shared.id = nil }
