@@ -387,7 +387,7 @@ struct ServerView: View {
                 // the worktrees in none.
                 ForEach(arranged.groups) { group($0, in: project.name, among: worktrees) }
                 ForEach(arranged.rest) { card($0) }
-                    .onMove { reorder(worktrees, moving: arranged.rest, from: $0, to: $1) }
+                    .onMove(perform: editMode.isEditing ? { reorder(worktrees, moving: arranged.rest, from: $0, to: $1) } : nil)
                 ForEach(waiting) { waitingRow($0) }
             }
         }
@@ -415,7 +415,7 @@ struct ServerView: View {
                         .canvasRow(.inGroup)
                 }
                 ForEach(g.rows) { card($0, fit: .inGroup) }
-                    .onMove { reorder(worktrees, moving: g.rows, from: $0, to: $1) }
+                    .onMove(perform: editMode.isEditing ? { reorder(worktrees, moving: g.rows, from: $0, to: $1) } : nil)
             }
         }
     }
@@ -429,7 +429,7 @@ struct ServerView: View {
             Section {
                 ShelfHead(label: "Chats").canvasRow(.head)
                 ForEach(chats) { card($0) }
-                    .onMove { reorder(chats, moving: chats, from: $0, to: $1) }
+                    .onMove(perform: editMode.isEditing ? { reorder(chats, moving: chats, from: $0, to: $1) } : nil)
                 ForEach(waiting) { waitingRow($0) }
             }
         }
@@ -445,7 +445,7 @@ struct ServerView: View {
             Section {
                 ShelfHead(label: server.projects.isEmpty ? "Sessions" : "Not in a project").canvasRow(.head)
                 ForEach(unfiled) { card($0) }
-                    .onMove { reorder(unfiled, moving: unfiled, from: $0, to: $1) }
+                    .onMove(perform: editMode.isEditing ? { reorder(unfiled, moving: unfiled, from: $0, to: $1) } : nil)
                 ForEach(waiting) { waitingRow($0) }
             }
         }
