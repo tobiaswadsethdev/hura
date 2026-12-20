@@ -558,12 +558,9 @@ struct ServerView: View {
             // draws no chevron, and the whole row is still what is tapped.
             .background { NavigationLink(value: Route.session(serverID: server.id, name: s.name)) { EmptyView() }.opacity(0) }
             .cardSwipe(
-                // Settle at the edge, so a full swipe settles; pin beside the row.
+                // A full swipe settles; pinning is in the row's menu.
                 leading: [
                     CardAction(label: "Settle", systemImage: "checkmark.circle", tint: .ok) { change(s.name, .settle) },
-                    t.pinned
-                        ? CardAction(label: "Unpin", systemImage: "pin.slash") { change(s.name, .unpin) }
-                        : CardAction(label: "Pin", systemImage: "pin") { change(s.name, .pin) },
                 ],
                 trailing: [
                     // Asks first, in the dialog on the row below.
