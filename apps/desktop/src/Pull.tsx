@@ -34,6 +34,7 @@ import { FileIcon, Folder } from "./fileIcons";
 import type { FileDiff } from "./gen/FileDiff";
 import type { Project } from "./gen/Project";
 import type { PullCheck } from "./gen/PullCheck";
+import type { PullCheckRun } from "./gen/PullCheckRun";
 import type { PullCommit } from "./gen/PullCommit";
 import type { PullDetail } from "./gen/PullDetail";
 import type { PullFile } from "./gen/PullFile";
@@ -680,7 +681,7 @@ export function PullPanel({
                 <Empty icon={Passing} note={d.kind === "azure-dev-ops" ? "No policy or status says anything" : "None ran"} />
               ) : (
                 <section className="page-card">
-                  <CheckGroups checks={d.checks} />
+                  <CheckGroups detail={d} />
                 </section>
               )}
             </div>
@@ -1140,7 +1141,7 @@ function MergeCard({
           {d.checks.length === 0 ? (
             <Nobody>{d.kind === "azure-dev-ops" ? "No policy or status says anything" : "None ran"}</Nobody>
           ) : (
-            <CheckGroups checks={d.checks} />
+            <CheckGroups detail={d} />
           )}
         </div>
       )}
@@ -1173,12 +1174,12 @@ const CHECK_GROUPS: { state: PullCheck["state"][]; say: (n: number) => string }[
 
 /// The checks by how they came out, failing first: that is what the list is
 /// read for. Each group folds.
-function CheckGroups({ checks }: { checks: PullCheck[] }) {
+function CheckGroups({ detail: d }: { detail: PullDetail }) {
   const [shut, setShut] = useState<Set<number>>(new Set());
   return (
     <div className="check-groups">
       {CHECK_GROUPS.map((g, i) => {
-        const these = checks.filter((c) => g.state.includes(c.state));
+        const these = d.checks.filter((c) => g.state.includes(c.state));
         if (these.length === 0) return null;
         const open = !shut.has(i);
         return (
@@ -1201,7 +1202,7 @@ function CheckGroups({ checks }: { checks: PullCheck[] }) {
             {open && (
               <ul className="pull-checks">
                 {these.map((c, j) => (
-                  <CheckRow key={`${c.name}:${j}`} check={c} />
+                  <CheckRow key={`${c.name}:${j}`} check={c} detail={d} />
                 ))}
               </ul>
             )}
@@ -1212,16 +1213,34 @@ function CheckGroups({ checks }: { checks: PullCheck[] }) {
   );
 }
 
-function CheckRow({ check: c }: { check: PullCheck }) {
-  const Mark = c.state === "passing" ? Passing : c.state === "failing" ? Failing : c.state === "pending" ? Pending : Minus;
-  const tone = c.state === "passing" ? "ok" : c.state === "failing" ? "bad" : c.state === "pending" ? "running" : "";
-  return (
-    <li>
-      <Mark className={`inbox-checks ${tone}`} aria-label={c.state} />
+function CheckMark({ state }: { state: PullCheck["state"] }) {
+  const Mark = state === "passing" ? Passing : state === "failing" ? Failing : state === "pending" ? Pending : Minus;
+  const tone = state === "passing" ? "ok" : state === "failing" ? "bad" : state === "pending" ? "running" : "";
+  return <Mark className={`inbox-checks ${tone}`} aria-label={state} />;
+}
+
+/// A check, and for a GitHub check run, its steps a click away.
+function CheckRow({ check: c, detail: d }: { check: PullCheck; detail: PullDetail }) {
+  const [open, setOpen] = useState(false);
+  const said = (
+    <>
+      <CheckMark state={c.state} />
       <span className="pull-check-name" title={c.name}>
         {c.name}
       </span>
       {c.detail && <span className="hint pull-check-detail">{c.detail}</span>}
+    </>
+  );
+  return (
+    <li>
+      {c.run ? (
+        <button className="pull-check-open" aria-expanded={open} title="Show Its Steps" onClick={() => setOpen((o) => !o)}>
+          {said}
+          <Chevron open={open} />
+        </button>
+      ) : (
+        said
+      )}
       <span className="pull-check-end">
         {c.required && <span className="tag">Required</span>}
         {c.url && (
@@ -1230,8 +1249,66 @@ function CheckRow({ check: c }: { check: PullCheck }) {
           </button>
         )}
       </span>
+      {open && c.run && <CheckSteps tracker={d.tracker} id={d.id} run={c.run} />}
     </li>
   );
+}
+
+/// How often a running check's steps are asked for again.
+const CHECK_POLL_MS = 5000;
+
+/// A check run's steps, read when it is opened and again while it runs.
+function CheckSteps({ tracker, id, run }: { tracker: string; id: string; run: string }) {
+  const [got, setGot] = useState<PullCheckRun | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    let again: ReturnType<typeof setTimeout> | undefined;
+    const ask = () =>
+      api.pullCheck(tracker, id, run).then(
+        (r) => {
+          if (!live) return;
+          setGot(r);
+          setError(null);
+          if (r.state === "pending") again = setTimeout(ask, CHECK_POLL_MS);
+        },
+        (e) => live && setError(messageOf(e)),
+      );
+    ask();
+    return () => {
+      live = false;
+      clearTimeout(again);
+    };
+  }, [tracker, id, run]);
+  let body;
+  if (error && !got) body = <p className="error">{error}</p>;
+  else if (!got) body = <Waiting size="row" />;
+  else if (got.steps.length === 0)
+    body = <p className="hint pull-check-summary">{got.note ?? got.summary ?? "It has no steps; its page says more"}</p>;
+  else
+    body = (
+      <ol className="pull-check-steps">
+        {got.steps.map((s) => (
+          <li key={s.number}>
+            <CheckMark state={s.state} />
+            <span className="pull-check-name" title={s.name}>
+              {s.name}
+            </span>
+            <span className="hint pull-check-took">{took(s.started, s.completed)}</span>
+          </li>
+        ))}
+      </ol>
+    );
+  return <div className="pull-check-more">{body}</div>;
+}
+
+/// How long a step took, `4s` or `1m 12s`; nothing until it is done.
+function took(started: string | null, completed: string | null): string {
+  const from = when(started);
+  const to = when(completed);
+  if (from === null || to === null) return "";
+  const s = Math.max(0, Math.round((to - from) / 1000));
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
 }
 
 /// Who has been asked, and what each said: a mark at the line's end, as

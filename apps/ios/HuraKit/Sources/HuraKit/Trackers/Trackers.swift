@@ -605,6 +605,31 @@ public struct PullCheck: Decodable, Equatable, Sendable {
     public var url: String?
     public var detail: String?
     public var required: Bool
+    /// What `TrackerCore.pullCheck` reads its steps from: a GitHub check run,
+    /// or an Azure Pipelines build a GitHub status links to.
+    public var run: String?
+}
+
+/// One check run as it stands now, and its steps (`PullCheckRun`).
+public struct PullCheckRun: Decodable, Equatable, Sendable {
+    public var state: String
+    public var started: String?
+    public var completed: String?
+    public var summary: String?
+    /// An Actions job's steps, in order, or an Azure Pipelines job's tasks.
+    /// Other apps' check runs have none.
+    public var steps: [PullCheckStep]
+    /// Why there are no steps when there could have been: an Azure Pipelines
+    /// build with no Azure DevOps tracker to read it with, or one that failed.
+    public var note: String?
+}
+
+public struct PullCheckStep: Decodable, Equatable, Sendable {
+    public var number: Int
+    public var name: String
+    public var state: String
+    public var started: String?
+    public var completed: String?
 }
 
 public struct PullReviewer: Decodable, Equatable, Sendable {
@@ -859,6 +884,12 @@ extension TrackerCore {
 
     public static func pull(_ t: StoredTracker, repo: String, id: String) async throws -> PullDetail {
         try decode(try await call("pull", ["tracker": .string(t.source.name), "repo": .string(repo), "id": .string(id)]), as: PullDetail.self)
+    }
+
+    /// One of its checks, by its `run`, and that run's steps: GitHub only.
+    public static func pullCheck(_ t: StoredTracker, id: String, run: String) async throws -> PullCheckRun {
+        try decode(try await call("pull_check", ["tracker": .string(t.source.name), "id": .string(id), "run": .string(run)]),
+                   as: PullCheckRun.self)
     }
 
     public static func pullFiles(_ t: StoredTracker, repo: String, id: String) async throws -> PullFiles {

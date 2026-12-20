@@ -1077,9 +1077,10 @@ def pull_detail(n):
             "author": me if mine else sam, "branch": p["branch"], "base": "main", "created": iso(40), "updated": p["updated"],
             "body": "Rounds the total once, after tax, instead of each line before it.\n\n- `cart.total()` sums unrounded lines\n- tests for 7 × $0.33 with 25% VAT\n\n```ts\n// Was: every line rounded on its own.\nexport function total(lines: number[], tax = 0.25): number {\n  const sum = lines.reduce((a, b) => a + b, 0);\n  return round(sum * (1 + tax));\n}\n```",
             "additions": 48, "deletions": 12, "changed_files": 6,
-            "checks": [{"name": "build", "state": "passing", "url": None, "detail": None, "required": True},
-                       {"name": "test (ubuntu)", "state": p["checks"], "url": None, "detail": None, "required": True},
-                       {"name": "lint", "state": "skipped", "url": None, "detail": None, "required": False}],
+            "checks": [{"name": "CI / build", "state": "passing", "url": None, "detail": None, "required": True, "run": "CR_build"},
+                       {"name": "CI / test (ubuntu)", "state": p["checks"], "url": None, "detail": None, "required": True,
+                        "run": f"CR_test_{p['checks']}"},
+                       {"name": "lint", "state": "skipped", "url": None, "detail": None, "required": False, "run": None}],
             "reviewers": [{"who": sam if mine else me, "verdict": p["review"] or "pending", "required": True, "group": False},
                           {"who": alex, "verdict": "approved", "required": False, "group": False},
                           {"who": {"name": "payments-team", "me": False}, "verdict": "commented", "required": False, "group": True}],
@@ -1116,6 +1117,21 @@ pull_commits = [
      "url": "https://github.com/acme/storefront/commit/" + "2" * 40},
     {"sha": "3" * 40, "title": "Review: round with Math.round, not toFixed", "body": "", "author": "tobias", "avatar": me["avatar"], "at": iso(4),
      "url": "https://github.com/acme/storefront/commit/" + "3" * 40}]
+def pull_check(run):
+    """A check run's steps: the last of them going the way its check did."""
+    how = run.rsplit("_", 1)[-1] if run.startswith("CR_test_") else "passing"
+    names = ["Set up job", "Check out", "Install dependencies", "Run tests", "Post Check out", "Complete job"]
+    steps = []
+    for i, name in enumerate(names):
+        state = "passing"
+        if name == "Run tests" and how != "passing": state = how
+        elif i > 3 and how != "passing": state = "pending" if how == "pending" else "skipped"
+        done = state not in ("pending",)
+        steps.append({"number": i + 1, "name": name, "state": state,
+                      "started": f"2026-12-20T10:00:{i * 7:02d}Z", "completed": f"2026-12-20T10:00:{i * 7 + 4 + i:02d}Z" if done else None})
+    return {"state": how, "started": "2026-12-20T10:00:00Z", "completed": None if how == "pending" else "2026-12-20T10:00:50Z",
+            "summary": None, "steps": steps, "note": None}
+
 def pull_commit_files(first, last):
     """What a run of `pull_commits` changes, from the one before it: the pull
     request's files shared out among them."""
@@ -1159,6 +1175,7 @@ def cloud(method, path, body):
         if op == "issue": return {"ok": issue(body.get("key"))}
         if op == "transitions": return {"ok": transitions}
         if op == "pull": return {"ok": pull_detail(body.get("id"))}
+        if op == "pull_check": return {"ok": pull_check(body.get("run", ""))}
         if op == "pull_files": return {"ok": pull_files}
         if op == "pull_file": return {"ok": pull_file((body.get("file") or {}))}
         if op == "pull_commits": return {"ok": pull_commits}

@@ -152,6 +152,10 @@ pub struct PullCheck {
     pub detail: Option<String>,
     /// Whether the pull request cannot merge without it.
     pub required: bool,
+    /// What [`pull_check`] reads its steps from: a GitHub check run's ID,
+    /// or the address of the Azure Pipelines build a GitHub commit status
+    /// links to. Nothing on Azure DevOps' own pull requests.
+    pub run: Option<String>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -164,6 +168,35 @@ pub enum PullCheckState {
     /// Ran and said neither yes nor no, or was cancelled.
     Neutral,
     Skipped,
+}
+
+/// One check run, as it stands now, and the steps it is made of.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullCheckRun {
+    pub state: PullCheckState,
+    pub started: Option<String>,
+    pub completed: Option<String>,
+    /// What it said about itself, Markdown, when it said anything.
+    pub summary: Option<String>,
+    /// An Actions job's steps, in order, or an Azure Pipelines job's tasks.
+    /// Other apps' check runs have none.
+    pub steps: Vec<PullCheckStep>,
+    /// Why there are no steps when there could have been: an Azure Pipelines
+    /// build with no Azure DevOps tracker to read it with, or one that could
+    /// not be read.
+    pub note: Option<String>,
+}
+
+/// One step of a check run.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullCheckStep {
+    pub number: u32,
+    pub name: String,
+    pub state: PullCheckState,
+    pub started: Option<String>,
+    pub completed: Option<String>,
 }
 
 /// Somebody asked to review it, or who did.
@@ -449,6 +482,60 @@ pub fn pull(stored: &Stored, repo: &str, id: &str) -> Result<PullDetail, String>
             }
             Ok(detail)
         }
+        Kind::Jira | Kind::Fizzy => unreachable!("connect refuses trackers without pull requests"),
+    }
+}
+
+/// One of a pull request's checks, by its [`PullCheck::run`], and its steps:
+/// asked for when the check is opened, and again while it runs.
+///
+/// A check that is an Azure Pipelines build -- the Azure Pipelines app's
+/// check runs on GitHub, which have no steps there, or a commit status
+/// linking to one -- has its steps read from Azure DevOps, with whichever of
+/// `others` is an Azure DevOps tracker for the build's organisation.
+pub fn pull_check(
+    stored: &Stored,
+    others: &[Stored],
+    id: &str,
+    run: &str,
+) -> Result<PullCheckRun, String> {
+    let (source, token) = connect(stored, id)?;
+    match source.kind {
+        Kind::GitHub => {
+            if let Some(build) = AzureBuild::parse(run) {
+                let mut found = PullCheckRun {
+                    state: PullCheckState::Neutral,
+                    started: None,
+                    completed: None,
+                    summary: None,
+                    steps: Vec::new(),
+                    note: None,
+                };
+                azure_build_steps(&mut found, &build, others, true);
+                return Ok(found);
+            }
+            let fine = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'=');
+            if run.is_empty() || run.len() > 100 || !run.bytes().all(fine) {
+                return Err(format!("`{run}` is not a check run"));
+            }
+            let data = graphql(source, token, GITHUB_CHECK_RUN, json!({ "id": run }))?;
+            let (mut found, details, name) = parse_github_check_run(&data)?;
+            if found.steps.is_empty()
+                && let Some(mut build) = details.as_deref().and_then(AzureBuild::parse)
+            {
+                // The Azure Pipelines app names a job's check run
+                // `pipeline (job)`, and links it to the whole build.
+                if build.job.is_none() {
+                    build.job_name = name
+                        .strip_suffix(')')
+                        .and_then(|n| n.split_once(" ("))
+                        .map(|(_, job)| job.to_string());
+                }
+                azure_build_steps(&mut found, &build, others, false);
+            }
+            Ok(found)
+        }
+        Kind::AzureDevOps => Err("azure devops checks have no steps to read here".into()),
         Kind::Jira | Kind::Fizzy => unreachable!("connect refuses trackers without pull requests"),
     }
 }
@@ -1778,13 +1865,23 @@ const GITHUB_PULL: &str = r#"query($owner: String!, $name: String!, $number: Int
       latestReviews(first: 30) { nodes { state author { login avatarUrl(size: 64) ... on User { name } } } }
       commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
         __typename
-        ... on CheckRun { name status conclusion detailsUrl isRequired(pullRequestNumber: $number) checkSuite { workflowRun { workflow { name } } } }
+        ... on CheckRun { id name status conclusion detailsUrl isRequired(pullRequestNumber: $number) checkSuite { workflowRun { workflow { name } } } }
         ... on StatusContext { context state targetUrl description isRequired(pullRequestNumber: $number) }
       } } } } } }
       comments(last: 100) { totalCount nodes { databaseId author { login avatarUrl(size: 64) ... on User { name } } body bodyHTML createdAt lastEditedAt viewerCanUpdate viewerCanDelete } }
       reviews(last: 100) { totalCount nodes { databaseId state body bodyHTML submittedAt lastEditedAt viewerCanUpdate author { login avatarUrl(size: 64) ... on User { name } } } }
       reviewThreads(last: 100) { totalCount nodes { id isResolved isOutdated path line originalLine viewerCanReply viewerCanResolve viewerCanUnresolve
         comments(first: 50) { nodes { databaseId author { login avatarUrl(size: 64) ... on User { name } } body bodyHTML createdAt lastEditedAt viewerCanUpdate viewerCanDelete } } } }
+    }
+  }
+}"#;
+
+/// One check run and its steps. A job has far fewer than a hundred.
+const GITHUB_CHECK_RUN: &str = r#"query($id: ID!) {
+  node(id: $id) {
+    ... on CheckRun {
+      name status conclusion startedAt completedAt summary detailsUrl
+      steps(first: 100) { nodes { number name status conclusion startedAt completedAt } }
     }
   }
 }"#;
@@ -2230,16 +2327,7 @@ fn github_check(c: &Value) -> Option<PullCheck> {
                 .and_then(|r| r.get("workflow"))
                 .map(|w| string(w, "name"))
                 .filter(|w| !w.is_empty());
-            let state = if string(c, "status") != "COMPLETED" {
-                PullCheckState::Pending
-            } else {
-                match string(c, "conclusion").as_str() {
-                    "SUCCESS" => PullCheckState::Passing,
-                    "SKIPPED" => PullCheckState::Skipped,
-                    "NEUTRAL" | "STALE" | "CANCELLED" => PullCheckState::Neutral,
-                    _ => PullCheckState::Failing,
-                }
-            };
+            let state = github_check_state(c);
             Some(PullCheck {
                 name: match workflow {
                     Some(w) => format!("{w} / {name}"),
@@ -2249,6 +2337,7 @@ fn github_check(c: &Value) -> Option<PullCheck> {
                 url: text_of(c, "detailsUrl"),
                 detail: None,
                 required,
+                run: text_of(c, "id"),
             })
         }
         "StatusContext" => Some(PullCheck {
@@ -2261,9 +2350,61 @@ fn github_check(c: &Value) -> Option<PullCheck> {
             url: text_of(c, "targetUrl"),
             detail: text_of(c, "description"),
             required,
+            // A status has no steps of its own; an Azure Pipelines build it
+            // links to has.
+            run: text_of(c, "targetUrl").filter(|u| AzureBuild::parse(u).is_some()),
         }),
         _ => None,
     }
+}
+
+/// How a check run or one of its steps went, by its `status` and
+/// `conclusion`.
+fn github_check_state(c: &Value) -> PullCheckState {
+    if string(c, "status") != "COMPLETED" {
+        return PullCheckState::Pending;
+    }
+    match string(c, "conclusion").as_str() {
+        "SUCCESS" => PullCheckState::Passing,
+        "SKIPPED" => PullCheckState::Skipped,
+        "NEUTRAL" | "STALE" | "CANCELLED" => PullCheckState::Neutral,
+        _ => PullCheckState::Failing,
+    }
+}
+
+/// The run, where its details are, which for an Azure Pipelines build is
+/// where its steps are, and its name.
+fn parse_github_check_run(data: &Value) -> Result<(PullCheckRun, Option<String>, String), String> {
+    let run = data
+        .get("node")
+        .filter(|n| n.get("status").is_some())
+        .ok_or("github has no such check run")?;
+    let steps = run
+        .get("steps")
+        .and_then(|s| s.get("nodes"))
+        .and_then(Value::as_array)
+        .map(|nodes| {
+            nodes
+                .iter()
+                .map(|s| PullCheckStep {
+                    number: u32_of(s, "number").unwrap_or(0),
+                    name: string(s, "name"),
+                    state: github_check_state(s),
+                    started: text_of(s, "startedAt"),
+                    completed: text_of(s, "completedAt"),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let found = PullCheckRun {
+        state: github_check_state(run),
+        started: text_of(run, "startedAt"),
+        completed: text_of(run, "completedAt"),
+        summary: text_of(run, "summary"),
+        steps,
+        note: None,
+    };
+    Ok((found, text_of(run, "detailsUrl"), string(run, "name")))
 }
 
 /// GitHub's comparison of the two commits, as a list of files.
@@ -2359,6 +2500,283 @@ fn github_parent(commit: &Value) -> Option<String> {
 const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 // ---------------------------------------------------------- Azure DevOps
+
+/// An Azure Pipelines build, by the address of its page:
+/// `https://dev.azure.com/{org}/{project}/_build/results?buildId=7`, or the
+/// same under `{org}.visualstudio.com`, with `jobId` (or `j`) when it is one
+/// of its jobs and `s` when it is one of its stages.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct AzureBuild {
+    org: String,
+    /// As the address has it, percent-encoded, since it goes back into one.
+    project: String,
+    build: u64,
+    job: Option<String>,
+    stage: Option<String>,
+    /// One of its jobs by name, when the address names none: what the Azure
+    /// Pipelines app's check run for a job calls it, its stage's name and
+    /// its own (`Build linux-x64 release`).
+    job_name: Option<String>,
+}
+
+impl AzureBuild {
+    fn parse(url: &str) -> Option<AzureBuild> {
+        let rest = url.strip_prefix("https://")?;
+        let (host, rest) = rest.split_once('/')?;
+        let host = host.to_ascii_lowercase();
+        let (org, rest) = match host.strip_suffix(".visualstudio.com") {
+            Some(org) => (org.to_string(), rest),
+            None if host == "dev.azure.com" => {
+                let (org, rest) = rest.split_once('/')?;
+                (org.to_string(), rest)
+            }
+            None => return None,
+        };
+        let (project, rest) = rest.split_once('/')?;
+        let (path, query) = rest.split_once('?')?;
+        if path.trim_end_matches('/') != "_build/results" {
+            return None;
+        }
+        let name_ok = |s: &str, extra: &[u8]| {
+            !s.is_empty()
+                && s.len() <= 256
+                && s.bytes().all(|b| {
+                    b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || extra.contains(&b)
+                })
+        };
+        if !name_ok(&org, b"") || !name_ok(project, b".~%") {
+            return None;
+        }
+        let param = |names: &[&str]| {
+            query
+                .split('&')
+                .filter_map(|p| p.split_once('='))
+                .find(|(k, _)| names.contains(k))
+                .map(|(_, v)| v.to_string())
+        };
+        let build = param(&["buildId"]).filter(|b| is_number(b))?.parse().ok()?;
+        Some(AzureBuild {
+            org,
+            project: project.to_string(),
+            build,
+            job: param(&["jobId", "j"]).filter(|j| is_guid(j)),
+            stage: param(&["s", "stageId"]).filter(|s| is_guid(s)),
+            job_name: None,
+        })
+    }
+}
+
+/// An Azure Pipelines build's steps, into `found`: a job's tasks, or the
+/// jobs of a stage or of the whole build. Read with an Azure DevOps tracker
+/// for its organisation, and the token goes to that organisation and nowhere
+/// else. Without one it is asked for with no token, which a public project
+/// answers; when that fails too, or it cannot be read, `found` says why
+/// instead.
+/// `own_state` takes the run's state from the timeline too, for a status,
+/// which says little about itself.
+fn azure_build_steps(
+    found: &mut PullCheckRun,
+    build: &AzureBuild,
+    others: &[Stored],
+    own_state: bool,
+) {
+    azure_build_steps_with(found, build, others, own_state, |url, auth| {
+        get(url, auth, &[])
+    });
+}
+
+/// [`azure_build_steps`], reading with `read(url, auth)`.
+fn azure_build_steps_with(
+    found: &mut PullCheckRun,
+    build: &AzureBuild,
+    others: &[Stored],
+    own_state: bool,
+    read: impl Fn(&str, &str) -> Result<Value, String>,
+) {
+    let tracker = others.iter().find(|t| {
+        t.source.kind == Kind::AzureDevOps
+            && t.source
+                .org
+                .as_deref()
+                .is_some_and(|o| o.eq_ignore_ascii_case(&build.org))
+            && t.token.as_deref().is_some_and(|t| !t.trim().is_empty())
+    });
+    let url = format!(
+        "https://dev.azure.com/{}/{}/_apis/build/builds/{}/timeline?api-version=7.1",
+        build.org, build.project, build.build
+    );
+    let auth = tracker
+        .and_then(|t| t.token.as_deref())
+        .map(azure_auth)
+        .unwrap_or_default();
+    let read = read(&url, &auth);
+    if tracker.is_none() && read.is_err() {
+        found.note = Some(format!(
+            "Its steps are in Azure DevOps. Add the {} organisation as a tracker to see them here.",
+            build.org
+        ));
+        return;
+    }
+    match read.and_then(|t| azure_timeline_steps(&t, build)) {
+        Ok((state, started, completed, steps)) => {
+            if own_state {
+                found.state = state;
+                found.started = started;
+                found.completed = completed;
+            }
+            found.steps = steps;
+        }
+        Err(e) => {
+            found.note = Some(format!(
+                "Its steps could not be read from Azure DevOps: {e}"
+            ))
+        }
+    }
+}
+
+type AzureTimeline = (
+    PullCheckState,
+    Option<String>,
+    Option<String>,
+    Vec<PullCheckStep>,
+);
+
+/// A build's timeline as steps: the tasks of `build.job`, or else the jobs
+/// under `build.stage` or the whole build, in the order the build runs them.
+fn azure_timeline_steps(timeline: &Value, build: &AzureBuild) -> Result<AzureTimeline, String> {
+    let records = timeline
+        .get("records")
+        .and_then(Value::as_array)
+        .ok_or("azure devops sent no timeline for the build")?;
+    let by_id: BTreeMap<String, &Value> = records
+        .iter()
+        .map(|r| (string(r, "id").to_ascii_lowercase(), r))
+        .collect();
+    let parent = |r: &Value| {
+        by_id
+            .get(&string(r, "parentId").to_ascii_lowercase())
+            .copied()
+    };
+    // Its place in the build: each ancestor's `order`, outermost first.
+    let place = |r: &Value| {
+        let mut orders = vec![r.get("order").and_then(Value::as_i64).unwrap_or(0)];
+        let mut at = parent(r);
+        while let Some(p) = at {
+            orders.push(p.get("order").and_then(Value::as_i64).unwrap_or(0));
+            at = parent(p);
+        }
+        orders.reverse();
+        orders
+    };
+    let under = |r: &Value, id: &str| {
+        let mut at = parent(r);
+        while let Some(p) = at {
+            if string(p, "id").eq_ignore_ascii_case(id) {
+                return true;
+            }
+            at = parent(p);
+        }
+        false
+    };
+    let of_type = |t: &'static str| records.iter().filter(move |r| string(r, "type") == t);
+    let ancestor = |r: &Value, of: &str| {
+        let mut at = parent(r);
+        while let Some(p) = at {
+            if string(p, "type") == of {
+                return Some(string(p, "name"));
+            }
+            at = parent(p);
+        }
+        None
+    };
+    // A job named the way its check run names it: by itself, or after its
+    // stage or its phase, with Azure DevOps' stray spaces taken out.
+    let named = build.job_name.as_deref().and_then(|wanted| {
+        let squeeze = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+        let wanted = squeeze(wanted);
+        of_type("Job").find(|j| {
+            let own = squeeze(&string(j, "name"));
+            own == wanted
+                || ["Stage", "Phase"].iter().any(|of| {
+                    ancestor(j, of).is_some_and(|a| squeeze(&format!("{a} {own}")) == wanted)
+                })
+        })
+    });
+    let job = build.job.clone().or_else(|| named.map(|j| string(j, "id")));
+    let (whole, mut parts): (Option<&Value>, Vec<&Value>) = match (&job, &build.stage) {
+        (Some(job), _) => {
+            let whole = by_id
+                .get(&job.to_ascii_lowercase())
+                .copied()
+                .ok_or("azure devops has no such job in the build")?;
+            (
+                Some(whole),
+                of_type("Task").filter(|r| under(r, job)).collect(),
+            )
+        }
+        (None, Some(stage)) => (
+            by_id.get(&stage.to_ascii_lowercase()).copied(),
+            of_type("Job").filter(|r| under(r, stage)).collect(),
+        ),
+        (None, None) => (None, of_type("Job").collect()),
+    };
+    parts.sort_by_key(|r| place(r));
+    // Jobs from more than one stage are named after theirs, as Azure DevOps
+    // names them on the build's page.
+    let stages = job.is_none() && build.stage.is_none() && of_type("Stage").count() > 1;
+    let steps: Vec<PullCheckStep> = parts
+        .iter()
+        .enumerate()
+        .map(|(i, r)| PullCheckStep {
+            number: i as u32 + 1,
+            name: match ancestor(r, "Stage").filter(|s| stages && !s.is_empty()) {
+                Some(stage) => format!("{stage} / {}", string(r, "name").trim()),
+                None => string(r, "name").trim().to_string(),
+            },
+            state: azure_record_state(r),
+            started: text_of(r, "startTime"),
+            completed: text_of(r, "finishTime"),
+        })
+        .collect();
+    let (state, started, completed) = match whole {
+        Some(w) => (
+            azure_record_state(w),
+            text_of(w, "startTime"),
+            text_of(w, "finishTime"),
+        ),
+        None => {
+            let states: Vec<_> = steps.iter().map(|s| s.state).collect();
+            let state = if states.contains(&PullCheckState::Pending) {
+                PullCheckState::Pending
+            } else if states.contains(&PullCheckState::Failing) {
+                PullCheckState::Failing
+            } else if states.contains(&PullCheckState::Passing) {
+                PullCheckState::Passing
+            } else {
+                PullCheckState::Neutral
+            };
+            let started = steps.iter().filter_map(|s| s.started.clone()).min();
+            let completed = (state != PullCheckState::Pending)
+                .then(|| steps.iter().filter_map(|s| s.completed.clone()).max())
+                .flatten();
+            (state, started, completed)
+        }
+    };
+    Ok((state, started, completed, steps))
+}
+
+/// How one of a timeline's records went, by its `state` and `result`.
+fn azure_record_state(r: &Value) -> PullCheckState {
+    if string(r, "state") != "completed" {
+        return PullCheckState::Pending;
+    }
+    match string(r, "result").as_str() {
+        "succeeded" | "succeededWithIssues" => PullCheckState::Passing,
+        "skipped" => PullCheckState::Skipped,
+        "canceled" | "abandoned" => PullCheckState::Neutral,
+        _ => PullCheckState::Failing,
+    }
+}
 
 /// Where one pull request lives on Azure DevOps: the organisation and project
 /// the tracker names, and the repository and project ids its own record
@@ -2944,6 +3362,7 @@ fn azure_evaluations(body: &Value, source: &Source) -> Vec<PullCheck> {
                     .get("isBlocking")
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
+                run: None,
             })
         })
         .collect()
@@ -2987,6 +3406,7 @@ fn azure_statuses(body: &Value) -> Vec<PullCheck> {
             url: text_of(s, "targetUrl"),
             detail: text_of(s, "description"),
             required: false,
+            run: None,
         };
         match newest.iter_mut().find(|(n, _, _)| *n == name) {
             Some(entry) if entry.1 < id => *entry = (name, id, check),
@@ -3181,7 +3601,7 @@ mod tests {
           { "state": "COMMENTED", "author": { "login": "copilot-pull-request-reviewer" } }
         ] },
         "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "contexts": { "nodes": [
-          { "__typename": "CheckRun", "name": "test", "status": "COMPLETED", "conclusion": "FAILURE",
+          { "__typename": "CheckRun", "id": "CR_kwDOtest", "name": "test", "status": "COMPLETED", "conclusion": "FAILURE",
             "detailsUrl": "https://github.com/o/r/actions/runs/1/job/2", "isRequired": true,
             "checkSuite": { "workflowRun": { "workflow": { "name": "CI" } } } },
           { "__typename": "CheckRun", "name": "lint", "status": "IN_PROGRESS", "conclusion": null,
@@ -3258,6 +3678,245 @@ mod tests {
         );
         assert!(d.checks[0].required);
         assert_eq!(d.checks[2].detail.as_deref(), Some("Deploy ready"));
+        let runs: Vec<_> = d.checks.iter().map(|c| c.run.as_deref()).collect();
+        assert_eq!(runs, [Some("CR_kwDOtest"), None, None]);
+    }
+
+    #[test]
+    fn a_github_check_run_is_its_steps_and_how_each_went() {
+        let data = json!({ "node": {
+            "status": "IN_PROGRESS", "conclusion": null,
+            "startedAt": "2026-12-20T10:00:00Z", "completedAt": null, "summary": "",
+            "steps": { "nodes": [
+              { "number": 1, "name": "Set up job", "status": "COMPLETED", "conclusion": "SUCCESS",
+                "startedAt": "2026-12-20T10:00:00Z", "completedAt": "2026-12-20T10:00:02Z" },
+              { "number": 2, "name": "Run tests", "status": "IN_PROGRESS", "conclusion": null,
+                "startedAt": "2026-12-20T10:00:02Z", "completedAt": null },
+              { "number": 3, "name": "Upload", "status": "QUEUED", "conclusion": null,
+                "startedAt": null, "completedAt": null }
+            ] }
+        } });
+        let (run, _, _) = parse_github_check_run(&data).unwrap();
+        assert_eq!(run.state, PullCheckState::Pending);
+        assert_eq!(run.summary, None);
+        let steps: Vec<_> = run
+            .steps
+            .iter()
+            .map(|s| (s.number, s.name.as_str(), s.state))
+            .collect();
+        assert_eq!(
+            steps,
+            [
+                (1, "Set up job", PullCheckState::Passing),
+                (2, "Run tests", PullCheckState::Pending),
+                (3, "Upload", PullCheckState::Pending),
+            ]
+        );
+        assert_eq!(
+            run.steps[0].completed.as_deref(),
+            Some("2026-12-20T10:00:02Z")
+        );
+        assert!(parse_github_check_run(&json!({ "node": null })).is_err());
+    }
+
+    #[test]
+    fn an_azure_pipelines_link_names_its_build_and_perhaps_a_job() {
+        let job = "3dc8fd7e-4368-5a92-293e-d53cefc8c4b3";
+        assert_eq!(
+            AzureBuild::parse(&format!(
+                "https://dev.azure.com/contoso/My%20Project/_build/results?buildId=4711&view=logs&jobId={job}"
+            )),
+            Some(AzureBuild {
+                org: "contoso".into(),
+                project: "My%20Project".into(),
+                build: 4711,
+                job: Some(job.into()),
+                ..Default::default()
+            })
+        );
+        let old =
+            AzureBuild::parse("https://contoso.visualstudio.com/tools/_build/results?buildId=9")
+                .unwrap();
+        assert_eq!(
+            (old.org.as_str(), old.project.as_str(), old.build, old.job),
+            ("contoso", "tools", 9, None)
+        );
+        for not in [
+            "https://github.com/o/r/actions/runs/1/job/2",
+            "https://dev.azure.com/contoso/tools/_build/results?view=logs",
+            "https://dev.azure.com/contoso/tools/_git/repo?buildId=9",
+            "http://dev.azure.com/contoso/tools/_build/results?buildId=9",
+            "https://dev.azure.com/con/toso/tools/_build/results?buildId=9",
+            "https://evil.example/dev.azure.com/contoso/tools/_build/results?buildId=9",
+            "CR_kwDOtest",
+        ] {
+            assert_eq!(AzureBuild::parse(not), None, "{not}");
+        }
+    }
+
+    fn azure_timeline() -> Value {
+        json!({ "records": [
+            { "id": "S1", "parentId": null, "type": "Stage", "name": "Build", "order": 1, "state": "completed", "result": "succeeded" },
+            { "id": "S2", "parentId": null, "type": "Stage", "name": "Test", "order": 2, "state": "inProgress", "result": null },
+            { "id": "P1", "parentId": "S1", "type": "Phase", "name": "p", "order": 1, "state": "completed", "result": "succeeded" },
+            { "id": "P2", "parentId": "S2", "type": "Phase", "name": "p", "order": 1, "state": "inProgress", "result": null },
+            { "id": "00000000-0000-0000-0000-00000000000a", "parentId": "P1", "type": "Job", "name": "linux", "order": 1,
+              "state": "completed", "result": "succeeded", "startTime": "2026-12-20T10:00:00Z", "finishTime": "2026-12-20T10:01:00Z" },
+            { "id": "J2", "parentId": "P2", "type": "Job", "name": "unit", "order": 1, "state": "inProgress", "result": null,
+              "startTime": "2026-12-20T10:01:05Z", "finishTime": null },
+            { "id": "T2", "parentId": "00000000-0000-0000-0000-00000000000a", "type": "Task", "name": "Build", "order": 3,
+              "state": "completed", "result": "failed", "startTime": "2026-12-20T10:00:10Z", "finishTime": "2026-12-20T10:00:50Z" },
+            { "id": "T1", "parentId": "00000000-0000-0000-0000-00000000000A", "type": "Task", "name": "Checkout", "order": 2,
+              "state": "completed", "result": "succeeded", "startTime": "2026-12-20T10:00:02Z", "finishTime": "2026-12-20T10:00:10Z" },
+            { "id": "T3", "parentId": "00000000-0000-0000-0000-00000000000a", "type": "Task", "name": "Publish", "order": 4,
+              "state": "completed", "result": "skipped" },
+            { "id": "T9", "parentId": "J2", "type": "Task", "name": "Test", "order": 1, "state": "inProgress", "result": null }
+        ] })
+    }
+
+    #[test]
+    fn an_azure_pipelines_job_is_its_tasks_in_order() {
+        let build = AzureBuild {
+            org: "contoso".into(),
+            project: "tools".into(),
+            build: 1,
+            job: Some("00000000-0000-0000-0000-00000000000a".into()),
+            ..Default::default()
+        };
+        let (state, started, _, steps) = azure_timeline_steps(&azure_timeline(), &build).unwrap();
+        assert_eq!(state, PullCheckState::Passing);
+        assert_eq!(started.as_deref(), Some("2026-12-20T10:00:00Z"));
+        let got: Vec<_> = steps
+            .iter()
+            .map(|s| (s.number, s.name.as_str(), s.state))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (1, "Checkout", PullCheckState::Passing),
+                (2, "Build", PullCheckState::Failing),
+                (3, "Publish", PullCheckState::Skipped),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_whole_azure_pipelines_build_is_its_jobs_named_by_stage() {
+        let build = AzureBuild {
+            org: "contoso".into(),
+            project: "tools".into(),
+            build: 1,
+            ..Default::default()
+        };
+        let (state, _, completed, steps) = azure_timeline_steps(&azure_timeline(), &build).unwrap();
+        assert_eq!(state, PullCheckState::Pending);
+        assert_eq!(completed, None);
+        let got: Vec<_> = steps.iter().map(|s| (s.name.as_str(), s.state)).collect();
+        assert_eq!(
+            got,
+            [
+                ("Build / linux", PullCheckState::Passing),
+                ("Test / unit", PullCheckState::Pending)
+            ]
+        );
+    }
+
+    #[test]
+    fn an_azure_pipelines_job_check_finds_its_job_by_its_stage_and_name() {
+        let mut timeline = azure_timeline();
+        // Azure DevOps leaves a space at the end of some jobs' names.
+        timeline["records"][4]["name"] = json!("linux  ");
+        for name in ["Build linux", "linux"] {
+            let build = AzureBuild {
+                job_name: Some(name.into()),
+                ..Default::default()
+            };
+            let (_, _, _, steps) = azure_timeline_steps(&timeline, &build).unwrap();
+            let got: Vec<_> = steps.iter().map(|s| s.name.as_str()).collect();
+            assert_eq!(got, ["Checkout", "Build", "Publish"], "{name}");
+        }
+        // A name that is no job's is the whole build.
+        let build = AzureBuild {
+            job_name: Some("Deploy prod".into()),
+            ..Default::default()
+        };
+        let (_, _, _, steps) = azure_timeline_steps(&timeline, &build).unwrap();
+        assert_eq!(steps.len(), 2);
+    }
+
+    #[test]
+    fn an_azure_pipelines_build_without_its_tracker_says_how_to_see_it() {
+        let build =
+            AzureBuild::parse("https://dev.azure.com/contoso/tools/_build/results?buildId=1")
+                .unwrap();
+        let mut found = PullCheckRun {
+            state: PullCheckState::Passing,
+            started: None,
+            completed: None,
+            summary: None,
+            steps: Vec::new(),
+            note: None,
+        };
+        let elsewhere = Stored {
+            source: Source {
+                org: Some("fabrikam".into()),
+                ..azure_source()
+            },
+            token: Some("t".into()),
+        };
+        let refused = |url: &str, auth: &str| {
+            assert_eq!(
+                url,
+                "https://dev.azure.com/contoso/tools/_apis/build/builds/1/timeline?api-version=7.1"
+            );
+            assert_eq!(auth, "", "another organisation's token stays at home");
+            Err("401".to_string())
+        };
+        azure_build_steps_with(
+            &mut found,
+            &build,
+            std::slice::from_ref(&elsewhere),
+            false,
+            refused,
+        );
+        assert!(
+            found
+                .note
+                .as_deref()
+                .unwrap()
+                .contains("contoso organisation")
+        );
+        assert_eq!(found.state, PullCheckState::Passing);
+
+        // Its own organisation's tracker reads it, and a status takes the
+        // build's state as its own.
+        let mut found = PullCheckRun {
+            note: None,
+            ..found
+        };
+        let contoso = Stored {
+            source: azure_source(),
+            ..elsewhere
+        };
+        azure_build_steps_with(&mut found, &build, &[contoso], true, |_, auth| {
+            assert_eq!(auth, azure_auth("t"));
+            Ok(azure_timeline())
+        });
+        assert_eq!(
+            (found.note, found.state, found.steps.len()),
+            (None, PullCheckState::Pending, 2)
+        );
+    }
+
+    #[test]
+    fn a_status_linking_to_an_azure_build_can_be_opened() {
+        let s = json!({ "__typename": "StatusContext", "context": "ci", "state": "SUCCESS",
+            "targetUrl": "https://dev.azure.com/contoso/tools/_build/results?buildId=3", "isRequired": false });
+        let c = github_check(&s).unwrap();
+        assert_eq!(
+            c.run.as_deref(),
+            Some("https://dev.azure.com/contoso/tools/_build/results?buildId=3")
+        );
     }
 
     #[test]

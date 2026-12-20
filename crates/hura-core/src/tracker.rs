@@ -63,11 +63,12 @@ pub use issue::{
 };
 pub use pictures::{avatar, pull_image};
 pub use pull::{
-    PullAutoMerge, PullCheck, PullCheckState, PullComment, PullCommit, PullDetail, PullFile,
-    PullFiles, PullLine, PullMerge, PullMerging, PullPublished, PullReviewComment, PullReviewer,
-    PullState, PullSubmission, PullThread, PullVerdict, pull, pull_auto_merge, pull_comment,
-    pull_commit_files, pull_commits, pull_delete_comment, pull_edit_comment, pull_file, pull_files,
-    pull_line_comment, pull_merge, pull_resolve, pull_review, pull_vote,
+    PullAutoMerge, PullCheck, PullCheckRun, PullCheckState, PullCheckStep, PullComment, PullCommit,
+    PullDetail, PullFile, PullFiles, PullLine, PullMerge, PullMerging, PullPublished,
+    PullReviewComment, PullReviewer, PullState, PullSubmission, PullThread, PullVerdict, pull,
+    pull_auto_merge, pull_check, pull_comment, pull_commit_files, pull_commits,
+    pull_delete_comment, pull_edit_comment, pull_file, pull_files, pull_line_comment, pull_merge,
+    pull_resolve, pull_review, pull_vote,
 };
 pub use pulls::{Checks, PullRequest, Review};
 pub use review::review_pick;
