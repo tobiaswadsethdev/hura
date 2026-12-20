@@ -475,7 +475,7 @@ struct ServerView: View {
                             .background { NavigationLink(value: Route.session(serverID: server.id, name: s.name)) { EmptyView() }.opacity(0) }
                             .cardSwipe(leading: [
                                 CardAction(label: undo, systemImage: "arrow.uturn.backward") { change(s.name, undoing) },
-                            ], radius: Radius.control)
+                            ])
                             .canvasRow(.slim)
                             .contextMenu {
                                 Button(undo, systemImage: "arrow.uturn.backward") { change(s.name, undoing) }
@@ -558,11 +558,12 @@ struct ServerView: View {
             // draws no chevron, and the whole row is still what is tapped.
             .background { NavigationLink(value: Route.session(serverID: server.id, name: s.name)) { EmptyView() }.opacity(0) }
             .cardSwipe(
+                // Settle at the edge, so a full swipe settles; pin beside the row.
                 leading: [
+                    CardAction(label: "Settle", systemImage: "checkmark.circle", tint: .ok) { change(s.name, .settle) },
                     t.pinned
                         ? CardAction(label: "Unpin", systemImage: "pin.slash") { change(s.name, .unpin) }
                         : CardAction(label: "Pin", systemImage: "pin") { change(s.name, .pin) },
-                    CardAction(label: "Settle", systemImage: "checkmark.circle", tint: .ok) { change(s.name, .settle) },
                 ],
                 trailing: [
                     // Asks first, in the dialog on the row below.
