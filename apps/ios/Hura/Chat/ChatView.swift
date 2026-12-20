@@ -66,10 +66,9 @@ struct ChatView: View {
     @State private var found: FoundRow?
     @State private var draft = ""
     @State private var sending = false
-    /// What was just sent, and when: the keyboard commits a pending
-    /// prediction into the field after it is emptied, which put the message
-    /// back. For a moment after a send, that is not typing.
-    @State private var justSent: (text: String, at: Date)?
+    /// Which text field the composer has: a new one each time it is emptied
+    /// (`empty()`).
+    @State private var field = 0
     @State private var answering: String?
     @State private var atBottom = true
     /// How tall the transcript and what floats over it may be: the screen
@@ -648,23 +647,7 @@ struct ChatView: View {
                 .autocorrectionDisabled(isCode)
                 .textInputAutocapitalization(isCode ? TextInputAutocapitalization.never : .sentences)
                 .focused($composing)
-                .onChange(of: draft) {
-                    // Emptying it is the send itself, and mustn't end the
-                    // watch for the keyboard putting it back.
-                    guard let just = justSent, !draft.isEmpty else { return }
-                    if Date.now.timeIntervalSince(just.at) < 1, ComposerInput.isEcho(draft, of: just.text) {
-                        // On the next turn of the run loop, not in this
-                        // change: emptied here, the draft is "" again as it
-                        // was when it was sent, SwiftUI sees nothing to tell
-                        // the field, and the field keeps the keyboard's text
-                        // while the draft is empty.
-                        DispatchQueue.main.async { [self] in
-                            if ComposerInput.isEcho(draft, of: just.text) { draft = "" }
-                        }
-                    } else {
-                        justSent = nil
-                    }
-                }
+                .id(field)
                 // Level with the round buttons beside it when shut, and the
                 // card's text inset when open.
                 .padding(.vertical, open ? 0 : 7)
@@ -780,7 +763,7 @@ struct ChatView: View {
                 defer { sending = false }
                 do {
                     try await onSchedule(text, at, rule)
-                    empty(sent: text)
+                    empty()
                     later = nil
                     cadence = nil
                 } catch {
@@ -796,7 +779,7 @@ struct ChatView: View {
         if let question = sideQuestion, let onSideChat {
             guard !question.isEmpty else { return }
             onSideChat(question)
-            empty(sent: draft.trimmingCharacters(in: .whitespacesAndNewlines))
+            empty()
             return
         }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -805,7 +788,7 @@ struct ChatView: View {
             // Forked from what the agent said last before the message; the
             // conversation edited stays as it was.
             onBranch(ChatTranscript.assistantBefore(chat.entries, seq: from), text)
-            empty(sent: text)
+            empty()
             branchFrom = nil
             return
         }
@@ -814,7 +797,7 @@ struct ChatView: View {
         // Emptied now rather than once the server has it, so nothing typed
         // during the round trip is wiped with it; put back if it fails and
         // nothing new has been typed.
-        empty(sent: text)
+        empty()
         attached = []
         sending = true
         let steering = steer && working
@@ -827,7 +810,6 @@ struct ChatView: View {
                 if steering { try await chat.interrupt() }
                 try await chat.send(text, files: files)
             } catch {
-                justSent = nil
                 if draft.isEmpty { draft = text }
                 if attached.isEmpty { attached = files }
                 chat.error = error.userMessage
@@ -841,14 +823,13 @@ struct ChatView: View {
         let command = line.trimmingCharacters(in: .whitespacesAndNewlines)
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !command.isEmpty else { return }
-        empty(sent: text)
+        empty()
         sending = true
         Task {
             defer { sending = false }
             do {
                 try await chat.shell(command)
             } catch {
-                justSent = nil
                 if draft.isEmpty { draft = text }
                 chat.error = error.userMessage
             }
@@ -875,15 +856,20 @@ struct ChatView: View {
     /// next thing.
     private func putAside() {
         stash.put(draft)
-        empty(sent: draft.trimmingCharacters(in: .whitespacesAndNewlines))
+        empty()
     }
 
-    /// The box emptied of what was just sent or put aside, watching for a
-    /// moment for the keyboard putting it back: it commits a pending
-    /// prediction or correction after the field is emptied.
-    private func empty(sent text: String) {
-        justSent = (text, .now)
+    /// The box emptied of what was just sent or put aside, in a new text
+    /// field rather than the old one cleared: the keyboard commits a pending
+    /// prediction, correction or marked text into the field it was typing in
+    /// after it is emptied, which put the message back, or kept it on screen
+    /// while the draft was empty. Now that lands in a field that is gone. The
+    /// keyboard stays up, moved to the new one.
+    private func empty() {
+        let focused = composing
         draft = ""
+        field += 1
+        if focused { DispatchQueue.main.async { composing = true } }
     }
 
     /// One taken out of the stash: back in the box, and out of the stash. What
