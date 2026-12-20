@@ -12,7 +12,9 @@
 //! account a subscription is for rides on it as metadata, put there at
 //! checkout, so its events find the account whatever order they come in.
 //! Each is checked against the webhook's signing secret, and one older than
-//! the last applied is ignored.
+//! the last applied is ignored. A subscription through the App Store, from
+//! the iPhone ([`crate::app_store`]), pays for the plan as well: the account
+//! is on the paid plan while either is live.
 //!
 //! **Configured by environment**: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`
 //! and `STRIPE_PRICE_ID` (the subscription's price), and `STRIPE_PLAN`, the
@@ -33,6 +35,7 @@ use crate::Shared;
 use crate::auth::Signed;
 use crate::error::{Error, Result};
 use crate::integrations::layout;
+use crate::letters::Via;
 use crate::oauth::encode;
 
 const API: &str = "https://api.stripe.com/v1";
@@ -102,27 +105,112 @@ async fn call(state: &Shared, path: &str, form: &[(&str, String)]) -> Result<Val
     Ok(v)
 }
 
-/// The account's customer at Stripe and whether its subscription is live.
-async fn customer(state: &Shared, account: Uuid) -> Result<(Option<String>, bool)> {
-    let (customer, live): (Option<String>, Option<bool>) = sqlx::query_as(
-        "select stripe_customer,
-                subscription->>'status' in ('active', 'trialing', 'past_due')
-         from accounts where id = $1",
+/// Whether the account's Stripe subscription is paid for, or the card is
+/// still being retried: SQL on `accounts`.
+pub const STRIPE_LIVE: &str = "subscription->>'status' in ('active', 'trialing', 'past_due')";
+/// The same for its App Store subscription: active, or in its grace period.
+pub const APP_STORE_LIVE: &str = "app_store->>'status' in ('active', 'grace_period')";
+
+/// What settling did to the plan: onto a paid one, paid for through which,
+/// or back to `free`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Moved {
+    Paid(Via),
+    Free,
+}
+
+/// Puts the account on the plan a live subscription pays for, Stripe's or
+/// the App Store's, or on `free` with neither. Says when that moved it
+/// between free and paid, for [`tell`] once the change is committed.
+pub async fn settle(
+    db: impl sqlx::PgExecutor<'_>,
+    state: &Shared,
+    account: Uuid,
+) -> Result<Option<Moved>> {
+    let stripe = state.stripe.as_ref().map_or("pro", |s| s.plan.as_str());
+    let app_store = state.app_store.as_ref().map_or("pro", |s| s.plan.as_str());
+    let (was, now, via): (String, String, Option<String>) = sqlx::query_as(&format!(
+        "with was as (select plan from accounts where id = $1 for update)
+         update accounts a set plan = case
+             when coalesce({STRIPE_LIVE}, false) then $2
+             when coalesce({APP_STORE_LIVE}, false) then $3
+             else 'free' end
+         from was where a.id = $1
+         returning was.plan, a.plan,
+             case when coalesce({STRIPE_LIVE}, false) then 'stripe'
+                  when coalesce({APP_STORE_LIVE}, false) then 'app_store' end"
+    ))
+    .bind(account)
+    .bind(stripe)
+    .bind(app_store)
+    .fetch_one(db)
+    .await?;
+    Ok(match (was == "free", now == "free") {
+        (true, false) => Some(Moved::Paid(if via.as_deref() == Some("app_store") {
+            Via::AppStore
+        } else {
+            Via::Stripe
+        })),
+        (false, true) => Some(Moved::Free),
+        _ => None,
+    })
+}
+
+/// Writes to the account about its plan having moved, at its first address.
+/// A letter that cannot be sent is logged, not failed: the plan has changed
+/// whether or not anybody heard.
+pub async fn tell(state: &Shared, account: Uuid, moved: Moved) {
+    let to: Option<String> = match sqlx::query_scalar(
+        "select email from sign_ins where account_id = $1 and email is not null
+         order by created_at limit 1",
     )
     .bind(account)
-    .fetch_one(&state.db)
-    .await?;
-    Ok((customer, live.unwrap_or(false)))
+    .fetch_optional(&state.db)
+    .await
+    {
+        Ok(to) => to,
+        Err(e) => {
+            eprintln!("billing: who to tell about {account}: {e}");
+            return;
+        }
+    };
+    let Some(to) = to else { return };
+    let letter = match moved {
+        Moved::Paid(via) => crate::letters::pro_started(via),
+        Moved::Free => crate::letters::pro_ended(),
+    };
+    if let Err(e) = state.mail.send(&to, letter).await {
+        eprintln!("billing: telling {account} its plan moved: {e}");
+    }
+}
+
+/// The account's customer at Stripe, whether its subscription there is
+/// live, and whether one through the App Store is.
+async fn customer(state: &Shared, account: Uuid) -> Result<(Option<String>, bool, bool)> {
+    let (customer, live, app_store): (Option<String>, Option<bool>, Option<bool>) =
+        sqlx::query_as(&format!(
+            "select stripe_customer, {STRIPE_LIVE}, {APP_STORE_LIVE} from accounts where id = $1"
+        ))
+        .bind(account)
+        .fetch_one(&state.db)
+        .await?;
+    Ok((customer, live.unwrap_or(false), app_store.unwrap_or(false)))
 }
 
 /// `POST /v1/billing/checkout`: where to send the browser to subscribe.
 pub async fn checkout(State(state): State<Shared>, signed: Signed) -> Result<Json<Value>> {
     let stripe = stripe(&state)?;
-    let (known, live) = customer(&state, signed.account).await?;
+    let (known, live, app_store) = customer(&state, signed.account).await?;
     if live {
         return Err(Error::new(
             StatusCode::CONFLICT,
             "this account is subscribed already; manage it instead",
+        ));
+    }
+    if app_store {
+        return Err(Error::new(
+            StatusCode::CONFLICT,
+            "this account is subscribed through the App Store; manage it on your iPhone",
         ));
     }
     let account = signed.account.to_string();
@@ -167,7 +255,7 @@ pub async fn checkout(State(state): State<Shared>, signed: Signed) -> Result<Jso
 /// see the invoices of a subscription.
 pub async fn portal(State(state): State<Shared>, signed: Signed) -> Result<Json<Value>> {
     stripe(&state)?;
-    let (known, _) = customer(&state, signed.account).await?;
+    let (known, ..) = customer(&state, signed.account).await?;
     let customer = known.ok_or_else(|| Error::bad("this account has never subscribed"))?;
     let session = call(
         &state,
@@ -266,7 +354,6 @@ pub async fn webhook(
     } else {
         sub["status"].as_str().unwrap_or_default()
     };
-    let paid = matches!(status, "active" | "trialing" | "past_due");
     let kept = json!({
         "id": sub["id"],
         "status": status,
@@ -276,21 +363,28 @@ pub async fn webhook(
         "cancel_at_period_end": sub["cancel_at_period_end"].as_bool().unwrap_or(false),
     });
     let at = event["created"].as_i64().unwrap_or_default();
+    let mut tx = state.db.begin().await?;
     let changed = sqlx::query(
         "update accounts set
              stripe_customer = coalesce($2, stripe_customer),
-             subscription = $3, subscription_at = $4,
-             plan = case when $5 then $6 else 'free' end
+             subscription = $3, subscription_at = $4
          where id = $1 and (subscription_at is null or subscription_at <= $4)",
     )
     .bind(account)
     .bind(sub["customer"].as_str())
     .bind(sqlx::types::Json(&kept))
     .bind(at)
-    .bind(paid)
-    .bind(&stripe.plan)
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await?;
+    let moved = if changed.rows_affected() > 0 {
+        settle(&mut *tx, &state, account).await?
+    } else {
+        None
+    };
+    tx.commit().await?;
+    if let Some(moved) = moved {
+        tell(&state, account, moved).await;
+    }
     eprintln!(
         "stripe: {kind} {account} {status}{}",
         if changed.rows_affected() == 0 {

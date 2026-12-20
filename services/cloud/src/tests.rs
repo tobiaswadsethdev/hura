@@ -73,6 +73,7 @@ async fn service_with(limits: crate::rate::Limits) -> Option<Test> {
             price: "price_pro".into(),
             plan: "pro".into(),
         }),
+        app_store: Some(test_app_store()),
         web: crate::web::Web::kept(),
         url: "https://cloud.example".into(),
         setup: "setup-token".into(),
@@ -110,6 +111,24 @@ impl Test {
         (status, value)
     }
 
+    /// What was written to `email`, but its sign-in codes: the subjects,
+    /// and the last one's text.
+    fn letters(&self, email: &str) -> (Vec<String>, String) {
+        let Mailer::Kept(kept) = &self.state.mail else {
+            unreachable!()
+        };
+        let kept = kept.lock().unwrap();
+        let letters: Vec<_> = kept
+            .iter()
+            .filter(|(to, l)| to == email && !l.subject.ends_with("sign-in code"))
+            .map(|(_, l)| l)
+            .collect();
+        (
+            letters.iter().map(|l| l.subject.clone()).collect(),
+            letters.last().map(|l| l.text.clone()).unwrap_or_default(),
+        )
+    }
+
     /// The last code sent to `email`.
     fn code(&self, email: &str) -> String {
         let Mailer::Kept(kept) = &self.state.mail else {
@@ -119,8 +138,13 @@ impl Test {
             .unwrap()
             .iter()
             .rev()
-            .find(|(to, _)| to == email)
-            .map(|(_, code)| code.clone())
+            .filter(|(to, _)| to == email)
+            .find_map(|(_, letter)| {
+                letter
+                    .subject
+                    .strip_suffix(" is your hura sign-in code")
+                    .map(str::to_string)
+            })
             .expect("a code was sent")
     }
 
@@ -419,6 +443,7 @@ async fn trackers_are_kept_and_their_tokens_never_shown() {
 async fn tracker_requests_read_the_accounts_own_trackers() {
     let Some(t) = service().await else { return };
     let me = t.sign_in("a@example.com", "iPhone").await;
+    t.pro(&me).await;
     let at = token(&me, "access_token");
     let ask = |request: Value| t.call(Method::POST, "/v1/tracker", Some(at), Some(request));
 
@@ -712,7 +737,8 @@ async fn many_changes_at_once_are_one_notification() {
 #[tokio::test]
 async fn a_due_account_with_a_route_is_read_and_put_back_in_line() {
     let Some(t) = service().await else { return };
-    t.routed("a@example.com").await;
+    let (session, _) = t.routed("a@example.com").await;
+    t.pro(&session).await;
     assert_eq!(
         crate::watch::tick(&t.state).await.unwrap(),
         1,
@@ -734,6 +760,19 @@ async fn a_due_account_with_a_route_is_read_and_put_back_in_line() {
         .await
         .unwrap();
     assert!(seen.is_some(), "the baseline is kept");
+}
+
+#[tokio::test]
+async fn a_free_account_is_read_an_hour_later_not_when_its_lease_runs_out() {
+    let Some(t) = service().await else { return };
+    t.routed("a@example.com").await;
+    assert_eq!(crate::watch::tick(&t.state).await.unwrap(), 1);
+    let wait: f64 =
+        sqlx::query_scalar("select extract(epoch from next_read_at - now())::float8 from watches")
+            .fetch_one(&t.state.db)
+            .await
+            .unwrap();
+    assert!((3590.0..=3635.0).contains(&wait), "next read in {wait}s");
 }
 
 #[tokio::test]
@@ -901,27 +940,29 @@ async fn signs_in_with_apple_and_joins_the_account_with_the_same_address() {
 #[tokio::test]
 async fn a_hidden_address_makes_an_account_of_its_own() {
     let Some(t) = service().await else { return };
-    let relay = "abc@privaterelay.appleid.com";
-    t.sign_in(relay, "Mac").await;
-    let (_, apple) = t
-        .apple(
-            apple_token(apple_claims("002.apple", Some(relay), "n")),
-            "n",
-        )
-        .await;
-    let (_, mine) = t
-        .call(
-            Method::GET,
-            "/v1/me",
-            Some(token(&apple, "access_token")),
-            None,
-        )
-        .await;
-    assert_eq!(
-        mine["sign_ins"].as_array().unwrap().len(),
-        1,
-        "not joined to the other"
-    );
+    // Apple's old relay domain, and the one it is moving them to.
+    for (relay, sub) in [
+        ("abc@privaterelay.appleid.com", "002.apple"),
+        ("def@private.icloud.com", "003.apple"),
+    ] {
+        t.sign_in(relay, "Mac").await;
+        let (_, apple) = t
+            .apple(apple_token(apple_claims(sub, Some(relay), "n")), "n")
+            .await;
+        let (_, mine) = t
+            .call(
+                Method::GET,
+                "/v1/me",
+                Some(token(&apple, "access_token")),
+                None,
+            )
+            .await;
+        assert_eq!(
+            mine["sign_ins"].as_array().unwrap().len(),
+            1,
+            "{relay}: not joined to the other"
+        );
+    }
 }
 
 #[tokio::test]
@@ -1096,6 +1137,39 @@ async fn a_client_asking_too_often_is_told_to_wait() {
     assert_ne!(hook.status(), StatusCode::TOO_MANY_REQUESTS);
 }
 
+impl Test {
+    /// Puts the account on `pro`: no limits, read every minute, and at once
+    /// on a webhook.
+    async fn pro(&self, session: &Value) {
+        sqlx::query("update accounts set plan = 'pro' where id = $1::uuid")
+            .bind(session["account"].as_str().unwrap())
+            .execute(&self.state.db)
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn free_has_one_tracker_three_filters_and_a_read_an_hour() {
+    let Some(t) = service().await else { return };
+    // id, max_trackers, max_filters, min_read_seconds, instant.
+    type Plan = (String, Option<i32>, Option<i32>, i32, bool);
+    let plans: Vec<Plan> = sqlx::query_as(
+        "select id, max_trackers, max_filters, min_read_seconds, instant from plans
+         where id in ('free', 'pro') order by id",
+    )
+    .fetch_all(&t.state.db)
+    .await
+    .unwrap();
+    assert_eq!(
+        plans,
+        vec![
+            ("free".into(), Some(1), Some(3), 3600, false),
+            ("pro".into(), None, None, 60, true),
+        ]
+    );
+}
+
 #[tokio::test]
 async fn a_plan_with_limits_refuses_what_would_go_past_them() {
     let Some(t) = service().await else { return };
@@ -1251,6 +1325,9 @@ async fn a_subscription_moves_the_account_to_the_paid_plan_and_back() {
     let (_, mine) = t.call(Method::GET, "/v1/me", Some(at), None).await;
     assert_eq!(mine["plan"], "pro");
     assert_eq!(mine["subscription"]["status"], "active");
+    let (subjects, text) = t.letters("payer@example.com");
+    assert_eq!(subjects, ["Welcome to hura cloud Pro"]);
+    assert!(text.contains("Manage Subscription"), "{text}");
     assert_eq!(mine["subscription"]["current_period_end"], 1_900_000_000);
 
     // Subscribed: checkout again is refused, the portal is where to go.
@@ -1293,6 +1370,12 @@ async fn a_subscription_moves_the_account_to_the_paid_plan_and_back() {
     let (_, mine) = t.call(Method::GET, "/v1/me", Some(at), None).await;
     assert_eq!(mine["plan"], "free");
     assert_eq!(mine["subscription"]["status"], "canceled");
+    let (subjects, _) = t.letters("payer@example.com");
+    assert_eq!(
+        subjects,
+        ["Welcome to hura cloud Pro", "Your hura cloud Pro has ended"],
+        "once each, however many events"
+    );
 }
 
 #[tokio::test]
@@ -1348,6 +1431,199 @@ async fn deleting_a_subscribed_account_cancels_its_subscription_first() {
             .len(),
         2
     );
+}
+
+fn test_app_store() -> crate::app_store::AppStore {
+    use base64::Engine as _;
+    use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
+    let pkcs8 = EcdsaKeyPair::generate_pkcs8(
+        &ECDSA_P256_SHA256_FIXED_SIGNING,
+        &ring::rand::SystemRandom::new(),
+    )
+    .unwrap();
+    crate::app_store::AppStore::new(
+        &base64::engine::general_purpose::STANDARD.encode(pkcs8.as_ref()),
+        "KEYID".into(),
+        "issuer".into(),
+        "dev.example.app".into(),
+        "pro.monthly".into(),
+        "pro".into(),
+    )
+    .unwrap()
+}
+
+const STOREKIT: &str = "https://api.storekit.itunes.apple.com/inApps/v1/subscriptions";
+const STOREKIT_SANDBOX: &str =
+    "https://api.storekit-sandbox.itunes.apple.com/inApps/v1/subscriptions";
+
+/// Apple's answer about subscription `2000000001`, bought for `account`,
+/// with its status (1 active, 2 expired, ...).
+fn app_store_answer(account: &Value, status: i64, environment: &str) -> String {
+    use crate::app_store::unsigned;
+    json!({
+        "environment": environment, "bundleId": "dev.example.app",
+        "data": [{ "subscriptionGroupIdentifier": "21000000", "lastTransactions": [{
+            "originalTransactionId": "2000000001", "status": status,
+            "signedTransactionInfo": unsigned(json!({
+                "transactionId": "2000000002", "originalTransactionId": "2000000001",
+                "bundleId": "dev.example.app", "productId": "pro.monthly",
+                "expiresDate": 1_900_000_000_000i64, "appAccountToken": account,
+            })),
+            "signedRenewalInfo": unsigned(json!({ "autoRenewStatus": 1 })),
+        }] }],
+    })
+    .to_string()
+}
+
+/// A notification from Apple about subscription `2000000001`.
+fn app_store_notification(kind: &str, account: &Value) -> Value {
+    use crate::app_store::unsigned;
+    json!({ "signedPayload": unsigned(json!({
+        "notificationType": kind,
+        "data": { "signedTransactionInfo": unsigned(json!({
+            "originalTransactionId": "2000000001", "appAccountToken": account,
+        })) },
+    })) })
+}
+
+#[tokio::test]
+async fn an_app_store_subscription_moves_the_account_to_the_paid_plan_and_back() {
+    let Some(t) = service().await else { return };
+    let me = t.sign_in("phone@example.com", "iPhone").await;
+    let at = token(&me, "access_token");
+    let (_, mine) = t.call(Method::GET, "/v1/me", Some(at), None).await;
+    assert_eq!(mine["app_store_product"], "pro.monthly");
+    assert_eq!(mine["app_store"], Value::Null);
+
+    // Bought in TestFlight: production does not know it, the sandbox does.
+    t.state.web.on(
+        &format!("GET {STOREKIT_SANDBOX}/2000000002"),
+        200,
+        &app_store_answer(&me["account"], 1, "Sandbox"),
+    );
+    let claim = json!({ "transaction_id": "2000000002" });
+    let (status, v) = t
+        .call(
+            Method::POST,
+            "/v1/billing/app-store",
+            Some(at),
+            Some(claim.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["plan"], "pro");
+    assert_eq!(
+        t.state
+            .web
+            .sent(&format!("GET {STOREKIT}/2000000002"))
+            .len(),
+        1
+    );
+    let (_, mine) = t.call(Method::GET, "/v1/me", Some(at), None).await;
+    assert_eq!(mine["plan"], "pro");
+    assert_eq!(mine["app_store"]["status"], "active");
+    assert_eq!(mine["app_store"]["environment"], "Sandbox");
+    assert_eq!(mine["app_store"]["expires_at"], 1_900_000_000);
+    assert_eq!(mine["app_store"]["auto_renew"], true);
+    let (subjects, text) = t.letters("phone@example.com");
+    assert_eq!(subjects, ["Welcome to hura cloud Pro"]);
+    assert!(text.contains("Settings on your iPhone"), "{text}");
+
+    // Not Stripe's to sell again; and Stripe's ending leaves Apple's paying.
+    let (status, _) = t
+        .call(Method::POST, "/v1/billing/checkout", Some(at), None)
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let created = subscription_event(
+        "customer.subscription.created",
+        &me["account"],
+        "active",
+        100,
+    );
+    assert_eq!(t.stripe_event(created, "whsec_test").await, StatusCode::OK);
+    let deleted = subscription_event(
+        "customer.subscription.deleted",
+        &me["account"],
+        "active",
+        200,
+    );
+    assert_eq!(t.stripe_event(deleted, "whsec_test").await, StatusCode::OK);
+    let (_, mine) = t.call(Method::GET, "/v1/me", Some(at), None).await;
+    assert_eq!(mine["plan"], "pro");
+
+    // The same Apple ID, signed in to another account: not theirs.
+    let other = t.sign_in("someone@example.com", "iPhone").await;
+    let (status, v) = t
+        .call(
+            Method::POST,
+            "/v1/billing/app-store",
+            Some(token(&other, "access_token")),
+            Some(claim),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{v}");
+    let (_, theirs) = t
+        .call(
+            Method::GET,
+            "/v1/me",
+            Some(token(&other, "access_token")),
+            None,
+        )
+        .await;
+    assert_eq!(theirs["plan"], "free");
+
+    // Apple says it expired: asked, rather than taken at its word.
+    t.state.web.on(
+        &format!("GET {STOREKIT}/2000000001"),
+        200,
+        &app_store_answer(&me["account"], 2, "Production"),
+    );
+    let (status, _) = t
+        .call(
+            Method::POST,
+            "/v1/webhooks/app-store",
+            None,
+            Some(app_store_notification("EXPIRED", &me["account"])),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, mine) = t.call(Method::GET, "/v1/me", Some(at), None).await;
+    assert_eq!(mine["plan"], "free");
+    assert_eq!(mine["app_store"]["status"], "expired");
+    // Stripe's coming and going under Apple's moved nothing: no letters.
+    let (subjects, _) = t.letters("phone@example.com");
+    assert_eq!(
+        subjects,
+        ["Welcome to hura cloud Pro", "Your hura cloud Pro has ended"]
+    );
+}
+
+#[tokio::test]
+async fn an_app_store_notification_for_nobody_asks_apple_nothing() {
+    let Some(t) = service().await else { return };
+    let (status, _) = t
+        .call(
+            Method::POST,
+            "/v1/webhooks/app-store",
+            None,
+            Some(app_store_notification(
+                "SUBSCRIBED",
+                &json!("0b9f7a52-0000-4000-8000-000000000000"),
+            )),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        t.state
+            .web
+            .sent(&format!("GET {STOREKIT}/2000000001"))
+            .is_empty()
+    );
+    let test = json!({ "signedPayload": crate::app_store::unsigned(json!({ "notificationType": "TEST" })) });
+    let (status, _) = t
+        .call(Method::POST, "/v1/webhooks/app-store", None, Some(test))
+        .await;
+    assert_eq!(status, StatusCode::OK);
 }
 
 const SECRET: &str = "a-secret-the-desktop-made-for-this-one";
@@ -1916,6 +2192,14 @@ async fn a_signed_github_delivery_makes_the_people_in_it_due() {
         .await
         .unwrap();
     assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+    let due = || async {
+        let due: bool = sqlx::query_scalar("select next_read_at <= now() from watches")
+            .fetch_one(&t.state.db)
+            .await
+            .unwrap();
+        due
+    };
+    // On free, a delivery waits for the hourly read.
     let taken = t
         .app
         .clone()
@@ -1923,11 +2207,17 @@ async fn a_signed_github_delivery_makes_the_people_in_it_due() {
         .await
         .unwrap();
     assert_eq!(taken.status(), StatusCode::ACCEPTED);
-    let due: bool = sqlx::query_scalar("select next_read_at <= now() from watches")
-        .fetch_one(&t.state.db)
+    assert!(!due().await, "free waits for its read");
+
+    t.pro(&me).await;
+    let taken = t
+        .app
+        .clone()
+        .oneshot(deliver(sign(b"hook-secret")))
         .await
         .unwrap();
-    assert!(due, "read at the watcher's next pass");
+    assert_eq!(taken.status(), StatusCode::ACCEPTED);
+    assert!(due().await, "read at the watcher's next pass");
 }
 
 #[tokio::test]
@@ -2048,6 +2338,7 @@ async fn nothing_is_connected_until_the_account_is_confirmed() {
 async fn jira_sites_from_one_consent_are_renewed_together() {
     let Some(t) = service().await else { return };
     let me = t.sign_in("a@example.com", "Mac").await;
+    t.pro(&me).await;
     let at = token(&me, "access_token");
     let request = Request::builder()
         .method(Method::POST)
@@ -2171,6 +2462,7 @@ async fn a_read_asked_for_while_one_runs_is_not_put_off() {
 async fn a_signed_fizzy_delivery_makes_its_webhooks_account_due() {
     let Some(t) = service().await else { return };
     let me = t.sign_in("a@example.com", "iPhone").await;
+    t.pro(&me).await;
     let at = token(&me, "access_token");
     let account: uuid::Uuid = me["account"].as_str().unwrap().parse().unwrap();
     // No token, so nothing is sent to Fizzy: the webhook is put in by hand.
@@ -2271,6 +2563,7 @@ async fn a_signed_fizzy_delivery_makes_its_webhooks_account_due() {
 async fn a_connected_jira_site_gets_a_webhook_and_its_deliveries_make_yours_due() {
     let Some(t) = service().await else { return };
     let me = t.sign_in("a@example.com", "iPhone").await;
+    t.pro(&me).await;
     let at = token(&me, "access_token");
     let account: uuid::Uuid = me["account"].as_str().unwrap().parse().unwrap();
     let request = Request::builder()

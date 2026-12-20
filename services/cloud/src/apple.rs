@@ -260,6 +260,14 @@ pub async fn sign_in(
     Ok(Json(session))
 }
 
+/// Whether `email` is one Apple relays ("hide my email"): on its old domain
+/// or the one it is moving them to.
+fn relayed(email: &str) -> bool {
+    ["@privaterelay.appleid.com", "@private.icloud.com"]
+        .iter()
+        .any(|domain| email.ends_with(domain))
+}
+
 /// The account an Apple ID signs in to: the one it signed in to before; one
 /// whose verified address it shares, which it joins; or a new one.
 pub(crate) async fn account_for(db: &mut PgConnection, who: &Identity) -> Result<Uuid> {
@@ -274,7 +282,7 @@ pub(crate) async fn account_for(db: &mut PgConnection, who: &Identity) -> Result
     }
     let shared = match who.email.as_deref() {
         // A relayed address is made for this app, and matches nobody's.
-        Some(email) if !email.ends_with("@privaterelay.appleid.com") => {
+        Some(email) if !relayed(email) => {
             sqlx::query_scalar(
                 "select account_id from sign_ins where email = $1 order by created_at limit 1",
             )

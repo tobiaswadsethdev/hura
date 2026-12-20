@@ -339,8 +339,8 @@ one; removing a tracker removes its token with it. GitHub and Jira can also be
 
 ## Notifications
 
-hura cloud reads the account's trackers every minute or so, all day, and
-tells every device signed in to it when:
+hura cloud reads the account's trackers on its plan's timer (every hour on
+`free`, every minute on `pro`) and tells every device signed in to it when:
 
 * a ticket **changes status**: `PROJ-7 · To Do → In Progress`;
 * a ticket **gets a comment from somebody else**. Your own are never announced,
@@ -373,8 +373,9 @@ are looked at again every six hours, for a board added since or a webhook Fizzy
 turned off after failed deliveries, and removing the tracker removes its
 webhooks. The tracker's row on the settings screen says what was found
 (`webhooks on 3 boards`), or why there are none: a token that can only read, or
-an account you are only a member of, which is read every minute or so as
-before.
+an account you are only a member of, which is read on the timer as before.
+(On `free` a webhook does not hasten a read: the account waits for its hourly
+one.)
 
 **So is a Jira site connected through Atlassian.** As it is connected, hura
 cloud registers a webhook on the site with that connection's token, for every
@@ -391,10 +392,10 @@ search, `issuekey in (…) AND ((filter) OR (filter) …)` with each filter's
 Jira refuses is left out of that and the rest asked again. Jira stops
 sending a webhook thirty days after it was made or renewed, so it is renewed
 every day, and made again if it is gone or the site's projects have changed
-(a project added in between is read every minute or so until then); removing
+(a project added in between is read on the timer until then); removing
 the tracker removes it. A
-Jira tracker with a pasted API token cannot have one and is read every minute
-or so, and so is one connected before hura asked for `manage:jira-webhook`,
+Jira tracker with a pasted API token cannot have one and is read on the
+timer, and so is one connected before hura asked for `manage:jira-webhook`,
 whose row says to connect it again.
 
 **The desktop** is told over a connection it keeps open to the service while

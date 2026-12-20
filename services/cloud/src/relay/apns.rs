@@ -122,19 +122,8 @@ impl Key {
     /// `p8` is the contents of `AuthKey_XXXXXXXXXX.p8`, or just the base64
     /// between its lines.
     pub fn new(p8: &str, key_id: String, team_id: String) -> Result<Key, String> {
-        let b64: String = p8
-            .lines()
-            .filter(|l| !l.starts_with("-----"))
-            .flat_map(|l| l.split_whitespace())
-            .collect();
-        let der = STANDARD
-            .decode(b64)
-            .map_err(|_| "the APNs key is not a .p8 file's contents")?;
-        let pair =
-            EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &der, &SystemRandom::new())
-                .map_err(|_| "the APNs key is not a P-256 private key")?;
         Ok(Key {
-            pair,
+            pair: es256_key(p8).map_err(|e| format!("the APNs key {e}"))?,
             key_id,
             team_id,
         })
@@ -145,17 +134,44 @@ impl Key {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        let header =
-            URL_SAFE_NO_PAD.encode(json!({ "alg": "ES256", "kid": self.key_id }).to_string());
-        let claims = URL_SAFE_NO_PAD.encode(json!({ "iss": self.team_id, "iat": now }).to_string());
-        let input = format!("{header}.{claims}");
-        // The fixed form is the raw r||s JWS expects.
-        let sig = self
-            .pair
-            .sign(&SystemRandom::new(), input.as_bytes())
-            .map_err(|_| "could not sign the APNs token")?;
-        Ok(format!("{input}.{}", URL_SAFE_NO_PAD.encode(sig.as_ref())))
+        es256(
+            &self.pair,
+            json!({ "alg": "ES256", "kid": self.key_id }),
+            json!({ "iss": self.team_id, "iat": now }),
+        )
+        .map_err(|_| "could not sign the APNs token".into())
     }
+}
+
+/// A P-256 key from Apple, as a `.p8` file's contents or just the base64
+/// between its lines: an APNs key, or an App Store Server API one.
+pub fn es256_key(p8: &str) -> Result<EcdsaKeyPair, String> {
+    let b64: String = p8
+        .lines()
+        .filter(|l| !l.starts_with("-----"))
+        .flat_map(|l| l.split_whitespace())
+        .collect();
+    let der = STANDARD
+        .decode(b64)
+        .map_err(|_| "is not a .p8 file's contents")?;
+    EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &der, &SystemRandom::new())
+        .map_err(|_| "is not a P-256 private key".into())
+}
+
+/// A JWT with `header` and `claims`, signed with `pair`.
+pub fn es256(
+    pair: &EcdsaKeyPair,
+    header: Value,
+    claims: Value,
+) -> Result<String, ring::error::Unspecified> {
+    let input = format!(
+        "{}.{}",
+        URL_SAFE_NO_PAD.encode(header.to_string()),
+        URL_SAFE_NO_PAD.encode(claims.to_string())
+    );
+    // The fixed form is the raw r||s JWS expects.
+    let sig = pair.sign(&SystemRandom::new(), input.as_bytes())?;
+    Ok(format!("{input}.{}", URL_SAFE_NO_PAD.encode(sig.as_ref())))
 }
 
 impl Apns {

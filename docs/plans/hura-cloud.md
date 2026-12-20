@@ -221,9 +221,19 @@ deleted.
     refused (402), checked inside the change's transaction.
   - [x] Billing, with Stripe: Checkout to subscribe and the customer portal
     to manage, from the desktop; the plan set by Stripe's signed webhook;
-    a subscription cancelled before its account is deleted. The iPhone only
-    shows the plan, with nothing to buy there (Apple's in-app purchase rules).
-    The price and what `free` and `pro` have room for are still to decide.
+    a subscription cancelled before its account is deleted. The price is
+    still to decide.
+  - [x] What Pro buys (decided 2026-12-20): `free` has one tracker, three
+    filters and a read an hour, and a webhook waits for that read; `pro`
+    has no limits, a read a minute, and a read at once on a webhook. Servers,
+    sessions and a self-hosted service are never gated.
+  - [x] Billing in the iOS app, through the App Store: StoreKit 2 with the
+    account as the purchase's `appAccountToken`, each transaction checked
+    with Apple through the App Store Server API, and App Store Server
+    Notifications only as a reason to ask again. Natively rather than
+    through RevenueCat, as Stripe is. The account is on the paid plan while
+    either subscription is live; the desktop shows Apple's and points to
+    the iPhone to manage it.
   - [x] A privacy policy, on the landing page at
     [gethura.app/privacy](https://gethura.app/privacy.html)
     ([site/privacy.html](../../site/privacy.html)).

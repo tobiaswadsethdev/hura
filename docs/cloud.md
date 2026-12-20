@@ -18,6 +18,7 @@ runs anywhere else.
 | `LISTEN` | `0.0.0.0:8080` unless set. Plain HTTP: TLS is the proxy's in front of it |
 | `RESEND_API_KEY` | sends sign-in codes through [Resend](https://resend.com) |
 | `MAIL_FROM` | who they are from, `hura <sign-in@gethura.app>` unless set. Its domain has to be verified on the Resend account |
+| `MAIL_REPLY_TO` | where a reply goes, `hura <hello@gethura.app>` unless set; `none` sends it back to `MAIL_FROM`. The subscription letters invite one |
 | `HURA_CLOUD_MASTER_KEY` | required: 32 bytes in base64, from `openssl rand -base64 32`. It wraps each account's key for its trackers' tokens, so **losing it loses every stored token**: keep a copy somewhere safe that is not the database's backups |
 | `HURA_CLOUD_APNS_KEY` | the APNs key the [push relay](#the-push-relay) sends with: the contents of `AuthKey_XXXXXXXXXX.p8` from the Apple Developer portal, or just the base64 between its lines. Without it the relay takes registrations and events but nothing reaches a phone, and the service says so at start |
 | `HURA_CLOUD_APNS_KEY_ID`, `HURA_CLOUD_APNS_TEAM_ID` | that key's ID and its team's: `DV9JF5ZU2F` and `5CLNYT78JN` unless set. Pushes go to the app `HURA_CLOUD_APPLE_AUDIENCE` names |
@@ -27,6 +28,8 @@ runs anywhere else.
 | `HURA_CLOUD_CLIENT_IP_HEADER` | the header the proxy in front puts the client's address in, which rate limits count by: `CF-Connecting-IP` unless set, for Cloudflare. Set it empty to count by the connection's address, with nothing in front. Only trust it when every request comes through that proxy |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_ID` | taking payments: the API's secret key, the signing secret of a webhook endpoint at `{HURA_CLOUD_URL}/v1/webhooks/stripe` (sending the `customer.subscription.*` events), and the subscription's price. Without all three there is nothing to buy |
 | `STRIPE_PLAN` | the plan the price buys, `pro` unless set. What each plan has room for is in the `plans` table |
+| `APP_STORE_KEY`, `APP_STORE_KEY_ID`, `APP_STORE_ISSUER_ID`, `APP_STORE_PRODUCT_ID` | taking payments in the iOS app, through the App Store: an In-App Purchase key from App Store Connect (the contents of its `.p8`, or the base64 between its lines), its key ID, the issuer ID shown above the keys, and the auto-renewable subscription the app offers. Without all four the iPhone has nothing to buy. See [Selling in the iOS app](#selling-in-the-ios-app) |
+| `APP_STORE_PLAN` | the plan that subscription buys, `pro` unless set |
 | `HURA_CLOUD_URL` | where the service is reached from outside, `https://api.gethura.app` unless set: the address in the callbacks and the webhook it gives GitHub and Atlassian |
 | `HURA_CLOUD_MAIL=log` | prints codes instead of sending them, for a laptop. Without this or a Resend key the service will not start |
 
@@ -62,6 +65,52 @@ The image is `ghcr.io/tobiaswadsethdev/hura-cloud`, built from main by
    `HURA_CLOUD_MASTER_KEY` and `HURA_CLOUD_APNS_KEY` as secrets.
 4. **Redeploy** to take a new `latest`, by hand or with Coolify's webhook from
    the workflow.
+
+## Selling in the iOS app
+
+The app sells the plan as an auto-renewable subscription through the App
+Store, beside Stripe for the desktop; an account is on the paid plan while
+either is live. Once, in App Store Connect:
+
+1. **The Paid Apps agreement**, with banking and tax, under Business.
+2. **The subscription**: under the app, Monetization › Subscriptions, a
+   group (`hura cloud`) and in it an auto-renewable subscription, its
+   product ID being `APP_STORE_PRODUCT_ID` (the app's local StoreKit file
+   uses `dev.tobiaswadseth.hura.ios.pro.monthly`). Give it a price, a
+   display name and description, and a review screenshot of the Account tab.
+3. **The key**: Users and Access › Integrations › In-App Purchase, a new
+   key. Its `.p8` downloads once: it is `APP_STORE_KEY`, with its key ID
+   and the issuer ID shown above the list.
+4. **The notifications**: under the app, App Information › App Store Server
+   Notifications, version 2, both the production and sandbox URL set to
+   `{HURA_CLOUD_URL}/v1/webhooks/app-store`.
+5. **The app's privacy policy and terms** in its App Store metadata: the
+   policy is [gethura.app/privacy](https://gethura.app/privacy.html), the
+   terms Apple's standard EULA, both also linked under the offer in the app.
+
+A sandbox purchase is accepted too, since App Review buys in the sandbox
+with the build it reviews: so a TestFlight tester's purchase puts their
+account on the plan while it lasts. Run from Xcode, the app sells from
+`apps/ios/Config/Hura.storekit` instead, which Apple's servers do not know:
+the purchase sheet works, and the service refuses to apply what it bought.
+
+**What it mails** (`services/cloud/src/letters.rs`, in Grove's light palette,
+HTML with a plain-text twin): the sign-in code, "Welcome to hura cloud Pro"
+when a subscription takes an account from `free` to a paid plan, and "Your
+hura cloud Pro has ended" when it goes back, each once per move whatever the
+number of events behind it, to the account's first address. Receipts are
+Stripe's and Apple's own. An Apple ID that hides its address
+(`@privaterelay.appleid.com`, or `@private.icloud.com` as Apple moves them)
+is reached through Apple's relay only once both the sending domain and
+Resend's return-path subdomain are registered as email sources: in the Apple
+Developer portal, Certificates, Identifiers & Profiles › Services › Sign in
+with Apple for Email Communication › Configure, add `gethura.app` and
+`send.gethura.app`, and each should show a passing SPF check. There is no API
+for it; mail to an unregistered source bounces.
+
+Apple keeps the subscription: the service cannot cancel it, so deleting an
+account leaves it renewing until it is cancelled in the iPhone's Settings,
+which both apps say before deleting.
 
 ## The push relay
 
@@ -122,10 +171,12 @@ hashes of either.
 | `POST /v1/token` `{refresh_token}` | `{access_token, expires_in}` |
 | `GET /v1/me` | `{account, plan, sign_ins: [{provider, email}]}` |
 | (any) | **429** with `Retry-After` when an address asks too often: 20 a minute for signing in and `/v1/token` (bursts of 10), 240 for `/v1/tracker` (120), 600 for the rest (200). Webhooks and `/healthz` are not counted |
-| (adding or changing trackers) | **402** `your plan has room for N trackers` (or filters) when a change would take the account past its plan's `max_trackers` or `max_filters`, counted across all its trackers; connecting through GitHub or Jira says the same on its page. Only growing past a limit is refused: an account already over one can still edit and remove. `free` has no limits |
-| `POST /v1/billing/checkout` | `{url}`: Stripe Checkout, to subscribe. 409 when already subscribed, or with no Stripe configured |
+| (adding or changing trackers) | **402** `your plan has room for N trackers` (or filters) when a change would take the account past its plan's `max_trackers` or `max_filters`, counted across all its trackers; connecting through GitHub or Jira says the same on its page. Only growing past a limit is refused: an account already over one can still edit and remove. `free` has room for 1 tracker and 3 filters, `pro` has no limits |
+| `POST /v1/billing/checkout` | `{url}`: Stripe Checkout, to subscribe. 409 when already subscribed, here or through the App Store, or with no Stripe configured |
 | `POST /v1/billing/portal` | `{url}`: Stripe's customer portal, to change or cancel the subscription and see invoices |
-| `POST /v1/webhooks/stripe` | Stripe's `customer.subscription.*` events, checked against `STRIPE_WEBHOOK_SECRET`. The account is the subscription's `metadata.account`, set at checkout; active, trialing or past due puts it on `STRIPE_PLAN`, anything else on `free`. An event older than the last applied is ignored. `GET /v1/me` says `can_subscribe` and the `subscription` (`status`, `current_period_end`, `cancel_at_period_end`) |
+| `POST /v1/billing/app-store` `{transaction_id}` | `{plan, app_store}`: a subscription bought or restored in the iOS app. The service asks the App Store Server API about the transaction (production, then the sandbox), and keeps it if it was bought for this account (its `appAccountToken`); 403 if it was bought for another, 400 if Apple does not know it, 409 with no App Store configured. Active or in its grace period puts the account on `APP_STORE_PLAN`. `GET /v1/me` says `app_store_product`, the product to offer, and `app_store` (`status`, `expires_at`, `auto_renew`, `product_id`, `environment`, `original_transaction_id`) |
+| `POST /v1/webhooks/app-store` | App Store Server Notifications, version 2. Only read for which subscription a notification is about; for an account that has it, or that it was bought for, Apple is asked again as above, so a notification is never taken at its word |
+| `POST /v1/webhooks/stripe` | Stripe's `customer.subscription.*` events, checked against `STRIPE_WEBHOOK_SECRET`. The account is the subscription's `metadata.account`, set at checkout; active, trialing or past due puts it on `STRIPE_PLAN`, otherwise a live App Store subscription keeps it on `APP_STORE_PLAN`, and anything else puts it on `free`. An event older than the last applied is ignored. `GET /v1/me` says `can_subscribe` and the `subscription` (`status`, `current_period_end`, `cancel_at_period_end`) |
 | `GET /v1/me/export` | everything kept about the account, as JSON: the account, its sign-ins, devices, push routes, trackers (filters and connection included) and what was last seen. Tokens are said to be kept and never shown |
 | `DELETE /v1/me` `{confirm: "delete"}` | deletes the account now and for good: the webhooks made on Jira and Fizzy are taken off first, then the account and everything under it, every device signed out. Codes still out for its addresses go too. Backups keep it until they rotate out |
 | `GET /v1/devices` | `[{id, name, platform, created_at, last_seen_at, current}]`, newest first; times in Unix seconds |
@@ -202,7 +253,7 @@ App is private to whoever makes it until it is made public in its settings.
 The phone links the service on the push relay as it links an `hurad`
 ([relay-api.md](relay-api.md)): a push token from the relay and a key it makes
 for the text, handed over with `PUT /v1/push`. From then on the account's
-trackers are read every minute or so, by the same comparison the apps make
+trackers are read every minute or so on `pro`, every hour on `free`, by the same comparison the apps make
 for themselves (`hura_core::tracker::changes`), against what was seen kept per
 account. Each change goes to every device with a route as a `tracker_change`
 event whose text only the phone can read.
@@ -229,8 +280,11 @@ change what the notification says; the relay's duplicate check is by the
 text.) A relay that is away means the same changes are sent again at the
 next read under the same event IDs, which the relay drops as duplicates. An
 account is read only while it has a working route or an open stream, as often
-as its plan allows plus up to half a minute, and less often while none of its
-trackers answers.
+as its plan allows (`min_read_seconds`) plus up to half a minute, and less
+often while none of its trackers answers. "Read at the watcher's next pass"
+above is for a plan that reads at once (`instant`, `pro`'s); on `free` a
+webhook changes nothing and the account waits for its hourly read, and Jira
+is not searched for its filters.
 
 ### Seen
 

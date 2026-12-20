@@ -8,7 +8,8 @@
 //! trackers included.
 //!
 //! **Deleting is at once and for good.** A subscription is cancelled at
-//! Stripe first, and the account stays if it cannot be. Webhooks the service made on Jira
+//! Stripe first, and the account stays if it cannot be. One through the App
+//! Store is Apple's to cancel, never the service's: the apps say so first. Webhooks the service made on Jira
 //! and Fizzy are taken off first, while their tokens are still here to do
 //! it with; then the account goes, and with it (the schema cascades) every
 //! device, tracker, token and route. Codes still out for its addresses go

@@ -7,6 +7,7 @@ import SwiftUI
 /// Kept in the hura account and the same on every device.
 struct TrackersView: View {
     @Environment(TrackersModel.self) private var model
+    @Environment(AccountModel.self) private var account
     @Environment(\.dismiss) private var dismiss
     @State private var adding = false
     @State private var editing: String?
@@ -14,6 +15,15 @@ struct TrackersView: View {
     @State private var connecting: String?
     @AppStorage(ReviewToAgent.automaticKey) private var reviewToAgent = false
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession
+
+    /// How often hura cloud reads them, on the account's plan.
+    private var readText: String {
+        switch account.account?.plan {
+        case "free": " On the free plan it reads them once an hour; on Pro, every minute, and at once when GitHub or Jira says something changed."
+        case nil: ""
+        default: " It reads them every minute, and at once when GitHub or Jira says something changed."
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -86,7 +96,7 @@ struct TrackersView: View {
                     }
                 }))
             } footer: {
-                Text("A ticket that changes status, gets a comment from somebody else, becomes yours or turns up in a filter, and a pull request that starts waiting on you or whose checks fail or review comes back. hura cloud reads your trackers every minute or two and tells this iPhone, whether or not hura is open.")
+                Text("A ticket that changes status, gets a comment from somebody else, becomes yours or turns up in a filter, and a pull request that starts waiting on you or whose checks fail or review comes back: hura cloud tells this iPhone, whether or not hura is open.\(readText)")
             }
             Section {
                 Toggle("Send Review Comments to Agents", isOn: $reviewToAgent)

@@ -57,15 +57,14 @@ pub async fn github(
     if logins.is_empty() {
         return Ok(StatusCode::ACCEPTED);
     }
-    sqlx::query(
-        "update watches set next_read_at = now()
-         where account_id in (
-             select account_id from trackers
-             where connection->>'provider' = 'github' and lower(connection->>'login') = any($1))",
+    let accounts: Vec<Uuid> = sqlx::query_scalar(
+        "select distinct account_id from trackers
+         where connection->>'provider' = 'github' and lower(connection->>'login') = any($1)",
     )
     .bind(&logins)
-    .execute(&state.db)
+    .fetch_all(&state.db)
     .await?;
+    crate::watch::hasten(&state.db, &accounts).await?;
     Ok(StatusCode::ACCEPTED)
 }
 
@@ -98,10 +97,7 @@ pub async fn fizzy(
         .open(&crate::fizzy_hooks::label(id), &sealed)?;
     let key = hmac::Key::new(hmac::HMAC_SHA256, &secret);
     hmac::verify(&key, &body, &signature).map_err(|_| Error::unauthorized())?;
-    sqlx::query("update watches set next_read_at = now() where account_id = $1")
-        .bind(account)
-        .execute(&state.db)
-        .await?;
+    crate::watch::hasten(&state.db, &[account]).await?;
     Ok(StatusCode::ACCEPTED)
 }
 
@@ -165,10 +161,7 @@ pub async fn jira(
         }
     }
     if !due.is_empty() {
-        sqlx::query("update watches set next_read_at = now() where account_id = any($1)")
-            .bind(&due)
-            .execute(&state.db)
-            .await?;
+        crate::watch::hasten(&state.db, &due).await?;
     }
     if let Some(key) = key
         && !ask.0.is_empty()

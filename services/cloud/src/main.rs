@@ -20,6 +20,7 @@ async fn main() -> ExitCode {
 
 async fn run() -> Result<(), String> {
     let config = hura_cloud::config::Config::from_env()?;
+    let app_store = hura_cloud::app_store::AppStore::from_env(&config.apple_audience)?;
     let db = PgPoolOptions::new()
         .max_connections(10)
         .connect(&config.database_url)
@@ -54,6 +55,7 @@ async fn run() -> Result<(), String> {
         apple: hura_cloud::apple::Apple::new(config.apple_audience, config.apple_services_id),
         limits: hura_cloud::rate::Limits::new(config.client_ip_header),
         stripe: hura_cloud::billing::Stripe::from_env(),
+        app_store,
         web: hura_cloud::web::Web::https(),
         url: config.url,
         setup: hura_cloud::new_setup_token(),

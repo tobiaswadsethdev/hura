@@ -649,7 +649,7 @@ struct SignInForTrackers: View {
         ContentUnavailableView {
             Label("Sign in for trackers", glyph: .account)
         } description: {
-            Text("Your tickets and pull requests from GitHub, Azure DevOps, Jira and Fizzy come through your hura account, which keeps the trackers and reads them all day, so they are the same on every device and you hear about a change on time.")
+            Text("Your tickets and pull requests from GitHub, Azure DevOps, Jira and Fizzy come through your hura account, which keeps the trackers and reads them for you, so they are the same on every device and you hear when something changes.")
         } actions: {
             Button("Sign In") {
                 trackers.showAccount = true

@@ -71,12 +71,14 @@ pub async fn tick(state: &Shared) -> Result<Pass> {
     if taken.is_empty() {
         return Ok(pass);
     }
-    // Only accounts the watcher reads, and not one already due: its read
-    // comes anyway.
+    // Only accounts the watcher reads, not one already due (its read comes
+    // anyway), and not one whose plan waits for its read rather than being
+    // hastened: Jira is not searched for what would change nothing.
     let accounts: Vec<Uuid> = taken.iter().map(|(a, ..)| *a).collect();
     let wanted: Vec<Uuid> = sqlx::query_scalar(
         "select w.account_id from watches w
-         where w.account_id = any($1) and w.next_read_at > now()
+         join accounts a on a.id = w.account_id join plans p on p.id = a.plan
+         where w.account_id = any($1) and w.next_read_at > now() and p.instant
            and (w.account_id = any($2)
                 or exists (select 1 from push_routes p
                            where p.account_id = w.account_id and p.broken is null))",
@@ -116,10 +118,7 @@ pub async fn tick(state: &Shared) -> Result<Pass> {
     }
     pass.due = due.len();
     if !due.is_empty() {
-        sqlx::query("update watches set next_read_at = now() where account_id = any($1)")
-            .bind(&due)
-            .execute(&state.db)
-            .await?;
+        crate::watch::hasten(&state.db, &due).await?;
     }
     eprintln!(
         "jira filters: {} issue(s) on {} tracker(s): {} search(es), {} due, {} failed, {} slowed down, {}ms",

@@ -165,6 +165,20 @@ pub(crate) async fn announce(state: &Shared, account: Uuid, inbox: &Inbox) -> Re
     Ok(true)
 }
 
+/// Makes `accounts` due at once, because a tracker's webhook said something
+/// changed: those whose plan reads at once. The others wait for their read.
+pub async fn hasten(db: impl sqlx::PgExecutor<'_>, accounts: &[Uuid]) -> Result<()> {
+    sqlx::query(
+        "update watches w set next_read_at = now()
+         from accounts a join plans p on p.id = a.plan
+         where a.id = w.account_id and w.account_id = any($1) and p.instant",
+    )
+    .bind(accounts)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 /// When the account is next read: as often as its plan allows, with up to
 /// half a minute's jitter; a minute from now when the telling should be tried
 /// again; and doubling up to an hour while none of its trackers answers.
@@ -187,11 +201,13 @@ async fn schedule(state: &Shared, account: Uuid, failed: bool, told: bool) -> Re
         every + jitter
     };
     sqlx::query(
-        // The earlier of the two: a webhook that made the account due while
-        // this read held it asked for another read, and keeps it. (The
-        // lease is later than any interval, so it never wins.)
+        // A webhook that made the account due while this read held it asked
+        // for another read, and keeps it: its time has passed, where the
+        // lease's has not. (Taking the earlier of the two would let the
+        // lease cut short an interval longer than it, as free's is.)
         "update watches set failures = $2,
-             next_read_at = least(next_read_at, now() + $3 * interval '1 second')
+             next_read_at = case when next_read_at <= now() then next_read_at
+                                 else now() + $3 * interval '1 second' end
          where account_id = $1",
     )
     .bind(account)

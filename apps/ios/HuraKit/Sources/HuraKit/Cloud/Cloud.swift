@@ -87,13 +87,54 @@ public struct CloudAccount: Decodable, Equatable, Sendable {
         public var email: String?
     }
 
+    /// A subscription paid for through Stripe, from the desktop.
+    public struct Subscription: Decodable, Equatable, Sendable {
+        /// Stripe's: `active`, `trialing`, `past_due`, `canceled`, ...
+        public var status: String
+
+        /// Paid for, or the card still being retried.
+        public var isLive: Bool { ["active", "trialing", "past_due"].contains(status) }
+    }
+
+    /// A subscription paid for through the App Store, as Apple last said.
+    public struct AppStoreSubscription: Decodable, Equatable, Sendable {
+        /// `active`, `grace_period` (the card being retried, still paid
+        /// for), `billing_retry`, `expired` or `revoked`.
+        public var status: String
+        /// When it renews or, not renewing, ends.
+        public var expiresAt: Date?
+        public var autoRenew: Bool
+
+        public var isLive: Bool { status == "active" || status == "grace_period" }
+
+        enum CodingKeys: String, CodingKey {
+            case status
+            case expiresAt = "expires_at"
+            case autoRenew = "auto_renew"
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            status = try c.decode(String.self, forKey: .status)
+            expiresAt = try c.decodeIfPresent(Double.self, forKey: .expiresAt).map(Date.init(timeIntervalSince1970:))
+            autoRenew = try c.decodeIfPresent(Bool.self, forKey: .autoRenew) ?? false
+        }
+    }
+
     public var account: String
     public var plan: String
     public var signIns: [SignIn]
+    public var subscription: Subscription?
+    /// The App Store product this phone can buy, when the service takes
+    /// payments through the App Store.
+    public var appStoreProduct: String?
+    public var appStore: AppStoreSubscription?
 
     enum CodingKeys: String, CodingKey {
-        case account, plan
+        case account, plan, subscription
         case signIns = "sign_ins"
+        case appStoreProduct = "app_store_product"
+        case appStore = "app_store"
     }
 }
 
@@ -250,6 +291,13 @@ public actor Cloud {
     /// Signs another of the account's devices out.
     public func signOut(device id: String) async throws {
         _ = try await authorized("DELETE", "/v1/devices/\(id)")
+    }
+
+    /// Hands the service a subscription bought or restored through the App
+    /// Store, for it to ask Apple about and put the account on its plan.
+    /// Any of the subscription's transactions will do.
+    public func claimAppStore(transactionID: UInt64) async throws {
+        _ = try await authorized("POST", "/v1/billing/app-store", body: ["transaction_id": .string(String(transactionID))])
     }
 
     /// Everything the service keeps about the account, as the JSON it sends:
