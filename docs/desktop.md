@@ -36,22 +36,12 @@ hurad pair desktop --host 127.0.0.1      # ... or the address the window will di
 ```
 
 `pair` prints one line -- an address, a token, and the fingerprint of the
-certificate the server will present. Paste it into the window: **paste a
-pairing string** on the empty screen, or the servers icon in the header once
-something is paired. The name is optional and defaults to the host.
+certificate the server will present. Paste it into the window: **Paste a
+Pairing String** on the empty screen, or, once something is paired, **Pair a
+Server…** in the menu on the sidebar's foot, which opens Settings at Servers.
+The name is optional and defaults to the host.
 
-```
-   +---------------------------------------------------------------+
-   |  [=] servers                                              x   |
-   |                                                               |
-   |  pairing   hura://box.lan:17671/8f3c…#d8fa…                    |
-   |  name      work                                               |
-   |                                                    [connect]  |
-   |                                                               |
-   |  PAIRED                                                       |
-   |  wsl         127.0.0.1:17671                          [bin]   |
-   +---------------------------------------------------------------+
-```
+![Settings › Servers: the hint about hurad pair desktop --host, a pairing string pasted into Pairing, "work" typed as the Name, the Connect button, and devbox in the Paired list with its address and a bin to forget it](images/servers.png)
 
 `hurad connect 'hura://…'` in a terminal does the same thing, and a server paired
 either way appears in both -- they are one saved list (`~/.local/state/hura/remotes.json`,
@@ -84,7 +74,8 @@ Debian-family box resolves to `127.0.1.1` while `hurad` is bound to `127.0.0.1`
 [server.md](server.md) has the two-machine case in full, and the WSL case, where
 the address depends on how WSL is networked.
 
-**forget** drops the token this machine holds and nothing on the server. The
+The bin beside a paired server **forgets** it: that drops the token this
+machine holds and nothing on the server. The
 server stops accepting one when `hurad revoke` says so, which is the half that
 matters if a pairing string has been somewhere it should not.
 
@@ -137,21 +128,31 @@ neutral. Generated, it is a type error.
 
 ## What it shows
 
-A workspace, not a list. **Projects** on the left containing **worktrees**, what
-you have open in the middle as tabs, a **dock** beside it carrying what is true
-about the selected worktree, and on the far right **your tickets and pull
-requests**, whatever is selected.
+A workspace, not a list. The **sidebar** on the left holds the **projects** and
+the **worktrees** in them; the middle is the selected worktree as a **page**,
+with what you have open in it as tabs; beside those, the **panel** carries what
+is true about that worktree; and at the window's right edge, when it is open,
+**your tickets and pull requests**, whatever is selected.
 
-```
-   +-----------+---------------------+-----------+-----------+
-   | projects  |  agent | diff | ...  |  events   |  tickets  |
-   |  worktree |                     |  policy   |  pull     |
-   |  worktree |   whatever is open  |  facts    |  requests |
-   | projects  |                     |           |           |
-   +-----------+---------------------+-----------+-----------+
-               ^                     ^           ^
-               every edge drags
-```
+![The window: the hura and storefront projects and their worktrees down the left, docs-search working and relay-tls and price-rounding needing you; relay-tls open as a page, its title, state, branch, diff and model over the conversation, where the agent asks to edit relay/src/tls.ts with Allow, Allow and don't ask again, and Decline; the Files tab of its panel beside it; and the pull requests waiting on you, yours and everyone else's at the right edge](images/workspace.png)
+
+Every edge between them drags.
+
+**A worktree is a page**, in the shape a pull request's is. Along the top, a
+header says where you are -- the project, then the worktree; the project's name
+starts another worktree in it -- and carries the project's
+[scripts](#scripts), and at its right the toggles for the panel and for the
+tickets column. Under it is the worktree's head: its title, its slug beside it
+when it has been renamed, then where it stands as a pill in the sidebar's
+words, its branch and what it grew from, the diff, the model, whether it runs
+in a sandbox, and its pull request and ticket as chips that open them. Under
+the head are two columns: what is open, in tabs, and the panel, whose tabs sit
+in the same row.
+
+On macOS the header and the sidebar's head are the title bar, with the traffic
+lights inset; on Windows and Linux the window has no frame of its own and draws
+its own minimise, maximise and close at the top right. Either way the headers
+drag the window, and a double-click on them maximises it.
 
 **Every sidebar drags.** The handle is zero pixels wide in the layout and its hit
 area overhangs the border in both directions, so what you aim at is the line
@@ -165,7 +166,7 @@ change at all. Widths are this window's own and kept on this machine -- see
 **A narrow window keeps the middle.** When the sidebars are wider than the
 window has room for, they narrow toward their minimums so that what is open in
 the middle keeps at least 320 pixels, which is what it has at the default window
-size. When even that does not fit, the dock or the tickets sidebar folds away:
+size. When even that does not fit, the panel or the tickets sidebar folds away:
 whichever you opened less recently, so opening one folds the other instead. None of this changes the widths you chose. Widen the window and
 they come back, so a laptop screen does not overwrite a layout set up on a wider
 one. Dragging a handle while the sidebars are narrowed keeps the widths you see.
@@ -173,16 +174,63 @@ one. Dragging a handle while the sidebars are narrowed keeps the widths you see.
 **Your tickets and pull requests are the sidebar on the far right**, beside the
 workspace and beside every screen, so they are read with the agent still in
 view. Its toggle is the inbox at the right end of the header over the
-conversation, beside the panel's, in the order the two stand. **Ctrl+Shift+T**
+worktree, beside the panel's, in the order the two stand. **Ctrl+Shift+T**
 (⌘⇧T on macOS) folds it away and opens it again, from anywhere, and so do the
-Tickets and Pull Requests buttons on the left sidebar's foot, which carry the
+Tickets and Pull Requests toggles on the left sidebar's foot, which carry the
 two counts. See [Tickets and pull
 requests](#tickets-and-pull-requests) and [tickets.md](tickets.md).
 
-**Worktrees are indented under their project, with a rule down the indent.** The
-rule is the part doing the work rather than the offset: project headers are
-sticky, so once a long list has scrolled, the header above a card is not that
-card's project, and the line is what still connects it to the one it belongs to.
+### The sidebar
+
+Its head has the name and this window's version, which open
+[About](#keeping-it-current), and the button that hides the sidebar. Under it,
+a search narrows the list to the worktrees that match as you type, with **New
+Project** beside it, and then the sidebar's one filled button: **New
+Worktree**, in the project of the worktree in front, or **New Chat** when there
+is no project to put one in.
+
+**The foot says where you are**: your initials (from your hura cloud account),
+the server by name, and whether it answers -- *Connected*, *Connecting…* or *Not
+reachable*, with a dot in the states' colours. A click opens a menu of the
+paired servers, to switch between them, then **Pair a Server…**, **Search
+Conversations**, **Usage**, **Integrations**, **Settings**, and **Account** (or
+**Sign In to hura cloud…**). Beside it are **Tickets** and **Pull Requests**, two
+toggles with their counts; the pull requests' count turns amber, and counts
+only those, while some are waiting on you. A dot on Tickets means a tracker
+could not be read.
+
+**A project is a row** with its monogram -- a letter or two on a tile of its own
+colour, the same for the same name every time -- and folds the worktrees under
+it. Its `+`, shown when the row is pointed at, starts a worktree there.
+
+**A worktree is a row, title first.** Its state is a dot before the title and a
+word where its age would otherwise be (*Working*, *Needs you*, *Awaiting input*,
+*Plan to review*, *Failed*, *Setting up*). Under it is one quiet line: the branch
+when it says something, its pull request, the diff, and only the marks that are
+news -- a globe while something in the sandbox is listening, green while this
+machine previews it, and a mark for messages waiting to be said to it. One
+waiting on you says what it asks in an amber line under that. Only the selected
+one is drawn as a card. Pointed at, a row offers to snooze it, pin it or settle
+it; its menu has the rest (see [Actions are in menus](#actions-are-in-menus)).
+
+Projects and the worktrees in each can be dragged into the order you want,
+moved a step from the menu, or with Option (Alt) and an arrow key. The order is
+kept on the server, so the phone shows the same one.
+
+**Pinned** worktrees sit above the projects. **Snoozed** ones (for an hour,
+until this evening, tomorrow morning or next week) and **Settled** ones (done
+for now) go to two shelves at the foot of the list, folded until opened, each
+row with the shelf's mark and a short note: *in 3h*, *Sun*, *1d*. One waiting on
+you is never put out of sight, whatever it was snoozed or settled as. Within a
+project, related worktrees can be put in a **group**, from a worktree's menu or
+by dragging it onto the group's heading; a folded group says how many in it
+need you. A worktree started to review a pull request is listed under that
+pull request rather than here, unless it is pinned or waiting on you. A session
+waiting to start -- queued, scheduled for a time, or repeating -- is a quieter
+row after its project's worktrees. All of this is kept on the server; see
+[server.md](server.md#pinned-settled-snoozed-and-grouped), which also says why
+a settled session goes to sleep, and
+[server.md](server.md#queued-and-scheduled-sessions).
 
 It was a flat session list, and that was right while a session was the unit of
 work. It stopped being right at four repositories: a list sorted by name says
@@ -200,15 +248,26 @@ to one by URL, because two projects may share a URL: two checkouts of one
 repository is a normal thing to have, and the worktree would otherwise belong to
 both. Anything with no project -- everything `hurad new` creates, since the
 terminal has none -- is grouped by clone URL at the bottom of the tree rather
-than hidden. Forgetting a project leaves its worktrees alive and moves them
-there; a sandbox is a real thing with an agent in it, and removing one is
-`hurad rm`'s job, said out loud.
+than hidden. A chat started with no project, which has no repository at all, is
+in a **Chats** group of its own there. Forgetting a project leaves its
+worktrees alive and moves them there; a sandbox is a real thing with an agent
+in it, and removing one is `hurad rm`'s job, said out loud.
+
+### Tabs, shells and the panel
 
 **Tabs are per worktree.** A tab is a thing you have open *in* a working copy,
 so switching worktree switches the set and coming back finds it as you left it.
 Every tab stays mounted and is hidden rather than unmounted: a terminal that
 unmounts closes its channel and detaches, so switching to the diff and back
-would lose the screen and re-attach.
+would lose the screen and re-attach. Each tab is its mark and a label, with a
+rule under the open one; tabs drag into a different order, and when there are
+more than fit, the strip scrolls sideways and a middle click closes one.
+
+**Shells live in a drawer** under the conversation rather than in tabs over it.
+``Ctrl+` `` (Ctrl on a Mac too), or the terminal button at the end of the tab
+strip, opens and shuts it; it has a tab for each of the worktree's shells, a
+`+` for another, and a grip along its top to make it taller. Opening the
+drawer on a worktree with no shell starts one.
 
 **A terminal behaves like one.** tmux has no status line in a pane, and the
 wheel scrolls its history; typing, pasting or **Back to latest** returns to the
@@ -216,21 +275,23 @@ live screen. Everything else the mouse does is the pane's rather than tmux's:
 a drag selects, a double-click takes a word, and a right-click opens a menu to
 copy, paste and select all. Ctrl+Shift+C and Ctrl+Shift+V copy and paste (⌘C
 and ⌘V on macOS), as do Ctrl+C with something selected and Shift+Insert, and
-Ctrl+V on Windows. Ctrl-click (⌘-click) opens an address. A terminal is light
+Ctrl+V on Windows. Ctrl-click (⌘-click) opens an address; a link to a ticket or
+a pull request a tracker can read opens in the window. A terminal is light
 or dark with the window, unless Settings keeps terminals dark. Anything a program in the
 sandbox copies through OSC 52 lands on the clipboard; nothing can read it back.
 The status line and the mouse are set on hura's own tmux sessions when a pane
 attaches, so a worktree's sessions behave the same on the server user's tmux
 without touching their other sessions.
 
-**`+` opens another shell** in the same sandbox, under the same policy. In a
-chat session it is a menu of two, another conversation or a shell; see
-[talking to the agent](#talking-to-the-agent). It is
-not a way around the isolation; it is a second prompt inside it, which is the
-point -- you can run the tests while the agent is still working. Each shell is
-its own tmux session in the sandbox, so they do not contend: `attach -d` evicts
-a client left behind by a crash, and two tabs on one tmux session would evict
-each other instead.
+**`+` in the tab strip opens something new** in the same sandbox, under the
+same policy: in a chat session a menu of **Chat** (another conversation; see
+[talking to the agent](#talking-to-the-agent)) and **Shell**, and in a terminal
+session a shell, or a menu with **Agent** too when the agent has been closed.
+A shell is not a way around the isolation; it is a second prompt inside it,
+which is the point -- you can run the tests while the agent is still working.
+Each shell is its own tmux session in the sandbox, so they do not contend:
+`attach -d` evicts a client left behind by a crash, and two tabs on one tmux
+session would evict each other instead.
 
 What shells exist is asked of the **sandbox**, not remembered here. tmux already
 knows, and its answer outlives this window closing, the server restarting and a
@@ -241,65 +302,55 @@ pick `shell-2` and the second would silently attach to the first's.
 
 Closing a shell kills what is running in it. **The agent's tab closes too**,
 after asking, and that stops the agent: the worktree and its sandbox stay, with
-no agent in them until `+` starts another, which it offers as a third choice
-for as long as there is none. A new agent is a new conversation, without the
-task -- that was the first one's. Closing every tab leaves an empty editor that
-offers the same two ways back in. A closed agent stays closed when the sandbox
-is restarted, and a review sent with no agent running is refused rather than
-typed into a shell. `kill_shell` still refuses anything that is neither the
+no agent in them until `+` starts another, which it offers for as long as there
+is none. A new agent is a new conversation, without the task -- that was the
+first one's. Closing every tab leaves an empty page, *Nothing running here*,
+that offers the same ways back in. A closed agent stays closed when the sandbox
+is restarted. `kill_shell` still refuses anything that is neither the
 agent nor prefixed `shell-`, rather than trusting the request.
 
-**The dock is not a tab bar, and that is deliberate.** Files, git, facts, policy
-and events sit in a sidebar beside the editor, chosen by a strip of five glyphs
--- a tree, a branch, a pulse, a shield and an `i` -- for the reason the header's
-destinations have none either. Files and git are places you work
-*from* -- look at what changed, open it, come back -- and a diff you are reading
-should not have to give up its place so you can see what else changed. Facts,
-policy and events are what is true about the worktree, and keeping them one
-click away rather than behind a tab is the point: the isolation being *visible*
-is the reason this is worth building rather than adopting an ADE built on git
-worktrees, and a denial you have to go looking for is one you will not find. It
-costs width the editor would otherwise have; that is the trade.
+**The panel is not a tab bar in the middle, and that is deliberate.** **Files**,
+**Git**, **Sandbox**, **Ports** and **Facts** are its tabs, in a column beside
+the editor, each its glyph and its name (the glyph alone, named by its tooltip,
+when the column is too narrow for the names). **Ctrl+Shift+B** (⌘⇧B), or its
+toggle in the header, folds it away. Files and Git are places you work *from*
+-- look at what changed, open it, come back -- and a diff you are reading
+should not have to give up its place so you can see what else changed. Sandbox
+(what it let through and refused, and the rules it decided by) and Facts are
+what is true about the worktree, and keeping them one click away rather than
+behind a tab is the point: the isolation being *visible* is the reason this is
+worth building rather than adopting an ADE built on git worktrees, and a denial
+you have to go looking for is one you will not find. It costs width the editor
+would otherwise have; that is the trade. A worktree session, which runs on the
+server with no sandbox ([worktrees.md](worktrees.md)), has no Sandbox or Ports
+tab: nothing decides its requests and its ports are the server's own.
 
 ## Talking to the agent
 
 A new session's agent is a **chat** by default: the first tab is a
 conversation, drawn by the window, rather than Claude Code's terminal. Your
-messages on the right, the agent's replies as markdown, and every tool call as
-one card: what it ran in the header, what came back underneath. A command shows
-its output, an edit shows its diff, the todo list is a checklist, and what a
-subagent did sits inside the call that started it. Thinking is folded away and
-one click opens it. The reply is drawn as it is written.
+messages on the right; each of the agent's turns headed by its mark and its
+name, its replies as markdown and its steps hanging from a timeline. Every tool
+call is one card: what it ran in the header, what came back underneath. A
+command shows its output, an edit shows its diff, the todo list is a checklist,
+and what a subagent did sits inside the call that started it. The steps between
+two things Claude said fold into one row saying what they came to, and one
+click opens them; thinking is folded away the same way. The reply is drawn as
+it is written, and a code block in it has a button that copies it.
 
-```
-   +--------------------------------------------------------------+
-   |  agent | chat-1 | shell-1 | +                                 |
-   |                                  [ add a greeting to NOTES ]  |
-   |  > Read  NOTES.md                                              |
-   |  v Edit  NOTES.md                                              |
-   |      - hello from chat                                         |
-   |      + Hello from the chat pane.                               |
-   |  +----------------------------------------------------------+  |
-   |  | (?) Claude wants to run npm test                          |  |
-   |  |     npm test                                              |  |
-   |  |     [allow]  allow, and don't ask again   decline...      |  |
-   |  +----------------------------------------------------------+  |
-   |  +----------------------------------------------------------+  |
-   |  | tell the agent what to do                                 |  |
-   |  | ask v  Opus 5.5 (1M) v                ctx 2%  $0.13  [^]  |  |
-   |  +----------------------------------------------------------+  |
-   +--------------------------------------------------------------+
-```
+![The docs-search conversation: your message, Claude Code's reply under its name, a folded run of steps and a test command still running, a message queued for after the turn, and the composer with two background commands on it; beside it the Git tab, two commits ahead of the remote, with the commit box and the staged and changed files](images/chat.png)
 
 **What it waits on you for is a card, not a prompt to find.** A permission
 request says what the agent wants to do and shows it (the command, the diff) with
-three answers: allow, allow and stop asking for calls like it, or decline with a
-word about what to do instead. A plan is shown whole, approved into accepting
-edits or asking for each, or sent back. A question from the agent is asked from
-the composer instead, as T3 Code asks it: a drawer on the box with one question
-at a time ("1/2"), its options numbered so a key picks one, a preview under an
-option where Claude drew one, and the box itself for an answer of your own.
-Each card carries the tree's own mark for what the session waits on, because it
+three answers: **Allow**, **Allow, and don't ask again** for calls like it, or
+**Decline…** with a word about what to do instead. A plan is shown whole,
+approved into accepting edits or asking for each, or sent back with **Keep
+planning…**. A question from the agent is asked from the composer instead: a
+drawer on the box with one question at a time ("1/2"), its options as rows
+numbered so a key picks one, a preview under an option where Claude drew one,
+and the box itself for an answer of your own. The drawer gives way as it grows,
+so the box stays in view.
+Each card carries the sidebar's own mark for what the session waits on, because it
 is the same thing as the row that sent you there: a shield for a permission
 ("Needs you"), a speech bubble for a question or a plan ("Awaiting input", "Plan
 to review"). That mark is the one place the attention hue appears in a
@@ -307,10 +358,35 @@ conversation. The phone draws the same marks and words.
 
 **Enter sends, Shift+Enter is a new line, Esc stops the turn.** A message sent
 while the agent is working waits for the turn to end, which is how Claude Code
-treats one. In the box, under what you write, are the permission mode (auto,
-ask, accept edits, plan) and the model, named as a person would (Opus 5.5 rather
-than its id), both kept with the conversation, and how full its context is and
-what it has cost.
+treats one; **Ctrl+Enter** (⌘↵) instead stops the turn and says it now. In an
+empty box the up arrow steps back through what you have said in this
+conversation. The composer is one card. Along its foot: **`+`**, which holds
+**Attach Files…**, **Send Later…** and **Put Aside**; the model and its
+reasoning effort as one pill, named as a person would ("Opus 5.5 High" rather
+than an id); the permission mode (Auto, Ask, Accept Edits, Plan) as another;
+then how full the context is (see [below](#what-it-tells-you-without-being-asked))
+and the round button that sends, or stops the turn while one runs and nothing
+is written. The model and the mode are kept with the conversation.
+
+**Put Aside** (Ctrl+S, ⌘S) takes what is written out of the box and keeps it on
+this computer, one list for the whole window, since a prompt is often put aside
+to be sent somewhere else; `+` lists what is put aside, and a click puts one
+back in the box. **Send Later…** asks for a time, and how often after that (once, every
+day, every weekday, every hour), and the server says it then; see
+[server.md](server.md#queued-and-scheduled-sessions). Messages waiting to be
+said are drawn above the box as dashed bubbles, each with when, and a way to
+take it back into the box or not say it at all.
+
+**An `@` mentions a file.** What follows it is looked for in the working copy,
+and the paths that fit are offered over the box until one is picked or Esc
+puts them away.
+
+**Earlier messages can be said again.** Pointed at, a message of yours offers
+to say something else in its place: its words go back into the box, and
+sending them starts a new conversation forked from just before it, leaving this
+one as it was. **`/btw`** asks a question on the side: a conversation forked
+from this one opens beside it, with its context, without interrupting the turn,
+and closing it ends it.
 
 **A `/` is a slash command, as in Claude Code's terminal.** Typing one lists the
 commands this session's Claude Code offers, its skills and plugins' included,
@@ -337,8 +413,8 @@ commands by name alone, and has no `!`.
 **Every message says when it was sent and whether Claude has read it.** The
 time sits under it, and each new day starts with a line naming it. One tick
 means the sandbox has the message; two mean Claude Code has taken it into a
-turn. A message sent while the agent is working says `queued` and waits at the
-bottom, under the turn in progress, until that turn ends: that is when Claude
+turn. A message sent while the agent is working keeps its one tick (*queued*,
+on hover) and waits at the bottom, under the turn in progress, until that turn ends: that is when Claude
 Code reads it, not when it arrives. Once read it takes its place in the
 conversation there, right before the reply to it, so the conversation reads
 in the order Claude saw it.
@@ -346,18 +422,22 @@ The line at the end of each turn starts with the time it ended. A session whose
 agent started before receipts existed shows the times and no ticks. A tool call
 that failed stays folded, like the rest, with the failure in its header.
 
-**Subagents have a strip of their own.** An agent the conversation starts is
-listed above the box, running ones first, with whether it is still at it,
-finished or failed. One started in the background outlives the turn that
-started it: its call returns at once and the conversation moves on, so its
-card is folded away far above while it keeps working. Click it in the strip,
-or *follow this agent* in its card, and it opens beside the conversation: what
+**Work beside the conversation is on the composer's card.** An agent the
+conversation starts, and a command Claude left running in the background, is
+listed along the top of the card, running ones first, with whether it is still
+at it, finished or failed: one or two as chips, and past that the newest and a
+summary that opens a tray of all of them. One started in the background
+outlives the turn that started it: its call returns at once and the
+conversation moves on, so its card is folded away far above while it keeps
+working. Click its chip, or *Follow this agent beside the conversation* in its
+card, and it opens beside the conversation (a command, its output as it is
+written): what
 it was asked, a line on what it is doing now, how long it has run, its tool
 calls and tokens, and everything it has said and done, followed as it happens.
 Its report to the agent that started it is drawn whole. A subagent resumed
 with a new message stays one agent. The host forwards a subagent's text and
 thinking as well as its tool calls, which makes a transcript with many
-subagents longer than it was. The phone has the same strip, opening a sheet.
+subagents longer than it was. The phone has the same list, opening a sheet.
 
 A skill that runs as a subagent of its own, as `/code-review` does, is one of
 these agents too, though Claude Code marks it as housekeeping: its Skill card
@@ -368,7 +448,7 @@ over what a typed skill did only when it is done, so until then the card and
 the chip are all there is to see: running, for as long as it takes.
 
 **Files go in with the message.** Drop them anywhere on the conversation, paste
-a screenshot into the box, or pick them with the paperclip; they wait above
+a screenshot into the box, or pick them with **Attach Files…** under `+`; they wait above
 what you write until it is sent, a picture as itself and anything else by name.
 The host saves each one under `.hura/uploads/` in the session (the sandbox, or
 the record directory of a session on the server), outside the working copy so
@@ -378,9 +458,9 @@ under 5 MB goes to the model as well, as a picture pasted into Claude Code's
 terminal does, so it is seen without a tool call. A message carries up to
 10 MB of files. Closing a conversation deletes its files with its transcript.
 A session whose agent started before this existed drops files, so the
-paperclip is not offered there and a drop says so; a new session takes them.
+**Attach Files…** is not offered there and a drop says so; a new session takes them.
 
-**`+` opens another conversation** beside the agent's: the same sandbox, the
+**Chat, under `+` in the tab strip, opens another conversation** beside the agent's: the same sandbox, the
 same working copy and the same policy, with a context of its own. Two agents in
 one working copy edit the same files, which is what running `claude` in a shell
 beside the agent always meant. Closing one ends it and forgets its transcript,
@@ -389,7 +469,7 @@ computer keeps its copy, which [search](#searching-every-conversation) still
 finds. A review
 goes to the agent's conversation while there is one, then to the conversation
 most recently in use, or to a new one when every conversation has been closed.
-Shells are still there, on the same menu.
+Shells are still there, on the same menu, and open in the drawer.
 
 **Where it runs.** Not in this window, and not on the server: the image carries
 `hura-agent`, a small process that runs Claude Code through the Agent SDK
@@ -399,7 +479,7 @@ placeholder the sandbox runtime swaps for the token on the way out. It lives in 
 conversation's transcript on disk there, which is why a window opened later, a
 second window, or one that lost its connection is sent the whole conversation
 and carries on from it. It also writes the status and usage files a terminal
-agent's hooks write, so the tree, the notifications and the spend strip do not
+agent's hooks write, so the tree, the notifications and the usage page do not
 know the difference. The server reaches it through the same forward a preview
 uses.
 
@@ -408,15 +488,16 @@ the agent runs as the same user as the process that asks you, and could answer
 for itself, as it could always type into its own tmux pane. What it can reach is
 the policy's to decide, and that has not changed.
 
-**The terminal is still there.** The settings screen and the create form choose
-between `chat` and `terminal` for new sessions, and `interface` in the config
+**The terminal is still there.** **Agent** under Settings, New Worktrees, and
+the new worktree's own choice, pick between Chat and Terminal for new sessions, and `interface` in the config
 file is the same choice. A session made before chat existed stays a terminal.
 `hurad attach` on a chat session shows the host's log, which is what is worth
 reading from a terminal when a conversation will not start.
 
 ## Searching every conversation
 
-The magnifier in the header, or **Ctrl+Shift+F** (⌘⇧F on macOS), searches
+**Search Conversations**, in the menu on the sidebar's foot or the command
+palette, or **Ctrl+Shift+F** (⌘⇧F on macOS), searches
 every conversation this computer has seen, on every paired server, including
 conversations that have ended and sessions that have been removed. Words are
 looked for in what was said, by you and by Claude. A tool call is found by the
@@ -449,51 +530,58 @@ are not shared.
 
 ## The traffic pane
 
-The dock's **events** view is the allow/deny feed, re-read on the window's
-refresh interval, in two readings:
+The panel's **Sandbox** tab has two views. **Activity** is the allow/deny
+feed, re-read every few seconds, in two readings:
 
-- **endpoints** folds it by destination: `docs.rs:443`, how many times it was
-  denied and allowed, whether the policy opens it *now*, and which global list
-  it is on. Expanding a row shows its recent decisions.
-- **log** is the feed in order: time, verdict, what it was about, and why. The
-  runtime counts rather than lists, so a line stands for every time the same
-  thing happened, with `×3` beside it.
+- **By endpoint** folds it by destination, denied above allowed: `docs.rs:443`,
+  how many times it was denied and allowed, whether the policy opens it *now*,
+  and which global list it is on. Expanding a row shows its recent decisions. A
+  denied row carries an **Allow** button, and **Paths** where the host was
+  refused outright.
+- **As a log** is the feed in order, newest first: time, verdict, what it was
+  about, and why. The runtime counts rather than lists, so a line stands for
+  every time the same thing happened, with `×3` beside it.
 
-The chips above both filter to all, denied or allowed.
+The chips above both filter to All, Denied or Allowed.
 
 Right-click an endpoint (or a log line naming one) to change what the session
 may reach:
 
-- **Allow in this session** opens the whole host, applied at once, and the row
+- **Allow in This Session** opens the whole host, applied at once, and the row
   flips to *open*.
-- **Allow in every new session too** does the same and puts it on the global
+- **Allow in Every New Session Too** does the same and puts it on the global
   allow list.
-- **Allow only some paths…** opens the same panel on *only these paths*: a
+- **Allow Only Some Paths…** opens the same panel on *only these paths*: a
   method and a path glob per row, so a package feed can be opened without the
   rest of its host. A URL pasted into a row is cut down to its path.
-- **Show the paths it asks for** (or **paths** on the row) has the runtime
+- **Show the Paths It Asks For** (or **Paths** on the row) has the runtime
   read each request to a host it refused outright, so the next try shows its
   method and path. It lets nothing through; see
-  [policy](policy.md#only-some-paths).
-- **Allow this path…** replaces the two one-click allows on a denial that a
-  rule's own paths made. It names the request it refused, and the panel starts
-  from that request instead of handing over the whole host.
+  [policy](policy.md#only-some-paths). **Stop Reading Its Requests** undoes it.
+- **Allow This Path…** (or **Allow These Paths…**) replaces the one-click
+  allows on a denial that a rule's own paths made, beside **Allow the Whole
+  Host…**. It names the request it refused, and the panel starts from that
+  request instead of handing over the whole host.
 - **Block…** denies an endpoint the policy opens, for everything in the sandbox
   (git included, if it is git's), so it asks under the row first, with the
   same *every new session too* option.
 
-The policy pane has menus as well: block a host, remove a rule, take an entry
-off a list. See [policy.md](policy.md#acting-on-a-denial) for what each change
+**Rules**, the other view, is the policy the sandbox decides by, and has menus
+as well: block a host, remove a rule, take an entry off a list. See [policy.md](policy.md#acting-on-a-denial) for what each change
 does to the session's rules.
 
 ## Previews
 
 When something in a sandbox starts listening -- `npm run dev`, a Python
-server, anything on loopback or on every address -- the globe on the dock's
-**ports** tab counts it, and the session's row in the tree shows a globe too.
-The pane lists each port. *Preview* opens it in your browser at
-`localhost:<the same port>`, or another number when this machine already uses
-that one. A port the list does not show can be typed in.
+server, anything on loopback or on every address -- the panel's **Ports** tab
+counts it, and the session's row in the sidebar shows a globe. The pane lists
+each port. **Preview in the Window** opens it in a tab beside the conversation,
+with a path to type, reload, a phone's width (390 pixels) or the tab's, and
+**Open in Browser**; **Preview in Browser** opens it in your browser. Either
+way it is served at `localhost:<the same port>`, or another number when this
+machine already uses that one, and **Copy Address** copies that. A port the
+list does not show can be typed in. The command palette offers the worktree's
+ports as well.
 
 It goes through the paired connection, not around it. The window listens on
 this machine's loopback and carries each connection to `hurad` as a channel on
@@ -511,15 +599,16 @@ recent Node listens on `::1` only, and the preview targets that rather than
 `127.0.0.1`, where it would find nothing.
 
 **Seeing and stopping it.** A port being previewed has a green globe, in the
-pane and on the session's row in the tree, and a second line saying where it is
+pane and on the session's row in the sidebar, and a second line saying where it is
 on this machine and how many connections are open through it -- here and on
-the server. Its square button stops it: this machine stops listening, every
+the server. Its square button (**Stop Forwarding and Close Every Connection**)
+stops it: this machine stops listening, every
 open connection is closed (a tab's live-reload socket included), and the
 server's forward is stopped too rather than left for its idle minutes. A
 forward another client paired with the same server started shows up as well,
 and stops the same way.
 
-**Killing the process.** The trash button on a port, or on a row of the
+**Killing the process.** The bin on a port, or on a row of the
 **processes** list under the ports, stops a process inside the sandbox: `TERM`,
 then `KILL` two seconds later, after asking. The agent and its tmux are listed
 and cannot be killed from here -- that is ending the session, which is what
@@ -534,11 +623,20 @@ process list.
 
 ## What it is spending
 
-Every worktree's row carries what its session has spent and a ring for how
-full its context is; the ring turns amber past 80%, which is about where the
-agent compacts and forgets. The foot of the tree is the total across every
-session that has reported, with the breakdown on hover. All of it is the status
-line's own numbers, arriving with the poll the row already gets.
+**Usage**, in the menu on the sidebar's foot, opens the settings card on what
+the worktrees have spent and what each Claude account has left: every
+account's 5-hour and 7-day windows with when each resets, grouped by the
+account the worktrees on it were started on; then the cost, the time spent
+working and the lines added and removed, in total; then each worktree by what
+it cost, a click away from opening it. All of it is the status line's own
+numbers, arriving with the poll each row already gets, so it moves as they do.
+An account's windows are what its worktrees last heard, since Claude Code says
+how much of an allowance is gone only in its answers to the agent: an account
+with nothing running says nothing new.
+
+How full one conversation's context is sits in its composer, as a
+[ring](#what-it-tells-you-without-being-asked); the panel's **Facts** tab has
+how long the session has worked and the lines it changed.
 
 ## Actions are in menus
 
@@ -551,70 +649,108 @@ dangerous ones are red and last.
 
 | Row | Menu |
 |---|---|
-| project | new worktree, copy repository URL, forget project |
-| worktree | copy name, copy branch, destroy worktree |
-| changed file | open diff, stage or unstage, copy path, discard changes |
-| file | open or expand, copy path, copy name |
-| endpoint, log line | allow, block, copy endpoint, copy line |
-| policy host, rule, list entry | block, remove the rule, remove from the list, copy |
+| project | New Worktree, New Group, Copy Repository URL, Move Up and Down, Forget Project |
+| group of worktrees | Rename…, Remove Group (its worktrees stay) |
+| worktree | Rename…, Pin to the Top, Snooze, Settle, its group, Move Up and Down, Copy Name, Copy Branch, Open its pull request, Destroy Worktree |
+| waiting to start | Start Now (Start One Now when it repeats), Copy Name, Remove from Queue (Stop Repeating) |
+| changed file | Open Diff, Stage or Unstage, Copy Path, Discard Changes… |
+| file | Open (Expand or Collapse a folder), Download (Download as Zip), Copy Path, Copy Name |
+| endpoint, log line | the allows, Block…, Copy Endpoint, Copy Line |
+| policy host, rule, list entry | Block…, Remove This Rule, Remove from the List, Copy |
+| ticket, pull request | Open, Open in the Browser, Copy Key or Copy Branch, Copy Link |
 
-Two actions stay on the row as well, shown on hover: **+** on a project, because
-starting a worktree has no other door, and stage/unstage on a changed file,
-because it is done forty times an hour.
+A few actions stay on the row as well, shown on hover: **+** on a project,
+because starting a worktree is the reason to be pointing at one; snooze, pin
+and settle on a worktree, where its state is; and stage or unstage on a
+changed file, because it is done forty times an hour.
 
-## Where it goes, and why it is all icons
+Menus, dropdowns, the command palette and tooltips are drawn in one floating
+material, and a tooltip is the window's own rather than the system's. One that
+is open stays open while the conversation behind it moves on.
 
-The window has four buttons in the top-right of the header: new project, then
-the integrations, the servers and the settings. **None of them carries a
-word.** The row used to read `inbox  new project  integrations servers
-settings`, about 210 pixels of label for five things pressed once each per
-sitting, in a 40-pixel strip that also has to hold a rate-limit
-reading and an error message.
+## Getting around
 
-The old note in `icons.tsx` said an icon-only toolbar is a quiz. It was right
-about the failure mode and wrong that there was no answer, and the answer is
-three things that had to be built rather than asserted:
+Every shortcut, and the palette's prefixes, are listed in
+[shortcuts.md](shortcuts.md).
 
-- every button carries a `title` and an `aria-label`, so the word is one hover
-  away for as long as it takes to learn four glyphs, and a button whose only
-  content is an SVG has no accessible name at all without the second one;
-- the screen each button opens is **headed by the same glyph beside its name**,
-  so pressing one teaches what it was;
-- the one that is showing is lit, so the strip says where you *are* and not
-  only what it can do. Pressing the lit one goes back to the workspace, which
-  means the press that taught you what a glyph meant is also the press that
-  undoes it.
+**The command palette** is **Ctrl+K** (⌘K): one box to go anywhere and do
+anything. What is typed narrows a list in groups -- the worktrees, each with
+its state as the sidebar says it; New Chat and a new worktree in each project;
+your tickets and pull requests; and things to do, among them the project's
+scripts, a preview of each port the worktree in front listens on, the panes'
+toggles, the settings' pages and the theme. The arrows move, Enter does the one
+lit, and Esc puts it away. On a ticket or a pull request, **Ctrl+Enter** (⌘↵)
+starts a worktree from it instead of opening it. In a terminal on Windows and
+Linux, Ctrl+K stays the shell's.
 
-A tooltip on its own would have been the quiz with an answer key.
+A first character narrows it to one kind, and the palette's foot names them:
+`>` things to do, `@` worktrees, `#` tickets and pull requests, `+` something
+new. It also reads what is typed. A link opens in the window when a tracker
+can read it, and in the browser when none can. A Jira key (`WEB-12`) opens that
+ticket, whether or not it is in the sidebar. A pull request is `#12` in the
+project in front, `project#12`, or `owner/name#12`. After `+`, `+web fix the
+flaky test` offers a new worktree in `web` with that as its task, and words
+with no project name offer them to the project in front, or to a new chat.
 
-One hairline divides `new project` from the three after it, because that one is
-an **action** and the rest are **places**. Without it the header is four
-buttons of which one does not come back. The tickets used to be a fourth place;
-they are a sidebar now, because what is yours is worth seeing while you work
-and not only when you go and look.
+**Shortcuts**, as they ship (Ctrl on Windows and Linux, ⌘ on a Mac):
 
-**The places are screens, not dialogs.** They were modal, and being modal
-was wrong for all of them in the same way: a dialog is the right shape for a
-question that must be answered before anything else can happen, and none of
-these asks anything -- they are places you go to look at a list and change
-something in it. What it cost concretely: the integrations screen is a
-container per row with its own log under it, living in a 760-pixel box with a
-`max-height: 82vh` and a scrollbar of its own inside a window that already had
-one, while the scrim reserved a third of the display to draw black over. These
-screens also *explain* the workspace behind them (a secret that is not stored
-is why an MCP server will not start), and a scrim dimmed the evidence while
-you read about it.
+| Keys | Does |
+|---|---|
+| Ctrl+K | the command palette |
+| Ctrl+Shift+P | the palette's things to do (`>`) |
+| Ctrl+Shift+O | open a ticket or pull request (`#`) |
+| Ctrl+Shift+N | a new worktree in a project (`+`) |
+| Ctrl+F | find in this view |
+| Ctrl+Shift+F | search conversations |
+| Ctrl+Shift+T | show or hide the tickets and pull requests |
+| Ctrl+Shift+B | show or hide the panel |
+| ``Ctrl+` `` | show or hide the terminal drawer (Ctrl on a Mac too) |
+| Ctrl+Alt+↓, Ctrl+Alt+↑ | the next and the previous worktree, in the sidebar's order |
+| Ctrl+, | settings |
+| Ctrl+S | put the prompt aside |
 
-The create forms stayed dialogs, and so did the destroy confirmation. Those are
-questions with a submit button, asked from somewhere and answered back to it.
+Hiding the sidebar, a new worktree, a new chat and running the project's first
+script have commands but no keys until you give them some. **Keybindings**, in
+Settings, changes any of them: press the keys to record a binding, and one
+changed shows how to put it back.
+
+**Find in this view** is Ctrl+F (⌘F): a bar that finds in the view the keyboard
+is in, or the one last clicked, or else the pull request, ticket or
+conversation on screen -- the panel's panes, a file or diff tab, a pull
+request's files. Enter and Shift+Enter step through what it found. What is not
+drawn is not found: a tool call folded shut, the lines a diff folds away. A
+terminal keeps Ctrl+F, readline's forward a character.
+
+**Everything that is not a worktree** is behind the sidebar's foot, the palette
+or a shortcut, rather than in a row of buttons along the header. The header
+keeps only the toggles for what stands beside the worktree, the panel and the
+tickets column, in the order they stand. Every icon-only button carries a
+tooltip and an `aria-label`, so the word is one hover away for as long as it
+takes to learn the glyph, and a button whose only content is an SVG has no
+accessible name at all without the second one. The one whose view is showing
+is lit, so the foot's toggles say where you *are* and not only what they can do;
+pressing the lit one goes back.
+
+**Settings is a card over the window**, with the window blurred behind it and
+its pages listed down its left, with a search over them that finds a setting by
+the words somebody would look for it with. Esc, its close button or a click on
+the window behind closes it. **Search Conversations**, a **pull request** and a
+**ticket** are screens instead: each takes the middle of the window, where a
+worktree would be, because they are places you read in rather than questions to
+answer. A new worktree is a draft in the middle too ([Starting
+work](#starting-work)).
+
+The dialogs left are the questions: **New Project**, the project's
+**Scripts**, and the confirmation before anything that ends something.
 `Confirm.tsx` is the only `alertdialog` in the window and the only thing that
 takes it hostage.
 
 **The workspace is hidden, not unmounted, while a screen is open.** Every
 terminal lives under it, and a terminal that unmounts closes its channel and
-detaches from tmux -- so opening the settings would drop the agent's stream and
-every shell's beside it. Nothing would be lost, because tmux holds the screen;
-it would simply be a window that flickers every time you look at a setting.
+detaches from tmux -- so opening a pull request would drop the agent's stream
+and every shell's beside it. Nothing would be lost, because tmux holds the
+screen; it would simply be a window that flickers every time you look at
+something else.
 
 ### Nothing here, said with a glyph
 
@@ -650,7 +786,8 @@ neutral spinner rather than borrowing the working one.
 ### The vocabulary is in one file
 
 `icons.tsx` names every glyph the window uses, and nothing else imports
-`lucide-react`. That rule is what keeps an icon-led interface honest: an icon
+`lucide-react` but `fileIcons.tsx`, for its folders, and `main.tsx`, for the
+provider. That rule is what keeps an icon-led interface honest: an icon
 is now a *term*, and a term used in two panes has to be the same picture in
 both. A `RefreshCw` imported straight from the library in one pane beside a
 `RotateCw` in another would be two words for one idea, and there is no label
@@ -663,17 +800,20 @@ purpose, because both bring refs down and only one touches the working copy;
 `Push` and `Publish` likewise, because a branch the remote has never heard of
 is a different operation from one that is merely behind.
 
-Everything renders on one grid: 14 pixels, with a stroke of 1.25 *actual*
-pixels, set centrally by `LucideProvider` in `main.tsx`. The empty-state glyphs
+Everything renders on one grid: 14 pixels, with a stroke of 1.75 *actual*
+pixels, set centrally by `LucideProvider` in `main.tsx`: lucide's own 2 reads
+as bold beside 13 and 14 pixel text, and the 1.25 it used to be read as faint. The empty-state glyphs
 are the deliberate exception at 26 and 40 pixels, and they pass lucide's `size`
 prop rather than being resized in CSS -- `absoluteStrokeWidth` divides the
 stroke by the size at render time, so a `width: 26px` in a stylesheet scales a
-stroke computed for 14 and lands at 2.3 pixels: a bold icon in a window that
-has none.
+stroke computed for 14 and lands at more than 3 pixels: a bold icon in a window
+that has none. File and folder icons are the other exception, at 16 pixels, as
+the file tree draws them.
 
 ## What it tells you without being asked
 
-**A worktree waiting on a permission prompt sends an OS notification.** It is
+**A worktree that starts waiting on you sends an OS notification** -- on a
+permission, a question or a plan. It is
 the single thing this window has that a terminal cannot: watching four agents is
 exactly the case where a terminal loses, and a `waiting` badge in a list you are
 not looking at is a badge nobody sees.
@@ -695,9 +835,9 @@ only when something changed, which is what that channel exists for.
 no file it writes them to and no endpoint to ask; what it has is a `statusLine`
 command it invokes on every render with a JSON payload. The image bakes one in
 whose real job is to keep the payload where a poll can read it -- see
-[sandbox-image.md](sandbox-image.md) -- so the facts pane can show what a session
-has done, and the chat composer how full its context is and the account's
-rate-limit windows.
+[sandbox-image.md](sandbox-image.md) -- so the Facts tab can show what a session
+has done, the Usage page what it cost, and the chat composer how full its
+context is and the account's rate-limit windows.
 
 **The context is a ring in the composer**, hollow when a conversation is new and
 closing as it fills, yellow past 70% and red past 90%. It is there rather than
@@ -711,20 +851,26 @@ reports the same percentages.
 
 ## Keeping it current
 
-The wordmark in the top-left corner carries the window's version, and opens
-the **about** screen: this window's version, the paired `hurad`'s, the agent's,
-and links to the releases, the docs and the issue tracker. The window and the
+The name at the head of the sidebar carries the window's version, and opens
+**About** in the settings card: this window's version, the paired `hurad`'s,
+the agent's, and links to the releases, the docs and the issue tracker. The window and the
 server release separately and their versions need not match; what is flagged
 is the two speaking different protocols, and then the older one needs an
 update.
 
 The window asks gethura.app (`site/desktop/latest.json`, which every desktop
 release rewrites) whether there is a newer release at launch, again when
-it comes back into focus after six hours, and whenever *check* is pressed on the
-about screen -- so learning about a release never needs a restart. When there
-is one, a badge with the new version appears beside the wordmark; it opens the
-about screen, which shows the release notes and *install & restart*. That
-downloads it, checks it, runs the installer and relaunches.
+it comes back into focus after six hours, and whenever **Check** is pressed on
+About -- so learning about a release never needs a restart. When there is one,
+a badge with the new version appears at the head of the sidebar; it opens
+About, which shows what's new and **Install & Restart**. That downloads it,
+checks it, runs the installer and relaunches.
+
+About does the same for the server: it says whether a newer `hurad` is out, and
+**Update & Restart** fetches it and restarts `hurad` with it, after asking --
+sessions keep running, and every window and phone connected to it reconnects.
+**Restart** alone is there too. A server that cannot update itself from there
+says so.
 
 **It asks rather than acting.** What arrives is verified against a signature
 made when the release was built, so the risk was never what gets installed --
@@ -738,24 +884,34 @@ Windows and the Mac, and not Linux, which is not an oversight: the release
 page carries a Windows installer and a Mac app and no Linux one, because a
 Tauri bundle links against the webkit2gtk of the distribution that built it.
 On a Mac the update is the app bundle, replaced where it was installed. On Linux the window is built from the tree,
-so there is nothing for an updater to fetch: the about screen says the build is
+so there is nothing for an updater to fetch: About says the build is
 from source, and no badge ever appears.
 
 ## Tickets and pull requests
 
-The sidebar on the far right is what is yours on your trackers: the tickets
-assigned to you or created by you, and the pull requests you opened or that are
-waiting on you, each heading in those two groups. It replaced a tickets screen
-that hid the workspace to show one column per filter, and the filters and the
-Jira board went with it. Every tracker is asked the same question, so there is
-nothing to write, and the sidebar means the same thing whichever tracker it
-reads.
+The sidebar on the far right is what is yours on your trackers. It has two
+views, a tab for each with its count (their marks alone when the column is too
+narrow for the names), and shows one at a time so neither is scrolled past to
+reach the other. **Tickets** are those assigned to you and those you created,
+with a group for each of a Jira tracker's JQL filters between the two.
+**Pull requests** are those waiting on you (a review asked of you, or assigned
+to you), those ready for you to pick for review where a tracker keeps such a
+queue, and those you opened; under them, everybody else's open pull requests,
+where a tracker reads a repository, which are not counted in the tab and never
+notify. A row in two groups is in the first. Every tracker is asked the same
+question, so the sidebar means the same thing whichever tracker it reads. Its
+menu sorts each view and reads them again.
 
 It sits in `main` beside the workspace *and* beside any screen, so it does not
-go away when the settings are open. Folded, it takes no room; its toggle in
-the header, the two counts on the left sidebar's foot and **Ctrl+Shift+T** move
-between the two. Its top is a tab for each, with its count, which drop their names for
-their marks when the column is too narrow for both.
+go away when a pull request or the search is open. Folded, it takes no room;
+its toggle in the header, the two toggles on the left sidebar's foot and
+**Ctrl+Shift+T** move between the two.
+
+**A row is two lines.** A pull request is led by its author's picture with the
+forge's mark on it, a ticket by its mark ringed in its status's colour. The
+title takes the first line with its age; under it one sentence, where a state
+is a word in its colour (`#229 · Changes requested · on saved-carts · checks
+failing`), with its worktree early on it so it is the last to be cut short.
 
 **A row knows its worktree.** A ticket a session was started from, or one a
 worktree's branch is named after, shows that worktree and its agent's state;
@@ -763,55 +919,79 @@ so does a pull request a session was started from, or whose branch a worktree
 in the same repository is on. Clicking it selects the worktree. A row with no
 worktree has a start button. For a ticket it asks which project (the selected
 worktree's first); for a pull request it offers to **work on it** or **review
-it**, in a project that is a clone of its repository. Either opens the create
-form filled in.
+it**, in a project that is a clone of its repository. Either opens a new
+worktree's draft, filled in.
 
-**A Jira ticket opens beside the sidebar**, over the dock rather than in a
-column of its own: it is read and put away, and the workspace should not reflow
-for it. It is the same panel the tickets screen had, status, fields and
-comments all changeable. Other trackers' tickets open in the browser.
+**A ticket or a pull request is read in the middle of the window**, where a
+worktree would be, as a page: a bar naming it, a large title with where it
+stands, then what it says, with its facts in a column beside. A Jira ticket or
+a Fizzy card is changed there too -- its status from the pill under its title,
+its fields behind **Edit**, its comments where they are read. Other trackers'
+tickets open in the browser. A link to a ticket or a pull request, in a
+conversation, a terminal or the command palette, opens it here when a tracker
+can read it.
 
-**So does a pull request**, wider, in three tabs: the overview (description,
-every check by name, the reviewers and your own review), the conversation
-(comments, reviews and threads on lines, with replies), and the files, each
-opening to its diff in the same Monaco editor the dock's diff pane uses. You can
-comment, reply, approve and ask for changes from there; merging and resolving
-threads stay on the forge, one click away in its header.
+**A pull request's page** is laid out as GitHub's new one is: a bar with where
+its merge stands and your review, the title, its state, whose it is and which
+branch goes where, then **Overview**, **Commits**, **Checks** and **Files
+Changed**. The overview says whether it can merge -- its checks, its comments,
+its approvals, each opening to the detail -- then the description and the
+conversation, newest first, filtered to all of it, what is unresolved, or yours.
+A check opens to its steps, read from GitHub Actions or Azure Pipelines and
+read again while it runs. The files open to their diffs in the same Monaco
+editor the panel's diff tabs use, narrowed to some of the commits when you pick
+them. From here you can comment on it or on a line, reply to a thread and
+resolve it, change or delete what you said, approve, ask for changes, and merge
+it, now or once it can (GitHub's auto-merge, Azure DevOps' auto-complete), with
+the branch deleted after if you choose. People's pictures are shown throughout.
+[tickets.md](tickets.md#reading-and-reviewing-a-pull-request) has the detail.
 
-**A worktree on one of those pull requests says so in the tree**: its number
-and checks sit on the branch line, and a click on them opens the pull request
-rather than selecting the worktree.
+**Starting from a pull request** is the button at the end of its title, where
+GitHub has its Code button. **Work on It** starts a worktree on its branch,
+whose pushes update the pull request. Its menu has **Review It**, a worktree
+whose agent reads it and reports back, and **Review in Background**, whose
+agent files what it finds as draft comments that appear in the files, to be
+rewritten, dismissed, asked about, and published as one review with the verdict
+you choose. With more than one project that is a clone of its repository, the
+menu also picks which. Once there is a worktree on it, the button goes to it.
+
+**A worktree on one of those pull requests says so in the sidebar**: its row
+carries the pull request's mark, with its checks on hover, and a click on the
+mark opens the pull request rather than selecting the worktree.
 
 **What its reviewers said goes back to that worktree's agent** as one message,
-in the format of a review written in the dock: by file and line, with what was
+in the format of a review written on a diff: by file and line, with what was
 said about the pull request as a whole first. Every thread that is still open
 and has a word in it from someone other than the pull request's author, with
 the author's replies under it; a thread with a new reply goes again, whole. The
 server remembers which comments each session has been sent, so the agent hears
-each one once however many times it is asked. **Send Comments to the Agent**
-in the pull request's footer does it now. A switch on the settings screen does
-it for every pull request you opened each time the sidebar is read, while the
-window is open. It is off by default, because it types into an agent that may
-be busy with something else.
+each one once however many times it is asked. **Send Comments to the Agent**,
+under the worktree in the pull request's side column and in the menu of the
+button that goes to it, does it now. **Send review comments to their agents**,
+under Settings, General, does it for every pull request you opened each time
+the sidebar is read, while the window is open. It is off by default, because it
+types into an agent that may be busy with something else.
 
 What is worth interrupting for is something *changing*: a ticket's status,
 somebody else's comment, a ticket newly yours, a review asked of you, your
 pull request's checks failing or its review coming back. hura cloud, which
 keeps the trackers and reads them all day, tells the window as it finds it,
-and the window says so as an OS notification; it is a switch on the settings
-screen. Signed out of hura cloud there are no trackers, and the sidebar says
+and the window says so as an OS notification; it is a switch under Settings,
+General. Signed out of hura cloud there are no trackers, and the sidebar says
 so. A tracker that could not be read says so at the top of the
 sidebar rather than leaving its rows quietly missing.
 [tickets.md](tickets.md) is the whole of it.
 
 ## Integrations
 
-The integrations icon in the header opens what the server holds on your
-sessions' behalf: the MCP servers and what each one is doing, the secret names it has, and the skills this machine has pushed to it. Three
+**Integrations**, in the menu on the sidebar's foot or the settings card, is
+what the server holds on your sessions' behalf: the MCP servers and what each
+one is doing, the secret names it has, and the skills this machine has pushed
+to it. Three
 things that used to be three procedures in a document -- a `docker run` line to
 copy, a `-e` argument in a shell history, a path in a config file that cannot
-reach your laptop. Trackers used to be here too; they are on the settings
-screen now, under the hura cloud account that keeps them.
+reach your laptop. Trackers used to be here too; they have a page of their own
+in Settings now, beside the hura cloud account that keeps them.
 
 Every button there answers with the whole view, re-read, for the reason the git
 view does the same: they explain each other, and a container that will not start
@@ -835,36 +1015,61 @@ directory. See [skills.md](skills.md).
 
 ## Settings
 
-The settings icon in the header opens two halves, and the split between them is
-the only structure the screen has -- because it is the only one that matters: **who owns
-the answer.**
+**Settings** -- in the menu on the sidebar's foot, the command palette, or
+**Ctrl+,** (⌘,) -- is a card over the window with its pages down the left:
+**General**, **Appearance**, **Diffs** and **Keybindings**, which are this
+window's; **New Worktrees**, **Projects** and **Integrations** under *Server*;
+**Servers**, **Trackers** and **Account** under *Connections*; and **About**.
+**Usage** opens in the same card from the foot's menu. The **Account** page is
+your hura cloud account: see [account.md](account.md). A search over the pages
+finds a setting by the words somebody would look for it with. The split between
+the pages is the only structure that matters: **who owns the answer**, and each
+page says which in the line over it.
 
-The top half writes the *server's* config file: the branch prefix, the base
-branch, the policy and providers a new session starts with, and whether `hurad`
-fetches releases in the background. Those belong to the server because they hold
-for every session on it, including the ones `hurad new` starts from a terminal --
-a window keeping its own branch prefix would be a second convention that
-disagrees with the first, and the disagreement would show up as a branch name
-nobody's commit hooks recognise. The screen says which file it writes, because
-that file may be on another machine. See
-[configuration.md](configuration.md#editing-it-from-the-window) for what it does
-and does not touch, and why it edits the file rather than regenerating it.
+**New Worktrees** writes the *server's* config file: the branch prefix, the
+agent (chat or terminal), the base branch, the policy and credentials a new
+session starts with, whether a worktree started without a name is named by
+Claude Haiku, how many queued sessions run at once, and whether `hurad` updates
+itself (and keeps its sandbox images at their newest builds). Those belong to
+the server because they hold for every session on it, including the ones
+`hurad new` starts from a terminal -- a window keeping its own branch prefix
+would be a second convention that disagrees with the first, and the
+disagreement would show up as a branch name nobody's commit hooks recognise.
+The page says which file it writes, because that file may be on another
+machine. See [configuration.md](configuration.md#editing-it-from-the-window)
+for what it does and does not touch, and why it edits the file rather than
+regenerating it. Above them, **Claude accounts** signs the server in to the
+Claude accounts a worktree can be started on, kept on the server for every
+window and phone connected to it.
 
-The bottom half never leaves this machine: the three sidebar widths, how often
-the worktree list is re-read, whether the OS is told when an agent starts
-waiting or when your tickets and pull requests change. Below it are the hura
-cloud **account** and the **trackers** it keeps, which do leave this machine:
-see [tickets.md](tickets.md#setting-one-up). The rest is in `localStorage`, which for a Tauri window is a file in its own data
-directory -- so it survives the window closing without a request, a round trip
-or a file format. Every value is read back through a validator, because the
-store is on disk and an older build may have written something else into it.
+**Projects** is what each project's new worktrees start with -- each choice
+either the server's default or the project's own -- kept with the project on
+the server, so every window starting a worktree there agrees. A new worktree's
+draft opens with them.
 
-The server half saves on a button and the window half applies as you change it,
-which is the one place this application acts on a press rather than immediately.
-A config file re-read by every command is not somewhere to land a half-typed
-branch name, and the server refuses a policy that is not a template -- an error
-per character while somebody types `feature-work` is not a form. A width has
-nothing to validate against and the whole point of it is seeing it.
+**General**, **Appearance**, **Diffs** and **Keybindings** never leave this
+machine: whether the OS is told when an agent starts waiting or when your
+tickets and pull requests change, and whether reviewers' comments go to their
+agents; the mode (dark, light or the system's), a VS Code theme imported in
+place of Grove's colours, whether terminals stay dark, the interface and code
+fonts and sizes; diffs side by side or stacked, and whether whitespace-only
+changes are hidden; and the shortcuts. The sidebars' widths are kept with them,
+set by dragging rather than on a page. All of it is in `localStorage`, which
+for a Tauri window is a file in its own data directory -- so it survives the
+window closing without a request, a round trip or a file format. Every value
+is read back through a validator, because the store is on disk and an older
+build may have written something else into it. **Servers** is the saved list
+of [paired servers](#connecting-it-to-a-server), and **Account** and
+**Trackers** are hura cloud's, which do leave this machine: see
+[tickets.md](tickets.md#setting-one-up).
+
+New Worktrees saves on **Save**, in the card's header, and every other page
+applies as you change it, which is the one place this application acts on a
+press rather than immediately. A config file re-read by every command is not
+somewhere to land a half-typed branch name, and the server refuses a policy
+that is not a template -- an error per character while somebody types
+`feature-work` is not a form. A font size has nothing to validate against and
+the whole point of it is seeing it.
 
 Turning notifications off gates the notification and not the bookkeeping: the
 states seen keep being recorded, or turning them back on would find every
@@ -883,12 +1088,14 @@ allowed to be one click with no question. They reappear grouped by their clone
 URL at the bottom of the tree, because a session is a real thing with an agent
 in it and no amount of bookkeeping removes one.
 
-**Destroy a worktree** -- in the row's context menu, in red at the bottom -- is
-the one that ends something. The sandbox goes, and with it anything the agent
-has not pushed. It asks first, and says so. Its conversations are kept on
+**Destroy Worktree** -- in the row's context menu, in red at the bottom -- is
+the one that ends something. The sandbox goes (for a worktree session, its
+directory), and with it anything the agent has not pushed. It asks first, and says so. Its conversations are kept on
 this computer, so [search](#searching-every-conversation) still finds them. It used to be an icon on the card,
 revealed on hover; a menu is a deliberate gesture, and the card gets its width
-back.
+back. A worktree whose sandbox has gone from under it says so in place of its
+page, *No sandbox behind this worktree*, with the reason when there is one and
+**Remove** to clear it away.
 
 `hurad rm <name>` is the same operation from the command line, and it is the same
 function underneath -- so a record cannot be left behind by one that the other
@@ -896,10 +1103,32 @@ would then report as a session whose sandbox has died.
 
 ## Starting work
 
-**new project** opens the picker; picking a checkout makes the project. Then
-**+** beside a project starts a worktree in it, which is the form without the
-repository question -- the project is the standing answer to that one, and what
-is left is the part that differs between one worktree and the next.
+**New Project**, beside the sidebar's search, opens the picker; picking a
+checkout makes the project. Then **New Worktree**, **+** beside a project, the
+project's name in the header, or `+` in the command palette starts a worktree
+in it, without the repository question -- the project is the standing answer
+to that one, and what is left is the part that differs between one worktree and
+the next. **New Chat** starts a session with no project and no code behind it:
+a conversation in a sandbox of its own.
+
+![A new worktree in hura: "What should we build in hura?" over the task's composer, with Chat, the account, the model and Now; under it where it runs (Sandbox, from main, under feature-work), and the toolchains, credentials, skills and MCP servers it will get](images/new-worktree.png)
+
+**A new worktree is a draft in the middle of the window**, not a dialog. It asks
+*What should we build in* the project (a menu, to pick another, or *What should
+we talk about* for a chat), and under that is a composer for the task, which
+grows as it is typed and takes files as a message does. Its controls hold what
+differs, each with a default good enough to send on sight: the agent (Chat or
+Terminal), the Claude account it runs on, the model, and when it starts --
+**Now**, **When one is free** (once fewer are running than the server's limit),
+**At a time**, or **On a schedule**, a new worktree each time it comes round;
+see [server.md](server.md#queued-and-scheduled-sessions). Under the composer, as
+pills: the server, a **Sandbox** or a **Worktree** on the server without one
+([worktrees.md](worktrees.md)), the base branch, the network policy and the
+name; and under those, rows of the toolchains, credentials, skills and MCP
+servers. A project's own defaults, from Settings, Projects, are what it starts
+with. Enter starts it, or schedules it. Started from a ticket or a pull
+request, the draft says which, and for a pull request whether its pushes update
+it or it is a review with no pushes.
 
 The repositories in the picker are the **server's**. A checkout only ever names
 a remote (the sandbox clones `origin` over the network either way), but which
@@ -915,7 +1144,8 @@ enforced by where the decisions live rather than by care:
   same `derive_name` the command line uses. A slug rule reimplemented in
   TypeScript would be a second answer to what a session is called.
 * **The toolchains arrive ticked**, from `Inspect` on the project's checkout --
-  it has already answered that question. All of them are listed anyway: a form
+  it has already answered that question -- unless the project's defaults name
+  them. All of them are listed anyway: a form
   that hid `dotnet` because there is no `.csproj` yet would be one you cannot
   use to start writing one.
 * **The credentials arrive ticked too**, by the same rule the CLI uses --
@@ -943,7 +1173,9 @@ running. Creating takes tens of seconds and the states it passes through --
 polled, so a request that waited would hold a connection open for a minute to
 say what the tree was about to say anyway. Everything that can be judged from
 the request is judged before it returns: an unknown toolchain and a name that is
-not a name come back as errors against the request that caused them.
+not a name come back as errors against the request that caused them. Until it
+is ready, the worktree's page says which step it is on: creating the sandbox,
+then cloning and starting the agent.
 
 One difference from the terminal interface that preceded it, worth naming
 rather than hiding: the picker's filter is a substring match, where that ranked
@@ -953,9 +1185,24 @@ a request per keystroke, and of the three a plainer match on the same list is
 the one that cannot go quietly wrong. If they ever need to agree exactly, the
 scorer moves to the server.
 
+## Scripts
+
+A project's scripts are the commands it is worked with -- its dev server, its
+tests, its linter -- a click away in the header over a worktree. The first is a
+button that runs it; the menu beside it has the rest and **Edit Scripts…**, and
+a project with none has **Add Script**. The **Scripts** dialog has a row for
+each: an icon (run, test, build, lint, debug, configure), a name and a command.
+Each runs in a new shell in the worktree's sandbox, in the drawer, from the top
+of the repository. The command palette lists them too, and the project's first
+can be given a shortcut under Keybindings.
+
+They are kept on this computer, per server and project, in the window's
+`localStorage`: they are how this window works with a project, and a project's
+own configuration is the repository's to say.
+
 ## The working copy
 
-The file tree is one of the dock's views, and opening a file opens a tab. One
+The file tree is the panel's **Files** tab, and opening a file opens a tab. One
 directory per request, expanded as it is opened: a repository is tens of
 thousands of files, every listing is an exec into the sandbox, and a tree only
 ever shows the branches someone has opened. Collapsing a directory forgets it,
@@ -1030,17 +1277,28 @@ worker that computes diffs.
 
 ## Git
 
-The dock's **git** view is the working copy as git describes it: the branch, how
-far it has diverged, what is staged and what is not. Clicking a changed file
-opens its diff as a tab -- Monaco's side-by-side editor, `HEAD` against the
-index for something staged and the index against the working copy for something
-not, which is the distinction staging exists for.
+The panel's **Git** tab is the working copy as git describes it. At its head,
+the branch, with fetch, pull, push and re-read beside it; under that, the
+upstream it tracks with how far ahead (↑) and behind (↓) it is, or *In sync*, or
+*Not on the remote yet*. Then the commit message box, which stays put however
+long the lists under it grow (Ctrl+Enter commits, and **Commit** says how many
+files are staged), and the **Staged** and **Changes** lists, each a tree of
+folders with the file tree's own icons, folding, with a button on its heading to
+stage or unstage all of it. A clean working copy is a tick. The tab re-reads
+itself every few seconds while it is open, so the agent's edits appear as it
+makes them, and it remembers a half-written commit message per worktree.
 
-Staging, unstaging, discarding, commit, push, pull and fetch. Stage and unstage
-are on the row; discarding is in the row's context menu. `push` uses `-u`
-every time, not only the first: it is a no-op once set, and without it a branch
-that has never been pushed has no upstream to report ahead and behind against
-afterwards -- which is why the button says **publish** until there is one.
+Clicking a changed file opens its diff as a tab -- Monaco's diff editor, side
+by side or stacked as Settings, Diffs says, `HEAD` against the index for
+something staged and the index against the working copy for something not,
+which is the distinction staging exists for.
+
+Stage and unstage are on the row, and on a folder for everything in it;
+discarding is in the row's context menu. `push` uses `-u` every time, not only
+the first: it is a no-op once set, and without it a branch that has never been
+pushed has no upstream to report ahead and behind against afterwards -- which
+is why the push button wears the publish glyph, and the line under the branch
+says *Not on the remote yet*, until there is one.
 `pull` is `--ff-only`, because a merge commit made behind the agent's back, in a
 working copy it is still editing, is not a thing to do on a button press.
 
@@ -1059,8 +1317,18 @@ them.
 
 The comments are the half with no equivalent in a code host. They are not going
 to a pull request; they are going to an agent that is **still running**. Click
-any line of a file's diff to write one; it is marked in the margin, and the
-review waits until it is sent.
+any line of a file's diff to write one; it is marked in the margin, listed
+under the diff with a bin to remove it, and the review waits until it is sent.
+
+The whole review is the **Review** section at the foot of the **Git** tab: every
+remark under its file and line, which opens that diff, with **Send Review to the
+Agent** under them. A diff tab's own remarks end with the same button and say
+how many of the review's are elsewhere, since what it sends is the review, not
+the file. Sending empties both, and the Git tab keeps the message the agent was
+given, folded, until the next. The phone's Git pane sends the same review, and
+the server keeps it for whichever sends it.
+
+![The Git tab of docs-search: the staged and changed files, and under them the review, a remark on search.ts line 3 and one on build-search-index.ts line 2, with Send Review to the Agent](images/review.png)
 
 They live in the diff editor now rather than in a unified text pane, and nothing
 about the review had to change to move them: `hura_core::comments` has always
@@ -1083,7 +1351,9 @@ the window's, so a second client sees it and the agent is told once whichever
 one sends it.
 
 In a chat session the review goes to the agent's conversation as one message
-from you, which is what everything below is arranging for a terminal.
+from you, which is what everything below is arranging for a terminal. (This is
+the review written on a diff in the window; a pull request's review is on its
+own page, under [Tickets and pull requests](#tickets-and-pull-requests).)
 
 Delivery is `tmux load-buffer` then `paste-buffer -p`, not `send-keys`. The
 difference is everything for text with newlines in it: `send-keys` types a

@@ -6,7 +6,7 @@ working whether or not anything is attached to it.
 ## What it is built on
 
 `hura-sandbox:latest` is `FROM sbx/shell-docker-image`, Docker's image for a
-sandbox with a shell in it: Ubuntu with git, node, python, uv, gh and socat, and
+sandbox with a shell in it: Ubuntu 26.04 with git, node, python, uv, gh and socat, and
 a Docker Engine of its own. The workload runs as the image's `agent` user (UID
 1000, `HOME=/home/agent`), who has `sudo`. The boundary is the microVM around
 the sandbox, not the file permissions inside it. Up to Docker Sandboxes v0.51
@@ -14,8 +14,9 @@ the same image was `docker/sandbox-templates:shell-docker`, which Docker no
 longer refreshes. `hurad image build` builds with `--pull`, so a rebuild picks
 up Docker's latest build of it.
 
-hura adds tmux, Claude Code at a pinned version, `hura-status` and `hura-usage`,
-`hura-agent` with the Agent SDK beside it, a stand-in `az`, fonts, and Claude Code's settings in
+hura adds tmux, `less`, `jq` and `ripgrep`, Claude Code at a pinned version,
+`hura-status` and `hura-usage`, `hura-agent` with the Agent SDK beside it, a
+stand-in `az`, fonts, and Claude Code's settings in
 `/home/agent/.claude/settings.json` and `/home/agent/.claude.json`. It makes
 `/sandbox` and gives it to `agent`; everything hura puts in a session is under
 it, with the clone at `/sandbox/repo`. The whole image is 718 MB, where the one

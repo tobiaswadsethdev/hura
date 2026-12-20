@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Configuration · hura docs</title>
+  <meta name="description" content="Configuration: ~/.config/hura/config.toml, and which default wins">
+  <meta property="og:title" content="Configuration · hura docs">
+  <meta property="og:description" content="Configuration: ~/.config/hura/config.toml, and which default wins">
+  <meta property="og:image" content="https://gethura.app/images/desktop-ask.png">
+  <meta name="theme-color" content="#0b1711">
+  <link rel="icon" href="../images/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="../images/icon.png" type="image/png">
+  <link rel="apple-touch-icon" href="../images/apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="docs.css">
+  <script>document.documentElement.classList.add("js")</script>
+  <script src="docs.js" defer></script>
+</head>
+<!-- Written by scripts/build-docs.py from docs/configuration.md. Change that, not this. -->
+<body class="docs">
+  <div class="aurora" aria-hidden="true"><i></i></div>
+  <header class="nav docs-nav">
+    <div class="docs-brand">
+      <button class="menu-button" type="button" aria-controls="docs-side" aria-expanded="false" aria-label="Contents" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand" href="../"><img src="../images/icon.svg" alt="" width="28" height="28">hura</a>
+      <a class="docs-label" href="./">Docs</a>
+    </div>
+    <button class="search-button" type="button" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <span>Search the docs</span><kbd>⌘K</kbd>
+    </button>
+    <nav>
+      <a href="../">Home</a>
+      <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+      <a class="nav-cta" href="../#download">Download</a>
+    </nav>
+  </header>
+
+  <div class="docs-shell">
+    <aside class="docs-side" id="docs-side">
+      <nav aria-label="Documentation">
+<p class="side-group">Getting started</p><ul><li><a href="./">Overview</a></li><li><a href="install.html">Installing hura</a></li><li><a href="server.html">The server</a></li><li><a href="configuration.html" aria-current="page">Configuration</a></li></ul>
+<p class="side-group">Using hura</p><ul><li><a href="desktop.html">The desktop app</a></li><li><a href="ios.html">The iPhone app</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="tickets.html">Tickets and pull requests</a></li><li><a href="account.html">Your hura cloud account</a></li><li><a href="notifications.html">Notifications on a phone</a></li><li><a href="worktrees.html">Worktree sessions</a></li></ul>
+<p class="side-group">Sandboxes</p><ul><li><a href="policy.html">Policy</a></li><li><a href="git-hosts.html">Git hosts</a></li><li><a href="toolchains.html">Toolchains</a></li><li><a href="skills.html">Skills</a></li><li><a href="mcp.html">MCP servers</a></li><li><a href="sandbox-image.html">The sandbox image</a></li></ul>
+<p class="side-group">Reference</p><ul><li><a href="relay-api.html">The relay's API</a></li><li><a href="cloud.html">hura cloud</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="moon.html">moon</a></li></ul>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <article class="prose">
+<h1>Configuration</h1>
+<p>Every default <code>hurad</code> takes is a flag, and <code>hurad config --init</code> writes a file that
+stops them being typed. <code>~/.config/hura/config.toml</code>, beside the session cache,
+all keys optional:</p>
+<div class="code" data-lang="toml"><pre><code class="language-toml">repo       = "https://github.com/octocat/Hello-World" # `hurad new` with no --repo
+base       = "develop"                                # unset: the remote's default
+policy     = "feature-work"                           # a template, or a path to a TOML file
+providers  = ["claude", "azure-devops"]               # credentials for a new session, by name
+repo_roots = ["~/dev", "~/work"]                      # where the picker looks
+branch_prefix = "tobias"                              # &lt;prefix&gt;/&lt;name&gt; for a work branch
+refresh    = "1s"                                     # unused since v0.4.0; still parsed
+auto_update = true                                    # download new releases ahead of a restart
+interface  = "chat"                                   # a new session's agent: "chat" or "terminal"
+names      = "ai"                                     # name unnamed sessions by a model, or "rules"
+queue_limit = 2                                       # sessions running before the queue holds one back
+image_registry = "ghcr.io/tobiaswadsethdev/hura-sandbox" # "": build every image here, never pull
+worktrees  = true                                     # allow worktree sessions; off unless set
+worktree_root = "~/.local/share/hura/worktrees"       # where their working copies go
+
+sbx            = "/opt/sbx/bin/sbx"                   # unset: PATH, then ~/.docker/sbx/bin/sbx
+sandbox_cpus   = 4                                    # unset: every host CPU
+sandbox_memory = "8g"                                 # unset: half the host's memory
+
+skills     = ["ship-pr"]                               # copied into every session
+
+[credentials.claude]                                  # one table per credential
+kind    = "claude-code-oauth"                         # see below
+command = "tr -d '\r\n' &lt; /home/me/.config/hura/tokens/claude"
+
+[credentials.azure-devops]
+kind = "azure-devops-pat"
+ref  = "op://Work/ado-pat-encoded/credential"         # or a reference, not a command
+
+[[mcp]]                                               # one table per MCP server
+name = "jira"                                         # see docs/mcp.md
+url  = "http://host.docker.internal:9001/mcp"         # ... a server you run
+
+[[mcp]]
+name    = "sentry"                                    # ... or one hurad runs
+image   = "ghcr.io/example/mcp-sentry:1.4"
+port    = 9000
+secrets = ["SENTRY_TOKEN"]                            # names; values live on the server</code></pre></div>
+<p>Trackers are not in this file. They are kept in your <a href="cloud.html">hura cloud</a>
+account, tokens included, and read from there -- see
+<a href="tickets.html">Tickets and pull requests</a>. A <code>[[tracker]]</code> table left from an older version is
+accepted and ignored.</p>
+<p>Everything in it is a <em>default</em>: a flag on the command line wins, and so does an
+explicit choice in the create form. <code>hurad config</code> prints what is in force with
+<code>*</code> for the file's answers and <code>-</code> for the built-in ones.</p>
+<h2 id="editing-it-from-the-window">Editing it from the window<a class="anchor" href="#editing-it-from-the-window" aria-label="Link to this section">#</a></h2>
+<p><strong>settings</strong> in the desktop application's header writes the keys that are
+about what a new session starts with, and two about the server: <code>branch_prefix</code>,
+<code>base</code>, <code>policy</code>, <code>providers</code>, <code>interface</code>, <code>names</code>, <code>queue_limit</code> and
+<code>auto_update</code>. The server's file, not the client's: a work
+branch is named the same way whether the session was started from the window or
+from <code>hurad new</code>, and a window keeping its own prefix would be a second
+convention that disagrees with the first. See <a href="desktop.html#settings">the desktop app</a>.</p>
+<p>The rest of the file is not editable from there, and the omissions are the
+point. <code>repo_roots</code>, <code>skills</code>, <code>sbx</code> and <code>worktree_root</code> are paths on the server,
+and <code>worktrees</code> decides whether an agent may run with the server's own rights;
+<code>[credentials.*]</code> and <code>[[mcp]]</code> are tables, each one a decision about what an
+agent of yours can reach, and the integrations screen already says so about the
+MCP half.</p>
+<p><strong>The file is edited, not regenerated.</strong> Each key is found and replaced where it
+stands, so every comment <code>hurad config --init</code> wrote is still there afterwards --
+which matters because the comments are most of what the file is for. Clearing a
+field removes the key rather than writing an empty one, because an absent key is
+what gets the built-in default and <code>policy = ""</code> would say something the parser
+does not mean. And the new text is parsed <em>before</em> it is written: every command
+except <code>hurad doctor</code> refuses to run against a config it cannot read, so a
+settings screen that could save an invalid one would be able to break the server
+from inside its own UI.</p>
+<p><strong>A file that cannot be read stops the command</strong>, rather than being quietly
+replaced by the defaults -- a key that does nothing is indistinguishable from a
+key that is not working, so a misspelled one is named back at you:</p>
+<div class="code"><pre><code>hurad: /home/me/.config/hura/config.toml: TOML parse error at line 1, column 1
+  |
+1 | polciy = "feature-work"
+  | ^^^^^^
+unknown field `polciy`, expected one of `gateway`, `repo`, `base`, `policy`, ...</code></pre></div>
+<p>The one exception is <code>hurad doctor</code>, which is the command you reach for when
+something is wrong: it reports the error as a failed check and carries on with
+the defaults. It also checks that every name in <code>providers</code> is a
+<code>[credentials.NAME]</code> table in the same file, since a stale name is the quietest
+failure here: the form does not tick it, the sandbox comes up without the
+credential, and the clone fails for what looks like an authentication problem
+several steps later.</p>
+<h2 id="credentials">Credentials<a class="anchor" href="#credentials" aria-label="Link to this section">#</a></h2>
+<p>One <code>[credentials.NAME]</code> table per credential a session may be given. The name
+is yours, and it is what <code>providers</code>, <code>--provider</code> and the create form's boxes
+use. Each table has a <code>kind</code>, and (but for <code>azure-cli</code>) exactly one of
+<code>command</code> or <code>ref</code>:</p>
+<div class="table"><table><thead><tr><th><code>kind</code></th><th>what it is</th><th>sent to</th><th>the sandbox sees</th></tr></thead><tbody><tr><td><code>claude-code-oauth</code></td><td>the token <code>claude setup-token</code> prints</td><td><code>api.anthropic.com</code>, <code>platform.claude.com</code></td><td><code>CLAUDE_CODE_OAUTH_TOKEN</code></td></tr><tr><td><code>azure-devops-pat</code></td><td>an Azure DevOps personal access token</td><td><code>dev.azure.com</code></td><td><code>AZURE_DEVOPS_PAT</code></td></tr><tr><td><code>github</code></td><td>a GitHub token</td><td><code>api.github.com</code> as it is, <code>github.com</code> encoded for git; with <code>host</code>, that host and its API host</td><td><code>GITHUB_TOKEN</code> and <code>GH_TOKEN</code>, and <code>HURA_GITHUB_BASIC</code> for git; <code>GH_HOST</code> with <code>host</code></td></tr><tr><td><code>azure-cli</code></td><td>Entra tokens, minted by this machine's <code>az</code></td><td>the hosts listed per resource</td><td>an <code>az</code> that answers with them</td></tr><tr><td><code>nuget-feed</code></td><td>a private NuGet feed's password</td><td>the <code>hosts</code> you list</td><td>NuGet's own credential variable</td></tr><tr><td><code>docker-registry</code></td><td>a private container registry's password</td><td>the <code>registry</code>, or the <code>hosts</code> you list</td><td><code>DOCKER_AUTH_CONFIG</code></td></tr></tbody></table></div>
+<p><code>command</code> is run on this machine, in a shell, and what it prints is the value.
+<code>ref</code> is a 1Password <code>op://</code> reference or an AWS Secrets Manager ARN, which the
+runtime resolves on this machine. <strong>hura never reads the value.</strong> Creating a session
+with a credential ticked gives that session's sandbox a secret of its own, made
+from the same <code>command</code> or <code>ref</code>, and puts a random placeholder in the variable
+in the last column. The runtime's proxy writes the real value over the
+placeholder in the headers of requests to the kind's hosts, and nowhere else:
+not in a query string or a body, and not on any other host. A token printed
+inside the sandbox, or sent to a host the agent was talked into, is the
+placeholder.</p>
+<p><strong>Claude needs no table.</strong> Accounts signed in from Settings → Claude accounts
+in the desktop app or on the phone are credentials too, named <code>claude:&lt;name&gt;</code>
+(a name no table can have), and go wherever a name does: <code>providers</code>, a
+project's defaults, <code>--provider</code>, the create form. A session given none of
+Claude's credentials gets the default account, and its record names the one
+it got; which account a session runs on is decided when it starts. The sign-in
+runs <code>claude setup-token</code> on the server and keeps each token in the state
+directory, beside the server's other secrets (<code>agent-auth/claude/&lt;name&gt;</code>);
+nothing a client can ask for returns one.</p>
+<p>The runtime runs a <code>command</code> from a temporary directory of its own, so give
+paths in full; <code>~</code> and a relative path are not guaranteed to mean what they do
+in your shell. Strip the trailing newline (the <code>tr -d '\r\n'</code> above), which
+would otherwise end up in a header.</p>
+<p>An Azure DevOps PAT is HTTP Basic with an empty user, so what belongs in the
+header is <code>base64(":" + PAT)</code>. A <code>command</code> prints the PAT itself and hura wraps
+it so the runtime stores the encoded form. A <code>ref</code> cannot be wrapped, so for
+Azure DevOps it has to name a secret that already holds the encoded form.</p>
+<p>A GitHub token is wanted in two forms: as it is by the API, and as Basic,
+<code>base64("x-access-token:" + token)</code>, by git on <code>github.com</code>, which refuses a
+bearer token. From a <code>command</code> a session gets both, as two secrets. A <code>ref</code>
+cannot be both, so it is the API's only, and nothing can be pushed with it;
+<code>hurad doctor</code> warns about one. <a href="git-hosts.html">Git hosts</a> has the details.</p>
+<p>A <code>github</code> credential is for github.com unless <code>host</code> names a GitHub
+Enterprise Cloud host, <code>host = "contoso.ghe.com"</code> (an address,
+<code>https://contoso.ghe.com</code>, is taken too). git's form then goes to that host and
+the token as it is to <code>api.contoso.ghe.com</code>, and <code>GH_HOST</code> tells <code>gh</code> which
+host it works against. A GitHub Enterprise Server's host is refused for now:
+a session cannot tell its repositories from their address, so the credential
+would never be used. Its host needs opening in a policy of your own
+(<a href="policy.html#a-github-enterprise-cloud-host">Policy</a>); <code>hurad doctor</code> says
+which policies do. See <a href="git-hosts.html#github-enterprise-cloud-ghecom">Git hosts</a>.</p>
+<p>A session cannot be given two credentials that set the same variable: two of
+the first three kinds, two feeds with one key, one Azure resource twice, or
+two logins to one registry. A create naming them is refused. Removing the session's sandbox removes its
+secrets. <a href="git-hosts.html">Git hosts</a> is how the git side uses them.</p>
+<p><code>refresh</code>, on any kind, is how long the runtime keeps a resolved value before
+running the <code>command</code> again, in its own notation (<code>"30m"</code>, <code>"1h"</code>). Unset, or
+<code>"on-demand"</code>, it resolves the value when a request needs it. A value that expires on its own,
+like a token from <code>az</code>, wants one well inside its lifetime.</p>
+<h3 id="azure-azure-cli">Azure: <code>azure-cli</code><a class="anchor" href="#azure-azure-cli" aria-label="Link to this section">#</a></h3>
+<p>Code written for a developer's laptop reaches Key Vault, Storage and the rest
+of Azure through <code>AzureCliCredential</code>, which runs <code>az account get-access-token</code>.
+A sandbox has no Azure CLI and no login, and should not have either: a login is
+your whole Entra identity. An <code>azure-cli</code> credential instead names each
+<em>resource</em> a session may have a token for, and the hosts that token may be
+sent to:</p>
+<div class="code" data-lang="toml"><pre><code class="language-toml">[credentials.azure]
+kind = "azure-cli"
+# az = "/usr/bin/az"       # if the runtime would not find it on PATH
+
+[credentials.azure.resources]
+"https://vault.azure.net" = ["my-vault.vault.azure.net"]
+"https://storage.azure.com" = ["myaccount.blob.core.windows.net"]</code></pre></div>
+<p>Each resource becomes a secret of its own, whose value is
+<code>az account get-access-token --resource &lt;resource&gt;</code> run on this machine (so
+<code>az</code> has to be signed in here), refreshed every 30 minutes unless <code>refresh</code>
+says otherwise. Inside, the image's <code>az</code> is a stand-in that answers only
+<code>az account get-access-token</code>, with the placeholder for the resource it is
+asked about, and refuses any resource the credential does not list. The proxy
+swaps the placeholder for the real token on requests to that resource's hosts.
+A token for <code>vault.azure.net</code> sent to a vault the list does not name is the
+placeholder, and the vault refuses it (measured: <code>MalformedToken</code>).</p>
+<p>What this does not hide is the <em>answers</em>. A secret read from Key Vault, or a
+blob downloaded from Storage, is in the sandbox like anything else the code
+fetched, so list the vaults and accounts whose contents the session may have,
+not every one your login can reach. A session needs an image carrying the
+stand-in, which images built since it was added do; an older one is rebuilt,
+or pulled, the first time a session with an <code>azure-cli</code> credential is created.</p>
+<h3 id="a-private-nuget-feed-nuget-feed">A private NuGet feed: <code>nuget-feed</code><a class="anchor" href="#a-private-nuget-feed-nuget-feed" aria-label="Link to this section">#</a></h3>
+<div class="code" data-lang="toml"><pre><code class="language-toml">[credentials.feed]
+kind = "nuget-feed"
+feed = "MyPackages"                 # the source's key in the repository's NuGet.config
+hosts = ["pkgs.dev.azure.com"]
+command = "tr -d '\r\n' &lt; /home/me/.config/hura/tokens/feed-pat"</code></pre></div>
+<p>NuGet builds <code>Authorization: Basic base64(user:password)</code> itself, so a
+placeholder in a variable would be encoded before the proxy could see it.
+Instead the sandbox's NuGet is given, in <code>NuGetPackageSourceCredentials_MyPackages</code>,
+a user and a random password whose Basic encoding <em>is</em> the placeholder, and the
+secret behind it stores <code>base64(":" + value)</code>, the same form as an Azure DevOps
+PAT. Nothing in the repository changes: its <code>NuGet.config</code> still names the
+feed, and NuGet finds the credentials by the source's key. The key can only be
+letters, digits and <code>_</code>, because NuGet reads it from a variable name.</p>
+<p>Azure Artifacts takes an Entra token as the password as well as a PAT, so the
+<code>command</code> can be <code>az account get-access-token --resource 499b84ac-1321-427f-aa17-267ca6975798 --query accessToken -o tsv</code> (Azure DevOps'
+own resource) with <code>refresh = "30m"</code>, and there is no PAT to keep. A feed's
+packages are downloaded from blob storage it redirects to, which the policy
+has to allow; see <a href="policy.html">Policy</a>.</p>
+<h3 id="a-private-container-registry-docker-registry">A private container registry: <code>docker-registry</code><a class="anchor" href="#a-private-container-registry-docker-registry" aria-label="Link to this section">#</a></h3>
+<div class="code" data-lang="toml"><pre><code class="language-toml">[credentials.registry]
+kind = "docker-registry"
+registry = "myregistry.azurecr.io"     # as an image reference names it
+username = "00000000-0000-0000-0000-000000000000"
+command = "az acr login --name myregistry --expose-token --query accessToken -o tsv"
+refresh = "1h"
+# hosts = ["auth.example.com"]         # the token service, if not the registry</code></pre></div>
+<p>For the sandbox's own Docker Engine: <code>docker pull</code>, a <code>FROM</code> in a build, and
+test containers started through the Docker API, from a registry that wants a
+login. Docker builds <code>Authorization: Basic base64(user:password)</code> itself, so
+this is the feed's trick again: the sandbox's Docker CLI is given a login in
+<code>DOCKER_AUTH_CONFIG</code>, which it reads in place of <code>~/.docker/config.json</code>
+(measured: with only the variable set a pull of a private image works, without
+it the registry refuses), whose Basic encoding is the placeholder, and the
+secret behind it stores <code>base64(username:password)</code>. The same placeholder is
+in <code>HURA_DOCKER_REGISTRY_&lt;REGISTRY&gt;</code>, for a <code>curl</code> to the registry's API.
+Every registry a session has goes in the one variable.</p>
+<p>The login goes to <code>hosts</code>, which is the registry itself unless the config
+names others: what receives it is the registry's <em>token service</em>, which for
+Azure Container Registry is the registry (<code>/oauth2/token</code>); a registry whose
+token service is another host names that host. <code>registry</code> is a host, so Docker
+Hub, whose logins Docker keys by a URL, is not one this takes, and only Azure
+Container Registry has been measured. It takes a refresh token from
+<code>az acr login --expose-token</code>, which Microsoft documents as lasting three
+hours, as the password of the all-zero user that command prints, so a
+<code>refresh</code> under that keeps it current with no service principal or admin user
+to manage.</p>
+<p>The engine asks for its token with a <code>POST</code> first, the password in the body,
+where the proxy writes nothing; the registry refuses that, and the engine
+asks again with a <code>GET</code> and the Basic header, which is the request the
+placeholder is swapped in. So the policy has to allow both, and the storage
+the registry redirects layer downloads to; see <a href="policy.html">Policy</a>.</p>
+<p>What this does not hide is the registry's answer, as with <code>azure-cli</code>: the
+token service hands back a token for pulling, and Azure Container Registry a
+refresh token beside it (measured), and those are in the sandbox for as long
+as they live. They are good for that one registry, which is the reason to
+give a session a login only to the registries it needs.</p>
+<h2 id="other-keys">Other keys<a class="anchor" href="#other-keys" aria-label="Link to this section">#</a></h2>
+<p><code>policy</code> is a template name (shipped, or one of your own in
+<code>~/.config/hura/policies</code>), or a path to a template file in the same TOML
+shape as the built-in ones (<code>hurad policies</code> lists them). An
+OpenShell policy (<code>.yaml</code>) is refused with an explanation, because its shape
+does not carry over; <a href="policy.html">Policy</a> has the rules.</p>
+<p><code>sbx</code> is the Docker Sandboxes CLI, for when it is neither on <code>PATH</code> nor where
+its installer puts it. <code>sandbox_cpus</code> and <code>sandbox_memory</code> (<code>"8g"</code>, <code>"512m"</code>)
+size each session's sandbox. Unset, the runtime gives every sandbox every host
+CPU and half the host's memory, which is generous for one session and too much
+for several at once.</p>
+<p><code>names</code> is how a session started without a name gets one. A session has two:
+the slug its sandbox, worktree directory and branch are keyed by, which never
+changes, and a title, which is what the window and the phone show and what
+renaming a session changes. <code>"ai"</code>, the default, asks Claude Haiku for both from
+the task, through the <code>claude</code> command on the server (on <code>hurad</code>'s <code>PATH</code>, or in
+<code>~/.local/bin</code>, where Claude Code installs itself and where a service manager's
+<code>PATH</code> does not look), run as the Claude
+account the session is created on: the signed-in account it names, else the
+default one. A session given a config file's Claude credential, whose value hura
+never reads, or a server with no account signed in, asks as whoever runs
+<code>hurad</code>. There is no API key to set. That is a second or three before a create
+starts, one small call on the account's subscription, and the task's text goes
+to Anthropic. Anything that goes wrong -- no <code>claude</code>, no login, ten
+seconds without an answer -- names it by <code>"rules"</code> instead: the slug from the
+task's first meaningful words, the title from its first sentence. <code>"rules"</code> on
+its own never sends anything anywhere.</p>
+<p><code>gateway</code> named the OpenShell gateway sessions ran on. Nothing reads it now; it
+is still accepted, and ignored, so an existing file keeps loading.</p>
+<p><code>refresh</code> is one number rather than six because the intervals underneath it are
+measured and related to each other; it scales all of them, so <code>"4s"</code> polls a
+quarter as often (41 execs in a 30 second window became 13) and <code>"500ms"</code> twice
+as often. 250ms to 60s -- below that the terminal interface's 100ms input tick became the
+limit and the extra <code>git status</code> inside every sandbox buys nothing. Nothing has
+read it since that interface went in v0.4.0; the key is still parsed so a file
+written before then still loads.</p>
+<p><code>auto_update</code> is on unless it is turned off. What it permits is a <em>download</em>:
+<code>hurad serve</code> checks every six hours and leaves a verified binary beside the
+running one, and the swap happens at the next start rather than under a live
+session -- <a href="install.html#updating-without-being-asked">Installing hura</a> is the whole
+of it. It also keeps the sandbox images current on the same six hours: the base
+image is pulled at its newest published build, the images with toolchains this
+machine has are built again on it, and the ones replaced are removed once
+nothing uses them; see
+<a href="sandbox-image.html#published-images">the sandbox image</a>. <code>false</code> for a machine
+that would rather not reach github at all, which also turns the checks off,
+not just the install.</p>
+<p><code>interface</code> is what a new session's agent is: <code>"chat"</code>, the default, runs
+Claude Code through the Agent SDK and the window and the phone draw the
+conversation; <code>"terminal"</code> is Claude Code's own interface in tmux. The create
+form and <code>hurad new --interface</code> choose for one session.</p>
+<p><code>queue_limit</code> is how many sessions may be creating, seeding or running before a
+queued one waits for room; 2 unless it says otherwise, and at least 1. A
+session scheduled for a time starts then whatever it says. See
+<a href="server.html#queued-and-scheduled-sessions">the server</a>.</p>
+<p><code>image_registry</code> is where a missing sandbox image is pulled from, and what
+<code>hurad image pull</code> and the six-hourly refresh pull: <code>ghcr.io/tobiaswadsethdev/hura-sandbox</code>
+unless it says otherwise. Only the base image is published; images with
+toolchains are built on this machine, on the base. An empty string pulls
+nothing and builds every image here. See <a href="sandbox-image.html">the sandbox image</a>.</p>
+<p>Where a default meets something hura already works out for itself, the more
+specific answer wins:</p>
+<ul>
+<li><code>providers</code> <strong>replaces</strong> the create form's guesswork, because an explicit list
+beats a heuristic and merging the two would attach a credential nobody asked
+for.</li>
+<li><code>base</code> only fills a <strong>detached HEAD</strong>: the branch a checkout is sitting on is
+evidence about that repository, and a config entry is a guess about all of them.</li>
+<li><code>repo</code> moves the picker's <strong>cursor</strong>, not its filter, so every other repository
+is still one keystroke away -- and typing drops the preference for good.</li>
+<li><code>repo_roots</code> <strong>replaces</strong> the conventional places rather than adding to them,
+and <code>HURA_REPO_ROOTS</code> still wins over it.</li>
+</ul>
+<p><code>repo_roots</code> is about the machine that <em>runs</em> the sessions, which with a server
+is not the machine with the window on it.</p>
+<p><code>worktrees = true</code> lets a session be a plain git worktree on the server instead
+of a sandbox, running with the server's own rights; <code>worktree_root</code> says where
+their working copies go. Both are about the machine that runs the sessions. See
+<a href="worktrees.html">Worktree sessions</a>.</p>
+<p>Two things are deliberately <em>not</em> in this file. <strong>Secret values</strong> are not: a
+credential is a command or a reference, and a managed MCP server's secrets are
+named here and stored in <code>$XDG_STATE_HOME/hura/secrets.json</code>, because a config
+file is the kind of thing people copy between machines and paste into an
+issue. And <strong>uploaded
+skills</strong> are not listed at all: what a client has pushed into the server's
+library is a directory listing rather than a decision, and a second list to keep
+in step with it would only ever be wrong. See <a href="mcp.html">MCP servers</a> and
+<a href="skills.html">Skills</a>.</p>
+      </article>
+      <p class="edit"><a href="https://github.com/tobiaswadsethdev/hura/blob/main/docs/configuration.md">Edit this page on GitHub</a></p>
+      <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="server.html"><span>Previous</span>The server</a><a class="pager-next" href="desktop.html"><span>Next</span>The desktop app</a></nav>
+    </main>
+
+    <aside class="docs-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p><ul><li class="toc-2"><a href="#editing-it-from-the-window">Editing it from the window</a></li><li class="toc-2"><a href="#credentials">Credentials</a></li><li class="toc-3"><a href="#azure-azure-cli">Azure: <code>azure-cli</code></a></li><li class="toc-3"><a href="#a-private-nuget-feed-nuget-feed">A private NuGet feed: <code>nuget-feed</code></a></li><li class="toc-3"><a href="#a-private-container-registry-docker-registry">A private container registry: <code>docker-registry</code></a></li><li class="toc-2"><a href="#other-keys">Other keys</a></li></ul>
+    </aside>
+  </div>
+
+  <footer>
+    <span>hura · Apache-2.0</span>
+    <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+    <a href="./">Docs</a>
+    <a href="../privacy.html">Privacy</a>
+  </footer>
+
+  <dialog class="search" aria-label="Search the docs">
+    <div class="search-field">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false">
+      <kbd>esc</kbd>
+    </div>
+    <ul class="search-results" role="listbox"></ul>
+  </dialog>
+</body>
+</html>

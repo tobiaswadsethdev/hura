@@ -15,6 +15,10 @@ refresh    = "1s"                                     # unused since v0.4.0; sti
 auto_update = true                                    # download new releases ahead of a restart
 interface  = "chat"                                   # a new session's agent: "chat" or "terminal"
 names      = "ai"                                     # name unnamed sessions by a model, or "rules"
+queue_limit = 2                                       # sessions running before the queue holds one back
+image_registry = "ghcr.io/tobiaswadsethdev/hura-sandbox" # "": build every image here, never pull
+worktrees  = true                                     # allow worktree sessions; off unless set
+worktree_root = "~/.local/share/hura/worktrees"       # where their working copies go
 
 sbx            = "/opt/sbx/bin/sbx"                   # unset: PATH, then ~/.docker/sbx/bin/sbx
 sandbox_cpus   = 4                                    # unset: every host CPU
@@ -41,8 +45,8 @@ port    = 9000
 secrets = ["SENTRY_TOKEN"]                            # names; values live on the server
 ```
 
-Trackers are not in this file. They are set up in the desktop application and
-kept on the computer it runs on, tokens included -- see
+Trackers are not in this file. They are kept in your [hura cloud](cloud.md)
+account, tokens included, and read from there -- see
 [tickets.md](tickets.md). A `[[tracker]]` table left from an older version is
 accepted and ignored.
 
@@ -52,15 +56,17 @@ explicit choice in the create form. `hurad config` prints what is in force with
 
 ## Editing it from the window
 
-**settings** in the desktop application's header writes the five keys that are
-about what a new session starts with: `branch_prefix`, `base`, `policy`,
-`providers` and `auto_update`. The server's file, not the client's: a work
+**settings** in the desktop application's header writes the keys that are
+about what a new session starts with, and two about the server: `branch_prefix`,
+`base`, `policy`, `providers`, `interface`, `names`, `queue_limit` and
+`auto_update`. The server's file, not the client's: a work
 branch is named the same way whether the session was started from the window or
 from `hurad new`, and a window keeping its own prefix would be a second
 convention that disagrees with the first. See [desktop.md](desktop.md#settings).
 
 The rest of the file is not editable from there, and the omissions are the
-point. `repo_roots`, `skills` and `sbx` are paths on the server;
+point. `repo_roots`, `skills`, `sbx` and `worktree_root` are paths on the server,
+and `worktrees` decides whether an agent may run with the server's own rights;
 `[credentials.*]` and `[[mcp]]` are tables, each one a decision about what an
 agent of yours can reach, and the integrations screen already says so about the
 MCP half.
@@ -80,7 +86,7 @@ replaced by the defaults -- a key that does nothing is indistinguishable from a
 key that is not working, so a misspelled one is named back at you:
 
 ```
-hura: ~/.config/hura/config.toml: TOML parse error at line 1, column 1
+hurad: /home/me/.config/hura/config.toml: TOML parse error at line 1, column 1
   |
 1 | polciy = "feature-work"
   | ^^^^^^
@@ -164,8 +170,8 @@ two logins to one registry. A create naming them is refused. Removing the sessio
 secrets. [git-hosts.md](git-hosts.md) is how the git side uses them.
 
 `refresh`, on any kind, is how long the runtime keeps a resolved value before
-running the `command` again, in its own notation (`"30m"`, `"1h"`). Unset, it
-resolves the value when a request needs it. A value that expires on its own,
+running the `command` again, in its own notation (`"30m"`, `"1h"`). Unset, or
+`"on-demand"`, it resolves the value when a request needs it. A value that expires on its own,
 like a token from `az`, wants one well inside its lifetime.
 
 ### Azure: `azure-cli`
@@ -294,7 +300,9 @@ for several at once.
 the slug its sandbox, worktree directory and branch are keyed by, which never
 changes, and a title, which is what the window and the phone show and what
 renaming a session changes. `"ai"`, the default, asks Claude Haiku for both from
-the task, through the `claude` command on `hurad`'s `PATH`, run as the Claude
+the task, through the `claude` command on the server (on `hurad`'s `PATH`, or in
+`~/.local/bin`, where Claude Code installs itself and where a service manager's
+`PATH` does not look), run as the Claude
 account the session is created on: the signed-in account it names, else the
 default one. A session given a config file's Claude credential, whose value hura
 never reads, or a server with no account signed in, asks as whoever runs
@@ -320,12 +328,29 @@ written before then still loads.
 `hurad serve` checks every six hours and leaves a verified binary beside the
 running one, and the swap happens at the next start rather than under a live
 session -- [install.md](install.md#updating-without-being-asked) is the whole
-of it. It also keeps the sandbox images this machine has at their newest
-published builds, on the same six hours, and removes the builds they replace
-once nothing uses them; see
+of it. It also keeps the sandbox images current on the same six hours: the base
+image is pulled at its newest published build, the images with toolchains this
+machine has are built again on it, and the ones replaced are removed once
+nothing uses them; see
 [sandbox-image.md](sandbox-image.md#published-images). `false` for a machine
 that would rather not reach github at all, which also turns the checks off,
 not just the install.
+
+`interface` is what a new session's agent is: `"chat"`, the default, runs
+Claude Code through the Agent SDK and the window and the phone draw the
+conversation; `"terminal"` is Claude Code's own interface in tmux. The create
+form and `hurad new --interface` choose for one session.
+
+`queue_limit` is how many sessions may be creating, seeding or running before a
+queued one waits for room; 2 unless it says otherwise, and at least 1. A
+session scheduled for a time starts then whatever it says. See
+[server.md](server.md#queued-and-scheduled-sessions).
+
+`image_registry` is where a missing sandbox image is pulled from, and what
+`hurad image pull` and the six-hourly refresh pull: `ghcr.io/tobiaswadsethdev/hura-sandbox`
+unless it says otherwise. Only the base image is published; images with
+toolchains are built on this machine, on the base. An empty string pulls
+nothing and builds every image here. See [sandbox-image.md](sandbox-image.md).
 
 Where a default meets something hura already works out for itself, the more
 specific answer wins:

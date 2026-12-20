@@ -1,21 +1,23 @@
 # Policy
 
-The isolation is the point, so it is visible rather than buried in a file. The
-**policy** pane shows the rules the sandbox runtime is actually enforcing for a
-session, and the **events** pane is the allow/deny feed behind them:
+The isolation is the point, so it is visible rather than buried in a file. In
+the desktop app a sandbox session's **Sandbox** panel has two views: **Rules**,
+the rules the sandbox runtime is actually enforcing for the session, and
+**Activity**, the allow/deny feed behind them. `hurad policy <name>` and
+`hurad events <name>` print the same in a terminal.
 
-```
-┌ events (UTC) - add-tests ───────────────────────────────────────────────────┐
-│  11:15:02  allow  HTTP:GET  GET github.com:443/octocat/Hello-World.git/...  │
-│▌ 11:15:02  DENY   NET:OPEN  pastebin.com:443                            x3  │
-│▌           No matching allow rule (default deny)                            │
-└─────────────────────────────────────────────────────────────────────────────┘
-```
+![The Sandbox tab's Activity for relay-tls, by endpoint: pastebin.com:443 denied by a deny rule, fonts.googleapis.com:443 and archive.ubuntu.com:80 denied as not in the policy, each with Paths and Allow; and api.anthropic.com:443, registry.npmjs.org:443 and github.com:443 allowed, github.com with one refused GET on /settings/tokens beside six allowed requests](images/events.png)
 
 ## What a rule is
 
 Every session runs in its own microVM, and everything that leaves it goes
-through the runtime's proxy on this machine. A rule is about a destination:
+through the runtime's proxy on this machine. The **Rules** view shows a
+session's rules a card per host: the session's own, then the ones every
+sandbox has:
+
+![The Sandbox tab's Rules for relay-tls: the feature-work template's seven rules, such as github.com:443 with its three git paths and api.anthropic.com:443 open to every request, and under Every sandbox, pastebin.com:443 denied](images/policy.png)
+
+A rule is about a destination:
 
 * **hosts**: a host, a glob or an IP, with an optional port. A bare host is any
   port and not its subdomains; `*.example.com` is one label, `**.example.com`
@@ -26,6 +28,13 @@ through the runtime's proxy on this machine. A rule is about a destination:
 * **allow** or **deny**. A deny outranks every allow, so blocking an endpoint
   really closes it, whatever opened it.
 
+In a file those are a rule's four keys: `hosts`, `methods` (any of `GET`,
+`HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`, `CONNECT`, `TRACE`, or
+`ANY`), `path`, which needs `methods` and starts with `/`, and
+`decision = "deny"` for a deny; a rule is an allow without it. Any other key
+is an error rather than ignored, since a misspelt key is a rule that silently
+is not there.
+
 Rules are for the whole sandbox, **not for one program in it**. Under OpenShell a
 rule named the binaries it let out (`git` to github.com, `claude` to the model
 API, nothing else); the sandbox runtime has no way to say that, and the agent has
@@ -33,12 +42,15 @@ sudo inside its VM, so it could not be enforced anyway. What keeps a session
 narrow is which hosts it may reach and, for the ones that matter, which requests.
 
 The runtime itself refuses what no rule allows, which is its `deny-all` preset.
-`hurad doctor` checks that, and fails when the runtime's own global policy would
-let every session reach more than its rules say.
+`hurad doctor` checks that: it warns when the runtime's own global policy
+allows some hosts to every sandbox, beyond each session's rules, and fails when
+it allows every host, since then no session's rules decide anything.
 
 ## Templates
 
 A session starts from a template: a list of rules in TOML, in `hurad/policies/`.
+`feature-work` is the default, and `hurad policies` lists them all, yours
+included.
 
 | | |
 | --- | --- |
@@ -61,7 +73,8 @@ sections have nothing to apply to.
 ### Templates of your own
 
 A policy for one repository's work belongs to whoever does it, not to hura.
-Put it in `~/.config/hura/policies/NAME.toml` and it is a template like the
+Put it in `~/.config/hura/policies/NAME.toml` (`%APPDATA%\hura\policies` on
+Windows) and it is a template like the
 shipped ones: `--policy NAME`, `policy = "NAME"` in the config file, and an
 entry in every create form, the iOS app's included, after the shipped ones.
 Its first comment line is its summary, as in the shipped files
@@ -197,20 +210,26 @@ which reaches for `archive.ubuntu.com:80`, `security.ubuntu.com:80` and
 session needs them; `sudo apt-get install` does, and `--widen` does not open
 them.
 
-**From the desktop**, right-click an endpoint in the events pane: *allow in this
-session*, *allow in every new session too*, *allow only some paths…*, or
-*block…*. Each changes the session's rules at once and answers with the policy
-re-read. See [desktop.md](desktop.md#the-traffic-pane).
+**From the desktop**, a denied endpoint in the **Activity** view has an
+**Allow** button, which opens a panel under the row: *The whole host* or *Only
+these paths*, and an *Every new session too* tick. Right-clicking an endpoint
+has the same changes in a menu: *Allow in This Session*, *Allow in Every New
+Session Too*, *Allow Only Some Paths…*, and *Block…* for one the policy opens.
+Each changes the session's rules at once and answers with the policy re-read.
+See [desktop.md](desktop.md#the-traffic-pane).
+
+![The menu on the denied fonts.googleapis.com:443: Allow in This Session, Allow in Every New Session Too, Allow Only Some Paths…, Show the Paths It Asks For, and Copy Endpoint](images/events-menu.png)
 
 * An **allow** opens the whole host, or only the methods and paths you name. A
   deny the session has for the endpoint goes first, since it would otherwise
   outrank the allow.
 * A **block** is a deny. The session's own allows of the endpoint go with it,
   because the runtime refuses a deny that names exactly what an allow names.
-* Any rule can be **removed** from the policy pane, which is how a change made
-  here is taken back.
+* Any rule can be **removed** from the **Rules** view (*Remove This Rule*),
+  which is how a change made here is taken back.
 
-**Every new session too** writes the global lists, `~/.config/hura/endpoints.json`,
+**Every new session too** writes the global lists, `~/.config/hura/endpoints.json`
+(`%APPDATA%\hura\endpoints.json` on Windows),
 which are applied to a sandbox at create, before anything runs in it. A block
 on the list is applied after taking the template's allows of that endpoint away,
 and a block that fails to apply **fails the create**; an allow that fails is a
@@ -224,42 +243,47 @@ hurad endpoints --allow pkgs.example.com:443 --path "GET /contoso/_packaging/fee
 hurad endpoints --block pastebin.com:443
 ```
 
-The policy pane says, for each entry, whether the session in front of you has
-it, since a list entry describes what a *new* session gets and this one may
-predate it:
+The **Rules** view lists them under *Every new session* and says, for each
+entry, whether the session in front of you has it (*in this session*, *not in
+this one*; a block reads *denied here* or *not denied in this one*), since a
+list entry describes what a *new* session gets and this one may predate it.
+`hurad policy <name>` prints the same:
 
-```
-── global lists - applied to every new session
+```text
+global lists - applied to every new session
   allow       docs.rs:443  in this session
   allow       crates.io:443  NOT in this session
   block       pastebin.com:443  in this session
 ```
 
-There is no key for taking an entry off a list: removing it means *remove from
-the list* in the policy pane, or editing the file, which is plain JSON.
+There is no flag for taking an entry off a list: removing it means *Remove
+from the List* on the entry in the **Rules** view, or editing the file, which
+is plain JSON. Either changes what new sessions get; one already running keeps
+what the entry gave it.
 
 ## Only some paths
 
-An allow does not have to be the whole host. *Only these paths* under a denial
-takes a method and a path glob per row (`GET /contoso/tools/_packaging/feed/nuget/v3/**`),
+An allow does not have to be the whole host. *Only these paths* in the panel
+under a denial takes a method and a path glob per row (`GET /contoso/tools/_packaging/feed/nuget/v3/**`),
 and the session gets those and nothing else on the host. `*` matches one path
 segment and `**` any number. A path starts with `/` and has no query, fragment,
 percent-encoding or `..`.
 
 A denial of the host names no path, because the connection was refused before
-any request was made. *Show the paths it asks for* (**paths** on the row) fixes
+any request was made. *Show the Paths It Asks For* (**Paths** on the row) fixes
 that: the runtime then lets the connection through and judges each request
 instead, so the agent's next try is refused by its method and path
 (`GET pkgs.example.com:443/raw/report.json`) and the feed shows it. Nothing gets
 through that did not before. It is an allow of a request nothing will make (a
 `HEAD /` carrying a random `hura-watch` query parameter), because Docker
 Sandboxes only reads a host's requests once an allow narrowed to paths names it.
-*Stop reading its requests* removes it, and allowing the whole host removes it
+*Stop Reading Its Requests* removes it, and allowing the whole host removes it
 too.
 
-*Allow this path…* then opens the panel on the refused request. **wider**
-beside a path widens it a level at a time (`/raw/a/report.json`, `/raw/a/**`,
-`/raw/**`, `/**`), and *the whole host* is the domain. Paths can also be typed,
+*Allow This Path…* then opens the panel on the refused request, and the row's
+**Allow** does the same. **Wider** beside a path widens it a level at a time
+(`/raw/a/report.json`, `/raw/a/**`, `/raw/**`, `/**`), and *The whole host* is
+the domain. Paths can also be typed,
 or pasted as a URL. Once a host is narrowed to paths, anything outside them is
 refused with its request in the feed, so the next path can be read off the
 denial.

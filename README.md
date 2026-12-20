@@ -25,7 +25,7 @@ the agent in the middle, with shells beside it; and a panel with the working
 copy's files, git, the sandbox, its ports and its facts. Diffs open in an
 editor, with comments that go back to the agent.
 
-![The hura workspace: the hura and storefront projects and their worktrees on the left, docs-search working and relay-tls and price-rounding waiting on you; the relay-tls conversation in the middle, where the agent asks to edit relay/src/tls.ts and shows the diff with allow, allow and don't ask again, and decline, above two messages queued for later; and the working copy's files on the right](docs/images/workspace.png)
+![The hura workspace: the hura and storefront projects and their worktrees on the left, docs-search working and relay-tls and price-rounding waiting on you; relay-tls open in the middle, where the agent asks to edit relay/src/tls.ts and shows the diff with Allow, Allow and don't ask again, and Decline, above two messages queued for later; the working copy's files beside it; and the pull requests waiting on you, yours and everyone else's on the right](docs/images/workspace.png)
 
 **The isolation is not a claim, it is a pane.** The sandbox's activity is every
 allow and deny the sandbox runtime made, folded by where it was going: how
@@ -36,26 +36,29 @@ pastebin.com was refused by a rule that denies it, and Google Fonts was refused
 for not being in the policy at all, as was the `apt-get update` the sandbox
 runtime itself runs while making a sandbox:
 
-![The sandbox's activity for the docs-search session, grouped by endpoint: pastebin.com:443 denied twice by a deny rule; fonts.googleapis.com:443 and archive.ubuntu.com:80 denied as not in policy, each with Paths and Allow buttons; api.anthropic.com:443 and registry.npmjs.org:443 allowed and open; and github.com:443 allowed, with a refused GET on /settings/tokens beside six allowed requests](docs/images/events.png)
+![The Sandbox tab's Activity for relay-tls, by endpoint: pastebin.com:443 denied by a deny rule; fonts.googleapis.com:443 and archive.ubuntu.com:80 denied as not in the policy, each with Paths and Allow buttons; api.anthropic.com:443 and registry.npmjs.org:443 allowed and open; and github.com:443 allowed, with a refused GET on /settings/tokens beside six allowed requests](docs/images/events.png)
 
 A denial is something to act on, not only to read. Right-click it to open the
 endpoint, all of it or only some paths, for this session or for every new
 session too, or to be shown the paths it asks for the next time it tries; or
 right-click an open one to block it:
 
-![The context menu on the denied fonts.googleapis.com:443 row: allow in this session, allow in every new session too, allow only some paths…, show the paths it asks for…, and copy endpoint](docs/images/events-menu.png)
+![The menu on the denied fonts.googleapis.com:443: Allow in This Session, Allow in Every New Session Too, Allow Only Some Paths…, Show the Paths It Asks For, and Copy Endpoint](docs/images/events-menu.png)
 
 The rules behind those decisions are the sandbox's other half: a card per host,
 and under it each rule, every request or a method and a path, first the ones
 for this session and then the ones for every sandbox, with a deny marked as
 one:
 
-![The sandbox's rules: the feature-work policy's seven rules as a card per host, such as github.com:443 with its three git paths and api.anthropic.com:443 open to every request, and under every sandbox, pastebin.com:443 denied](docs/images/policy.png)
+![The Sandbox tab's Rules: the feature-work policy's seven rules as a card per host, such as github.com:443 with its three git paths and api.anthropic.com:443 open to every request, and under Every sandbox, pastebin.com:443 denied](docs/images/policy.png)
 
 ## What it does
 
 - **One sandbox per session.** The agent clones the repository inside it and
-  works on `hura/<name>`; your worktree is never handed over.
+  works on `hura/<name>`; your worktree is never handed over. For work a Linux
+  VM cannot do, such as an iOS app on a Mac, a server can be allowed plain
+  `git worktree` sessions with no sandbox around them, off by default; see
+  [docs/worktrees.md](docs/worktrees.md).
 - **Credentials the sandbox never sees.** A credential is a command or a
   1Password reference on this machine; the sandbox runtime resolves it and swaps
   it into requests to its hosts, and inside the sandbox there is only a
@@ -94,9 +97,10 @@ one:
 - **Your tickets and pull requests, beside your work.** A sidebar of what is
   yours on Jira, Azure DevOps, GitHub and Fizzy: tickets assigned to you or created by
   you, and pull requests you opened or that wait on your review, with their
-  checks and reviews. Set up token and all in the desktop application and read
-  from there, with nothing to configure on the server, and a notification when
-  something of yours changes. Each row shows the worktree working on it, and
+  checks and reviews. Trackers are kept in a [hura cloud
+  account](docs/account.md), token and all, and read there, with nothing to
+  configure on the server; the desktop and the phone are told when something
+  of yours changes. Each row shows the worktree working on it, and
   one button turns a ticket into a session with the task, the name and the
   branch already right. A pull request opens in the window, with its checks,
   conversation and diffs, to comment on, approve or send back, and starts a
@@ -108,12 +112,13 @@ one:
   whether it was started here or from `hurad new`. The comments that file was
   created with survive the edit, because they are most of what it is for. See
   [docs/configuration.md](docs/configuration.md).
-- **Your sessions on your phone.** An iOS app shows each server's sessions
-  and a chat session's conversation, live. When an agent asks permission to
-  run something, the notification says what, and Allow or Deny on it answers
-  that request and no other. The text is encrypted end to end, through a small
-  relay that holds the APNs key, and the phone connects over the same pinned
-  TLS as the window. See [apps/ios](apps/ios/README.md) and
+- **Your sessions on your phone.** An iOS app shows each server's projects and
+  worktrees, starts new ones, and carries a chat session's conversation live,
+  a terminal, the inbox, and the dock's files, git, sandbox and ports. When an
+  agent asks permission to run something, the notification says what, and
+  Allow or Deny on it answers that request and no other. The text is
+  encrypted end to end, through a small relay that holds the APNs key, and
+  the phone connects over the same pinned TLS as the window. See [docs/ios.md](docs/ios.md) and
   [docs/notifications.md](docs/notifications.md).
 - **The window can be somewhere else.** `hurad` serves its sessions over one
   authenticated TLS port, so the machine you sit at needs no sandbox runtime, no
@@ -187,12 +192,15 @@ hurad image refresh                             # the base to its newest build, 
 hurad image build                               # build the base here instead, from this binary's Dockerfile
 hurad image build --toolchain dotnet,rust       # build the image with toolchains ahead of the first session wanting it
 hurad new --repo <url> --task "what to do"      # sandbox + clone + branch + agent
+hurad new ... --at 18:00                        # start it later (or --queue: once there is room)
+hurad queue                                     # what is waiting to start, and what is waiting to be said
 hurad ls                                        # sessions, reconciled with their sandboxes
 hurad attach <name>                             # attach to the agent; Ctrl-b d to detach
 hurad diff <name>                               # what the agent has changed so far
 hurad policy <name>                             # the rules on a session's sandbox
 hurad events <name>                             # recent allow/deny decisions
-hurad policies                                  # the policy templates shipped in the binary
+hurad policies                                  # the policy templates shipped in the binary, then your own
+hurad endpoints                                 # the allow and block lists every new sandbox starts with
 hurad toolchains                                # the toolchains a sandbox image can be built with, shipped and your own
 hurad config                                    # the defaults in force, and where they came from
 hurad config --init                             # write a commented ~/.config/hura/config.toml
@@ -201,10 +209,12 @@ hurad rm <name>                                 # delete session and sandbox
 
 hurad serve                                    # serve this machine's sessions over one TLS port
 hurad pair <client>                            # a string that pairs a client with this machine
+hurad tokens                                   # the clients this server accepts; hurad revoke <name> drops one
 hurad mcp                                      # the MCP catalog, and what each managed one is doing
 printf %s "$TOKEN" | hurad secret <NAME>       # store a secret a managed MCP server needs
 hurad skills                                   # the skills a client has uploaded here
 hurad connect <string>                          # pair with a server
+hurad remotes                                   # the servers this machine is paired with
 hurad --server=<name> ls                        # ... and ask it instead of this machine
 hurad watch <name> --server=<name>              # follow a session's events and state as they happen
 ```
@@ -228,16 +238,23 @@ See [docs/toolchains.md](docs/toolchains.md).
 | ------------------------------------------ | --------------------------------------------------------------------- |
 | [Install](docs/install.md)                 | prerequisites, Docker Sandboxes, credentials, `hurad`, and the window on Linux, Windows and macOS |
 | [The desktop app](docs/desktop.md)         | projects and worktrees, files, git, the editor, and the review        |
+| [The iPhone app](docs/ios.md)              | the phone side: sessions, conversations, the inbox, and notifications |
 | [The server](docs/server.md)               | `hurad`, pairing a client on another machine, WSL, what a token is worth |
 | [Configuration](docs/configuration.md)     | `~/.config/hura/config.toml`, and which default wins                   |
 | [Policy and events](docs/policy.md)        | what is enforced, the audit feed, and acting on a denial              |
+| [Your hura cloud account](docs/account.md) | signing in, the trackers the account keeps, and what Pro buys over free |
 | [Tickets](docs/tickets.md)                 | your tickets and pull requests, reviewing, sessions from both         |
 | [Git hosts](docs/git-hosts.md)             | GitHub and Azure DevOps, and how pushing keeps the token away         |
+| [Worktree sessions](docs/worktrees.md)     | sessions that are a plain git worktree on the server, for work a Linux VM cannot do |
 | [Toolchains](docs/toolchains.md)           | node, .NET and Rust in a sandbox, your own toolchains, and the registry each one may reach |
 | [Skills](docs/skills.md)                   | carrying your own skills into a sandbox                               |
 | [MCP servers](docs/mcp.md)                 | servers hurad runs or you do, their secrets, and what one costs you    |
+| [Notifications](docs/notifications.md)     | being told on a phone when a session waits on you, and answering it from there |
+| [hura cloud](docs/cloud.md)                | the service behind signing in and trackers: running it, and its API   |
+| [The relay](docs/relay-api.md)             | the push relay between `hurad` and the iOS app, and how notification text is encrypted |
 | [The sandbox image](docs/sandbox-image.md) | what the image bakes in, and why the agent runs in auto mode          |
 | [Architecture](docs/architecture.md)       | how the pieces fit, for anyone reading the code                       |
+| [moon](docs/moon.md)                       | running any check in the repository, and how CI runs only the affected ones |
 
 ## Contributing
 
@@ -246,7 +263,7 @@ Contributions are welcome -- issues, questions and pull requests alike.
 strategy and what a reviewable change looks like here; the short version is:
 
 ```sh
-cargo test --workspace               # 513 tests, no sandbox runtime or Docker needed
+cargo test --workspace               # over a thousand tests, no sandbox runtime or Docker needed
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 ```

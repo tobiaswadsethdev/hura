@@ -12,10 +12,11 @@ hurad new --repo <url> --task "..."                  --toolchain dotnet,rust
 hurad toolchains                                     # what is available
 ```
 
-In the window it is a field on the create form, beside the policy, and it usually
-arrives filled in: a checkout with a `Cargo.toml` in it comes up with `rust`
-ticked, one with a `.csproj` a level down comes up with `dotnet`. `space`
-toggles, and an answer you change by hand stays changed.
+In the desktop app it is the **Toolchains** row of the New Worktree form, one
+pill per toolchain, and it usually arrives filled in: a checkout with a
+`Cargo.toml` in it comes up with `rust` ticked, one with a `.csproj` a level
+down comes up with `dotnet`. A click toggles one. A project whose own defaults
+(Settings, Projects) name toolchains comes up with those instead.
 
 hura owns how a toolchain gets into a sandbox, not which toolchains there are. A
 toolchain is a *definition*: a short TOML file saying how to install it, which
@@ -104,7 +105,8 @@ GOFLAGS = "-modcacherw"
 
 An unknown key is an error rather than ignored, since a misspelt `registries` is
 a registry that silently is not opened. Names are lowercase letters, digits,
-`_` and `.`: they end up in an image tag, joined with `-`. A shipped name always
+`_` and `.`, starting with a letter or digit, at most 40 characters: they end
+up in an image tag, joined with `-`. A shipped name always
 means the shipped toolchain, so a file cannot quietly redefine `dotnet`; call
 yours something else and untick the built-in one.
 
@@ -173,8 +175,9 @@ side, and the `dotnet` host picks the one each repository asks for.
 
 **node.** One node goes on `PATH`, so the first pin found wins: the root's over
 one a level down, and `.nvmrc`, `.node-version`, `.tool-versions` in that order.
-A major (`24`), a version (`24.3.1`), `lts/*`, `lts/<codename>` and `node` are
-understood; anything else is the newest LTS. A node too old to run the chat
+A major (`24`), a minor (`24.3`, its newest patch), a version (`24.3.1`),
+`lts/*`, `lts/<codename>` and `node` are understood, and `.tool-versions` is
+read for its `nodejs` (or `node`) line; anything else is the newest LTS. A node too old to run the chat
 host (the install checks, by loading the host's Agent SDK under it) still goes
 on `PATH` for the repository, and the host keeps the base image's node.
 
@@ -250,11 +253,13 @@ hurad image context --toolchain dotnet,go /tmp/ctx
 A toolchain is not only an install. `cargo build` on anything with a dependency
 needs crates.io, and that endpoint is opened for the session that asked for the
 toolchain and for no other. The registries of every toolchain a session has go
-in one rule on its sandbox, and the policy pane shows it like any other rule:
+in one rule on its sandbox, with one more for each registry narrowed to a path
+(`playwright`'s bucket on `storage.googleapis.com`, say), since a rule has one
+path. The **Rules** view shows them like any other rule, and so does
+`hurad policy <name>`:
 
 ```
-  index.crates.io:443     GET, HEAD, OPTIONS   /**
-  static.crates.io:443    GET, HEAD, OPTIONS   /**
+  allow       index.crates.io:443, static.crates.io:443  GET,HEAD,OPTIONS /**
 ```
 
 Which also means `--toolchain` is a *policy* choice as much as an image one.

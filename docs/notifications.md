@@ -80,9 +80,21 @@ waiting.
 
 ## Live Activities
 
-A session also shows on the phone's Lock Screen and in the Dynamic Island as
-a Live Activity, through the same route. The watcher sends a
-`session_activity` event whenever what a session is doing changes:
+What the sessions are doing also shows on the phone's Lock Screen and in the
+Dynamic Island as a Live Activity, through the same route. It is **one
+activity for every session** on every server the phone is linked to: a
+heading that counts them (`1 working · 1 needs you`), and under it a row per
+session, drawn as the app's list draws one, its state as a dot in its colour,
+its title and project, and the state's word. The ones waiting on you come
+first, then failed, working and done.
+
+The same activity shows on **CarPlay's dashboard** (iOS 26) and in the
+**Apple Watch's Smart Stack**, smaller: the counts, and the session that
+matters most (the first waiting on you, or else failed, or working) in two
+lines. It has no buttons there; a permission is answered on the phone.
+
+The watcher sends a `session_activity` event whenever what a session is
+doing changes:
 
 | Phase | When | Body |
 | --- | --- | --- |
@@ -99,20 +111,26 @@ activity showed. The text is encrypted like a notification's, and each event
 carries `at`, when the change was seen, so the phone ignores a retry that
 arrives after something newer, and `since`, when the turn began, which the
 activity's clock counts from as the app's does. A newer event for a session also replaces one
-still queued for it. The relay decides whether that starts an activity,
-updates it or ends it: see [relay-api.md](relay-api.md#live-activities).
+still queued for it. The relay keeps each session's latest as a row of the
+phone's activity and decides whether that starts it, updates it or ends it:
+a finished or failed session's row stays half an hour, and the activity ends
+when no rows are left. See [relay-api.md](relay-api.md#one-activity-for-every-session).
 
 The `session_activity` preference switches them off for a phone without
 touching its notifications.
 
-Allow and Deny on an activity are the notification's: the app sends the same
-`answer` with the `ask_id` the activity carries, Allow only once the phone is
-unlocked. The activity shows the session working again straight away, and the
-next look says what came after.
+Allow and Deny on an activity are the notification's, for the row waiting on
+a permission: the app sends the same `answer` with the `ask_id` the row
+carries, Allow only once the phone is unlocked. The activity shows the session
+working again straight away, and the next look says what came after.
 
 ## Setting it up
 
-You set it up from the hura app, once this server is paired with it. The app:
+You set it up from the hura app, once this server is paired with it: the
+**Notifications** section of the server's **Settings** screen, which has a
+switch for the server, one for each kind (*Claude needs input or permission*,
+*Claude finished a turn*, *A session failed*, *Live Activities*), and **Send
+Test Notification**. Turning it on, the app:
 
 1. registers the phone with the relay (`POST /v1/devices`);
 2. links this server to the phone (`POST /v1/servers`), and gets a push token

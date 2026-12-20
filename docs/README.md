@@ -4,6 +4,9 @@
 | --- | --- |
 | [install.md](install.md) | prerequisites, Docker Sandboxes, credentials, `hurad` itself, and the desktop application on Linux, Windows and macOS |
 | [desktop.md](desktop.md) | the desktop workspace: projects and worktrees, files, git, the editor, the review |
+| [ios.md](ios.md) | the iPhone app: pairing it with a server, its screens, and a session on the Lock Screen |
+| [shortcuts.md](shortcuts.md) | the command palette, and every keyboard shortcut in the desktop app |
+| [account.md](account.md) | your hura cloud account: signing in, the free and Pro plans, and what it keeps |
 | [configuration.md](configuration.md) | `~/.config/hura/config.toml`, and which default wins |
 | [policy.md](policy.md) | the rules being enforced, the audit feed, and acting on a denial |
 | [tickets.md](tickets.md) | your tickets and pull requests, reviewing a pull request, notifications, and sessions from either |
@@ -23,3 +26,7 @@
 
 Contributing is covered in [CONTRIBUTING.md](../CONTRIBUTING.md); the entry
 point for everything is the [README](../README.md).
+
+These pages are also [gethura.app/docs](https://gethura.app/docs/), rendered by
+`scripts/build-docs.py` into `site/docs/`. A new page goes in this table and in
+the script's `NAV`, which places it in the site's sidebar.

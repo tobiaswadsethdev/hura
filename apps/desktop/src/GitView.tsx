@@ -15,6 +15,11 @@
 // full paths read as a column of `apps/desktop/src/` with the names cut off
 // the end; a tree says the directory once and the name in full.
 //
+// Under the lists, the review: the remarks written against lines of the diffs
+// opened from here, and the one button that sends them all to the agent. It is
+// here rather than in a diff tab because a review spans files, and this is the
+// pane that shows all of them.
+//
 // Read again on a timer while it is on screen, so the agent's edits appear as
 // it makes them rather than at the next press of refresh. The last status,
 // and a commit message half-written, are remembered per worktree, so coming
@@ -30,7 +35,9 @@ import type { Against } from "./gen/Against";
 import type { Change } from "./gen/Change";
 import type { ChangedFile } from "./gen/ChangedFile";
 import type { GitOp } from "./gen/GitOp";
+import type { Comment } from "./gen/Comment";
 import { Empty, Waiting } from "./Empty";
+import { useReview } from "./review";
 import {
   Branch,
   Busy,
@@ -42,6 +49,7 @@ import {
   Fetch,
   FileIcon,
   Folder,
+  Forget,
   Minus,
   Plus,
   Publish,
@@ -49,6 +57,7 @@ import {
   Push,
   Refresh,
   Revert,
+  Send,
   StageAll,
   UnstageAll,
 } from "./icons";
@@ -129,6 +138,15 @@ export function GitView({
 
   useEffect(load, [load]);
 
+  const review = useReview(server, name);
+  const { reload: reloadReview } = review;
+  /// What the last send said to the agent, to look back at.
+  const [sent, setSent] = useState<string | null>(null);
+  useEffect(() => {
+    setSent(null);
+    reloadReview().catch(() => {});
+  }, [reloadReview]);
+
   // The timed read. It keeps what the last action said -- a push's output
   // should not vanish three seconds later -- and leaves a status that has not
   // changed alone, so the lists are not redrawn for nothing. Skipped while an
@@ -180,8 +198,35 @@ export function GitView({
     }
   };
 
+  const sendReview = async () => {
+    setRunning("review");
+    setError(null);
+    try {
+      setSent(await review.send());
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setRunning(null);
+    }
+  };
+
   if (error && !answer) return <p className="error">{error}</p>;
   if (!answer) return <Waiting />;
+
+  const staged = new Set(answer.status.staged.map((e) => e.path));
+  const reviewSection = (
+    <Review
+      comments={review.comments}
+      sent={sent}
+      busy={busy}
+      sending={running === "review"}
+      // A remark is opened against the side it was most likely written on:
+      // the staged diff for a staged file, the working copy's otherwise.
+      onOpen={(c) => onOpenDiff(c.file, staged.has(c.file) ? "staged" : "worktree")}
+      onRemove={(c) => review.remove(c.id).catch((e) => setError(messageOf(e)))}
+      onSend={() => void sendReview()}
+    />
+  );
 
   const { status } = answer;
   const nothing = status.staged.length === 0 && status.unstaged.length === 0;
@@ -255,7 +300,10 @@ export function GitView({
         // the window drawn in the colour that means "it passed": every other
         // empty pane is neutral because empty is neither good nor bad, and a
         // clean working copy is the one case where it is an answer.
-        <Empty icon={Clean} tone="ok" />
+        <>
+          <Empty icon={Clean} tone="ok" />
+          {reviewSection}
+        </>
       ) : (
         <>
           <div className="commit">
@@ -316,9 +364,80 @@ export function GitView({
               })
             }
           />
+          {reviewSection}
         </>
       )}
     </div>
+  );
+}
+
+/// The review, under the lists: each remark at its file and line, a click
+/// opening that file's diff, and the button that sends them all. After a send
+/// the message the agent was given stays folded underneath until the next.
+function Review({
+  comments,
+  sent,
+  busy,
+  sending,
+  onOpen,
+  onRemove,
+  onSend,
+}: {
+  comments: Comment[];
+  sent: string | null;
+  busy: boolean;
+  sending: boolean;
+  onOpen: (c: Comment) => void;
+  onRemove: (c: Comment) => void;
+  onSend: () => void;
+}) {
+  if (comments.length === 0 && !sent) return null;
+  return (
+    <section className="changes review">
+      <h3>
+        <span className="section-title">
+          Review <span className="count">{comments.length}</span>
+        </span>
+      </h3>
+      {comments.length > 0 && (
+        <>
+          <ul className="review-list">
+            {comments.map((c) => (
+              <li key={c.id}>
+                <div className="review-head">
+                  <button className="review-at" title={`Open the diff of ${c.file}`} onClick={() => onOpen(c)}>
+                    <FileIcon name={c.file} />
+                    <span className="file">{c.file.split("/").pop()}</span>
+                    {c.line > 0 && <span className="line">{c.line}</span>}
+                  </button>
+                  <button
+                    className="quiet-icon danger"
+                    disabled={busy}
+                    title={`Remove the comment on ${c.file}:${c.line}`}
+                    aria-label="Remove This Comment"
+                    onClick={() => onRemove(c)}
+                  >
+                    <Forget />
+                  </button>
+                </div>
+                <p className="body">{c.body}</p>
+              </li>
+            ))}
+          </ul>
+          <button className="go review-send" disabled={busy} onClick={onSend}>
+            {sending ? <Busy className="turning" /> : <Send />}
+            Send Review to the Agent
+          </button>
+          <p className="review-note">Sent as one message, and then forgotten. Add remarks by clicking a line in a diff.</p>
+        </>
+      )}
+      {sent && (
+        <details className="review-sent">
+          <summary>Sent to the agent</summary>
+          <pre className="said">{sent}</pre>
+        </details>
+      )}
+    </section>
   );
 }
 

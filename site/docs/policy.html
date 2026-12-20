@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Policy · hura docs</title>
+  <meta name="description" content="Policy: the rules being enforced, the audit feed, and acting on a denial">
+  <meta property="og:title" content="Policy · hura docs">
+  <meta property="og:description" content="Policy: the rules being enforced, the audit feed, and acting on a denial">
+  <meta property="og:image" content="https://gethura.app/images/desktop-ask.png">
+  <meta name="theme-color" content="#0b1711">
+  <link rel="icon" href="../images/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="../images/icon.png" type="image/png">
+  <link rel="apple-touch-icon" href="../images/apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="docs.css">
+  <script>document.documentElement.classList.add("js")</script>
+  <script src="docs.js" defer></script>
+</head>
+<!-- Written by scripts/build-docs.py from docs/policy.md. Change that, not this. -->
+<body class="docs">
+  <div class="aurora" aria-hidden="true"><i></i></div>
+  <header class="nav docs-nav">
+    <div class="docs-brand">
+      <button class="menu-button" type="button" aria-controls="docs-side" aria-expanded="false" aria-label="Contents" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand" href="../"><img src="../images/icon.svg" alt="" width="28" height="28">hura</a>
+      <a class="docs-label" href="./">Docs</a>
+    </div>
+    <button class="search-button" type="button" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <span>Search the docs</span><kbd>⌘K</kbd>
+    </button>
+    <nav>
+      <a href="../">Home</a>
+      <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+      <a class="nav-cta" href="../#download">Download</a>
+    </nav>
+  </header>
+
+  <div class="docs-shell">
+    <aside class="docs-side" id="docs-side">
+      <nav aria-label="Documentation">
+<p class="side-group">Getting started</p><ul><li><a href="./">Overview</a></li><li><a href="install.html">Installing hura</a></li><li><a href="server.html">The server</a></li><li><a href="configuration.html">Configuration</a></li></ul>
+<p class="side-group">Using hura</p><ul><li><a href="desktop.html">The desktop app</a></li><li><a href="ios.html">The iPhone app</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="tickets.html">Tickets and pull requests</a></li><li><a href="account.html">Your hura cloud account</a></li><li><a href="notifications.html">Notifications on a phone</a></li><li><a href="worktrees.html">Worktree sessions</a></li></ul>
+<p class="side-group">Sandboxes</p><ul><li><a href="policy.html" aria-current="page">Policy</a></li><li><a href="git-hosts.html">Git hosts</a></li><li><a href="toolchains.html">Toolchains</a></li><li><a href="skills.html">Skills</a></li><li><a href="mcp.html">MCP servers</a></li><li><a href="sandbox-image.html">The sandbox image</a></li></ul>
+<p class="side-group">Reference</p><ul><li><a href="relay-api.html">The relay's API</a></li><li><a href="cloud.html">hura cloud</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="moon.html">moon</a></li></ul>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <article class="prose">
+<h1>Policy</h1>
+<p>The isolation is the point, so it is visible rather than buried in a file. In
+the desktop app a sandbox session's <strong>Sandbox</strong> panel has two views: <strong>Rules</strong>,
+the rules the sandbox runtime is actually enforcing for the session, and
+<strong>Activity</strong>, the allow/deny feed behind them. <code>hurad policy &lt;name&gt;</code> and
+<code>hurad events &lt;name&gt;</code> print the same in a terminal.</p>
+<p><img src="images/events.png" alt="The Sandbox tab&#x27;s Activity for relay-tls, by endpoint: pastebin.com:443 denied by a deny rule, fonts.googleapis.com:443 and archive.ubuntu.com:80 denied as not in the policy, each with Paths and Allow; and api.anthropic.com:443, registry.npmjs.org:443 and github.com:443 allowed, github.com with one refused GET on /settings/tokens beside six allowed requests" width="2560" height="1600" loading="lazy"></p>
+<h2 id="what-a-rule-is">What a rule is<a class="anchor" href="#what-a-rule-is" aria-label="Link to this section">#</a></h2>
+<p>Every session runs in its own microVM, and everything that leaves it goes
+through the runtime's proxy on this machine. The <strong>Rules</strong> view shows a
+session's rules a card per host: the session's own, then the ones every
+sandbox has:</p>
+<p><img src="images/policy.png" alt="The Sandbox tab&#x27;s Rules for relay-tls: the feature-work template&#x27;s seven rules, such as github.com:443 with its three git paths and api.anthropic.com:443 open to every request, and under Every sandbox, pastebin.com:443 denied" width="2560" height="1600" loading="lazy"></p>
+<p>A rule is about a destination:</p>
+<ul>
+<li><strong>hosts</strong>: a host, a glob or an IP, with an optional port. A bare host is any
+port and not its subdomains; <code>*.example.com</code> is one label, <code>**.example.com</code>
+any number, and <code>**</code> is everything.</li>
+<li><strong>any request</strong>, or only some <strong>methods on a path</strong>: <code>POST /**/git-receive-pack</code>.
+A rule like that makes the proxy inspect every request to the host, and
+anything on it the rules do not name is refused.</li>
+<li><strong>allow</strong> or <strong>deny</strong>. A deny outranks every allow, so blocking an endpoint
+really closes it, whatever opened it.</li>
+</ul>
+<p>In a file those are a rule's four keys: <code>hosts</code>, <code>methods</code> (any of <code>GET</code>,
+<code>HEAD</code>, <code>POST</code>, <code>PUT</code>, <code>PATCH</code>, <code>DELETE</code>, <code>OPTIONS</code>, <code>CONNECT</code>, <code>TRACE</code>, or
+<code>ANY</code>), <code>path</code>, which needs <code>methods</code> and starts with <code>/</code>, and
+<code>decision = "deny"</code> for a deny; a rule is an allow without it. Any other key
+is an error rather than ignored, since a misspelt key is a rule that silently
+is not there.</p>
+<p>Rules are for the whole sandbox, <strong>not for one program in it</strong>. Under OpenShell a
+rule named the binaries it let out (<code>git</code> to github.com, <code>claude</code> to the model
+API, nothing else); the sandbox runtime has no way to say that, and the agent has
+sudo inside its VM, so it could not be enforced anyway. What keeps a session
+narrow is which hosts it may reach and, for the ones that matter, which requests.</p>
+<p>The runtime itself refuses what no rule allows, which is its <code>deny-all</code> preset.
+<code>hurad doctor</code> checks that: it warns when the runtime's own global policy
+allows some hosts to every sandbox, beyond each session's rules, and fails when
+it allows every host, since then no session's rules decide anything.</p>
+<h2 id="templates">Templates<a class="anchor" href="#templates" aria-label="Link to this section">#</a></h2>
+<p>A session starts from a template: a list of rules in TOML, in <code>hurad/policies/</code>.
+<code>feature-work</code> is the default, and <code>hurad policies</code> lists them all, yours
+included.</p>
+<div class="table"><table><tbody><tr><td><code>readonly-explore</code></td><td>clone from GitHub or Azure DevOps; no push, no model API</td></tr><tr><td><code>feature-work</code></td><td>the model API, clone and push to both forges, Azure DevOps' REST API for pull requests, and api.github.com</td></tr><tr><td><code>net-open</code></td><td><code>feature-work</code>, plus npm and PyPI for reading</td></tr></tbody></table></div>
+<div class="code" data-lang="toml"><pre><code class="language-toml"># git over smart HTTP, read and write
+[[rule]]
+hosts = ["github.com:443"]
+methods = ["POST"]
+path = "/**/git-receive-pack"</code></pre></div>
+<p><code>--policy</code> takes a template name or a path to a file of your own in that shape.
+An OpenShell YAML policy is refused by name: its binaries and filesystem
+sections have nothing to apply to.</p>
+<h3 id="templates-of-your-own">Templates of your own<a class="anchor" href="#templates-of-your-own" aria-label="Link to this section">#</a></h3>
+<p>A policy for one repository's work belongs to whoever does it, not to hura.
+Put it in <code>~/.config/hura/policies/NAME.toml</code> (<code>%APPDATA%\hura\policies</code> on
+Windows) and it is a template like the
+shipped ones: <code>--policy NAME</code>, <code>policy = "NAME"</code> in the config file, and an
+entry in every create form, the iOS app's included, after the shipped ones.
+Its first comment line is its summary, as in the shipped files
+(<code># webapp: feature-work plus what the web app needs</code>). The directory is read each
+time, so a file added while <code>hurad</code> runs is offered by the next form. A file
+named like a shipped template is ignored, and the name keeps meaning the
+shipped one: a policy is not something to redefine without anyone seeing.</p>
+<p>A file of your own usually starts from <code>feature-work</code>'s rules, copied in, and
+adds what the repository reaches. Two shapes come up for anything Azure:</p>
+<div class="code" data-lang="toml"><pre><code class="language-toml"># A private NuGet feed on Azure Artifacts, read-only. Its index hands out
+# project and feed IDs rather than names, so the path is a glob.
+[[rule]]
+hosts = ["pkgs.dev.azure.com:443"]
+methods = ["GET", "HEAD"]
+path = "/my-org/**/_packaging/**"
+
+# Its packages: every download is a redirect to a different storage account
+# (measured: fifteen packages, fifteen accounts), always the same container.
+# A rule narrowed to paths takes no glob in the middle of a host name, so the
+# container is what narrows it.
+[[rule]]
+hosts = ["*.blob.core.windows.net:443"]
+methods = ["GET"]
+path = "/b-&lt;the container your feed redirects to&gt;/**"</code></pre></div>
+<p>A private container registry, for the sandbox's own Docker Engine. The API
+and the token service are on the registry's own host; the token request is a
+<code>POST</code> that is refused and then a <code>GET</code> that carries the login (see
+<a href="configuration.html#a-private-container-registry-docker-registry">Configuration</a>),
+so both are allowed. Layers are redirects to blob storage, measured as one
+container named after the registry's id, whatever the account:</p>
+<div class="code" data-lang="toml"><pre><code class="language-toml">[[rule]]
+hosts = ["myregistry.azurecr.io:443"]
+methods = ["GET", "HEAD"]
+path = "/v2/**"
+
+[[rule]]
+hosts = ["myregistry.azurecr.io:443"]
+methods = ["GET", "POST"]
+path = "/oauth2/token"
+
+[[rule]]
+hosts = ["*.blob.core.windows.net:443"]
+methods = ["GET", "HEAD"]
+path = "/&lt;the registry's id&gt;-*/**"</code></pre></div>
+<p>A database on a private network is a host and a port opened to any request,
+since its protocol is not HTTP; the runtime resolves the name on this machine
+once a rule allows it, so an internal name reachable from here (over a VPN, say)
+works in the sandbox too. The credentials such a policy's hosts take are not
+rules: see <a href="configuration.html#credentials">Configuration</a> for <code>azure-cli</code>,
+<code>nuget-feed</code> and <code>docker-registry</code>.</p>
+<h3 id="a-github-enterprise-cloud-host">A GitHub Enterprise Cloud host<a class="anchor" href="#a-github-enterprise-cloud-host" aria-label="Link to this section">#</a></h3>
+<p>No shipped template opens a GHE.com host: an enterprise's host is its own, and
+the templates are the same for everyone. A policy for working there opens git
+on the host on github.com's paths, and the API host whole, as <code>feature-work</code>
+opens <code>api.github.com</code>:</p>
+<div class="code" data-lang="toml"><pre><code class="language-toml">[[rule]]
+hosts = ["contoso.ghe.com:443"]
+methods = ["GET"]
+path = "/**/info/refs*"
+
+[[rule]]
+hosts = ["contoso.ghe.com:443"]
+methods = ["POST"]
+path = "/**/git-upload-pack"
+
+[[rule]]
+hosts = ["contoso.ghe.com:443"]
+methods = ["POST"]
+path = "/**/git-receive-pack"
+
+# The REST and GraphQL API, for gh.
+[[rule]]
+hosts = ["api.contoso.ghe.com:443"]</code></pre></div>
+<p>Leave out <code>git-receive-pack</code> for a policy that only reads. Measured in a
+session on 2026-12-17: a clone, a fetch, <code>git push --dry-run</code>, <code>gh pr list</code>,
+<code>gh pr checks</code> and <code>gh api</code> reached those two hosts and nothing else. A dry
+run stops before the <code>git-receive-pack</code> POST a real push makes, which is the
+path github.com's push takes. A repository using Git LFS also needs its LFS
+endpoints, which were not measured.</p>
+<p>A session created for a repository on a GHE.com host under a policy that does
+not open these is warned about at create, naming the policy and what it
+leaves closed, and the same words are in the reason its clone failed. <code>hurad doctor</code> says, for each <code>github</code> credential with a <code>host</code>, which policies open
+that host, or that none does. The credential is
+<a href="configuration.html#credentials">Configuration</a>'s.</p>
+<p>A host with method rules is only reachable through the proxy, which every tool in
+the image uses by its <code>HTTPS_PROXY</code> variable. A client that ignores the variable
+is still proxied, transparently, for a host opened to any request, but refused
+for one narrowed to paths, since a transparent connection cannot be inspected.
+That includes containers the session starts with its own Docker Engine, which
+are not given the variable: pass <code>-e HTTPS_PROXY</code> to one that needs a path-ruled
+host.</p>
+<h2 id="widening-and-tightening">Widening and tightening<a class="anchor" href="#widening-and-tightening" aria-label="Link to this section">#</a></h2>
+<p><code>hurad policy &lt;name&gt; --widen</code> opens the package registries for reading (npm,
+PyPI and Docker Hub, for a session pulling images) and <code>--tighten</code> closes them
+again, without restarting the agent: for the task that turns out to need a
+dependency installed. Read-only means GET, HEAD and OPTIONS on any path.</p>
+<p>A toolchain brings its own registry: <code>hurad new --toolchain rust</code> runs the
+session on an image carrying cargo and opens crates.io for reading. See
+<a href="toolchains.html">Toolchains</a>.</p>
+<h2 id="acting-on-a-denial">Acting on a denial<a class="anchor" href="#acting-on-a-denial" aria-label="Link to this section">#</a></h2>
+<p>The events feed is where the specific answer lives: <code>hurad events &lt;name&gt;</code> names
+the endpoint of each denial and, for a request the proxy judged by its path, the
+method and path it refused. The runtime counts rather than lists, so one line
+stands for every time the same thing happened since its daemon started, <code>x3</code>.</p>
+<p>Three denials are in every session's feed from its first seconds, and they are
+not the agent: while making a sandbox the runtime runs an <code>apt-get update</code>,
+which reaches for <code>archive.ubuntu.com:80</code>, <code>security.ubuntu.com:80</code> and
+<code>download.docker.com:443</code> and is refused like anything else. Nothing in the
+session needs them; <code>sudo apt-get install</code> does, and <code>--widen</code> does not open
+them.</p>
+<p><strong>From the desktop</strong>, a denied endpoint in the <strong>Activity</strong> view has an
+<strong>Allow</strong> button, which opens a panel under the row: <em>The whole host</em> or <em>Only
+these paths</em>, and an <em>Every new session too</em> tick. Right-clicking an endpoint
+has the same changes in a menu: <em>Allow in This Session</em>, <em>Allow in Every New
+Session Too</em>, <em>Allow Only Some Paths…</em>, and <em>Block…</em> for one the policy opens.
+Each changes the session's rules at once and answers with the policy re-read.
+See <a href="desktop.html#the-traffic-pane">the desktop app</a>.</p>
+<p><img src="images/events-menu.png" alt="The menu on the denied fonts.googleapis.com:443: Allow in This Session, Allow in Every New Session Too, Allow Only Some Paths…, Show the Paths It Asks For, and Copy Endpoint" width="1320" height="620" loading="lazy"></p>
+<ul>
+<li>An <strong>allow</strong> opens the whole host, or only the methods and paths you name. A
+deny the session has for the endpoint goes first, since it would otherwise
+outrank the allow.</li>
+<li>A <strong>block</strong> is a deny. The session's own allows of the endpoint go with it,
+because the runtime refuses a deny that names exactly what an allow names.</li>
+<li>Any rule can be <strong>removed</strong> from the <strong>Rules</strong> view (<em>Remove This Rule</em>),
+which is how a change made here is taken back.</li>
+</ul>
+<p><strong>Every new session too</strong> writes the global lists, <code>~/.config/hura/endpoints.json</code>
+(<code>%APPDATA%\hura\endpoints.json</code> on Windows),
+which are applied to a sandbox at create, before anything runs in it. A block
+on the list is applied after taking the template's allows of that endpoint away,
+and a block that fails to apply <strong>fails the create</strong>; an allow that fails is a
+warning. The two are not symmetric: a missing allow announces itself the moment
+the agent tries, and a missing block never mentions itself again.</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">hurad endpoints                                     # what is on them
+hurad endpoints --allow crates.io:443
+hurad endpoints --allow pkgs.example.com:443 --path "GET /contoso/_packaging/feed/nuget/v3/**"
+hurad endpoints --block pastebin.com:443</code></pre></div>
+<p>The <strong>Rules</strong> view lists them under <em>Every new session</em> and says, for each
+entry, whether the session in front of you has it (<em>in this session</em>, <em>not in
+this one</em>; a block reads <em>denied here</em> or <em>not denied in this one</em>), since a
+list entry describes what a <em>new</em> session gets and this one may predate it.
+<code>hurad policy &lt;name&gt;</code> prints the same:</p>
+<div class="code" data-lang="text"><pre><code class="language-text">global lists - applied to every new session
+  allow       docs.rs:443  in this session
+  allow       crates.io:443  NOT in this session
+  block       pastebin.com:443  in this session</code></pre></div>
+<p>There is no flag for taking an entry off a list: removing it means <em>Remove
+from the List</em> on the entry in the <strong>Rules</strong> view, or editing the file, which
+is plain JSON. Either changes what new sessions get; one already running keeps
+what the entry gave it.</p>
+<h2 id="only-some-paths">Only some paths<a class="anchor" href="#only-some-paths" aria-label="Link to this section">#</a></h2>
+<p>An allow does not have to be the whole host. <em>Only these paths</em> in the panel
+under a denial takes a method and a path glob per row (<code>GET /contoso/tools/_packaging/feed/nuget/v3/**</code>),
+and the session gets those and nothing else on the host. <code>*</code> matches one path
+segment and <code>**</code> any number. A path starts with <code>/</code> and has no query, fragment,
+percent-encoding or <code>..</code>.</p>
+<p>A denial of the host names no path, because the connection was refused before
+any request was made. <em>Show the Paths It Asks For</em> (<strong>Paths</strong> on the row) fixes
+that: the runtime then lets the connection through and judges each request
+instead, so the agent's next try is refused by its method and path
+(<code>GET pkgs.example.com:443/raw/report.json</code>) and the feed shows it. Nothing gets
+through that did not before. It is an allow of a request nothing will make (a
+<code>HEAD /</code> carrying a random <code>hura-watch</code> query parameter), because Docker
+Sandboxes only reads a host's requests once an allow narrowed to paths names it.
+<em>Stop Reading Its Requests</em> removes it, and allowing the whole host removes it
+too.</p>
+<p><em>Allow This Path…</em> then opens the panel on the refused request, and the row's
+<strong>Allow</strong> does the same. <strong>Wider</strong> beside a path widens it a level at a time
+(<code>/raw/a/report.json</code>, <code>/raw/a/**</code>, <code>/raw/**</code>, <code>/**</code>), and <em>The whole host</em> is
+the domain. Paths can also be typed,
+or pasted as a URL. Once a host is narrowed to paths, anything outside them is
+refused with its request in the feed, so the next path can be read off the
+denial.</p>
+<p>The method and path come from the runtime's pending approvals
+(<code>sbx policy approval ls</code>), since its log names only the host from v0.48 on.</p>
+      </article>
+      <p class="edit"><a href="https://github.com/tobiaswadsethdev/hura/blob/main/docs/policy.md">Edit this page on GitHub</a></p>
+      <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="worktrees.html"><span>Previous</span>Worktree sessions</a><a class="pager-next" href="git-hosts.html"><span>Next</span>Git hosts</a></nav>
+    </main>
+
+    <aside class="docs-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p><ul><li class="toc-2"><a href="#what-a-rule-is">What a rule is</a></li><li class="toc-2"><a href="#templates">Templates</a></li><li class="toc-3"><a href="#templates-of-your-own">Templates of your own</a></li><li class="toc-3"><a href="#a-github-enterprise-cloud-host">A GitHub Enterprise Cloud host</a></li><li class="toc-2"><a href="#widening-and-tightening">Widening and tightening</a></li><li class="toc-2"><a href="#acting-on-a-denial">Acting on a denial</a></li><li class="toc-2"><a href="#only-some-paths">Only some paths</a></li></ul>
+    </aside>
+  </div>
+
+  <footer>
+    <span>hura · Apache-2.0</span>
+    <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+    <a href="./">Docs</a>
+    <a href="../privacy.html">Privacy</a>
+  </footer>
+
+  <dialog class="search" aria-label="Search the docs">
+    <div class="search-field">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false">
+      <kbd>esc</kbd>
+    </div>
+    <ul class="search-results" role="listbox"></ul>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Keyboard shortcuts · hura docs</title>
+  <meta name="description" content="Keyboard shortcuts: the command palette, and every keyboard shortcut in the desktop app">
+  <meta property="og:title" content="Keyboard shortcuts · hura docs">
+  <meta property="og:description" content="Keyboard shortcuts: the command palette, and every keyboard shortcut in the desktop app">
+  <meta property="og:image" content="https://gethura.app/images/desktop-ask.png">
+  <meta name="theme-color" content="#0b1711">
+  <link rel="icon" href="../images/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="../images/icon.png" type="image/png">
+  <link rel="apple-touch-icon" href="../images/apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="docs.css">
+  <script>document.documentElement.classList.add("js")</script>
+  <script src="docs.js" defer></script>
+</head>
+<!-- Written by scripts/build-docs.py from docs/shortcuts.md. Change that, not this. -->
+<body class="docs">
+  <div class="aurora" aria-hidden="true"><i></i></div>
+  <header class="nav docs-nav">
+    <div class="docs-brand">
+      <button class="menu-button" type="button" aria-controls="docs-side" aria-expanded="false" aria-label="Contents" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand" href="../"><img src="../images/icon.svg" alt="" width="28" height="28">hura</a>
+      <a class="docs-label" href="./">Docs</a>
+    </div>
+    <button class="search-button" type="button" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <span>Search the docs</span><kbd>⌘K</kbd>
+    </button>
+    <nav>
+      <a href="../">Home</a>
+      <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+      <a class="nav-cta" href="../#download">Download</a>
+    </nav>
+  </header>
+
+  <div class="docs-shell">
+    <aside class="docs-side" id="docs-side">
+      <nav aria-label="Documentation">
+<p class="side-group">Getting started</p><ul><li><a href="./">Overview</a></li><li><a href="install.html">Installing hura</a></li><li><a href="server.html">The server</a></li><li><a href="configuration.html">Configuration</a></li></ul>
+<p class="side-group">Using hura</p><ul><li><a href="desktop.html">The desktop app</a></li><li><a href="ios.html">The iPhone app</a></li><li><a href="shortcuts.html" aria-current="page">Keyboard shortcuts</a></li><li><a href="tickets.html">Tickets and pull requests</a></li><li><a href="account.html">Your hura cloud account</a></li><li><a href="notifications.html">Notifications on a phone</a></li><li><a href="worktrees.html">Worktree sessions</a></li></ul>
+<p class="side-group">Sandboxes</p><ul><li><a href="policy.html">Policy</a></li><li><a href="git-hosts.html">Git hosts</a></li><li><a href="toolchains.html">Toolchains</a></li><li><a href="skills.html">Skills</a></li><li><a href="mcp.html">MCP servers</a></li><li><a href="sandbox-image.html">The sandbox image</a></li></ul>
+<p class="side-group">Reference</p><ul><li><a href="relay-api.html">The relay's API</a></li><li><a href="cloud.html">hura cloud</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="moon.html">moon</a></li></ul>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <article class="prose">
+<h1>Keyboard shortcuts</h1>
+<p>The desktop application can be driven from the keyboard: one palette to go
+anywhere and do anything, and a shortcut for the things done often enough to
+want one. Every shortcut can be changed.</p>
+<p>Below, <strong>Mod</strong> is Command on a Mac and Ctrl elsewhere, so one binding serves
+both. The window writes a binding the platform's way: <code>⌘⇧F</code> on a Mac,
+<code>Ctrl+Shift+F</code> elsewhere.</p>
+<h2 id="the-command-palette">The command palette<a class="anchor" href="#the-command-palette" aria-label="Link to this section">#</a></h2>
+<p><strong>Mod+K</strong> opens it, and again puts it away. Type to narrow what it lists; the
+arrows move, <strong>Enter</strong> does the one lit, and <strong>Esc</strong> closes it.</p>
+<p><img src="images/palette.png" alt="The command palette over the window, nothing typed: the prefixes for things to do, worktrees, tickets and pull requests, and something new; the worktrees with their states; and the projects&#x27; New Chat and New Worktree" width="2560" height="1600" loading="lazy"></p>
+<p>It lists, in groups:</p>
+<div class="table"><table><thead><tr><th>Group</th><th>What is in it</th></tr></thead><tbody><tr><td>Worktrees</td><td>every live worktree, by title, with its project, branch and state. Enter goes to it</td></tr><tr><td>Projects</td><td>a new chat with no project, and a new worktree in each project</td></tr><tr><td>Tickets and Pull Requests</td><td>what is in your tickets sidebar, with its status or review state. Enter opens it</td></tr><tr><td>Do</td><td>everything else: a new project or chat, the next or previous worktree, showing or hiding the sidebar, the panel, the tickets column and the terminal, Search Conversations, Settings and each of its pages, and switching between dark, light and the system's appearance. With a worktree in front, its project's scripts and a preview of each port it listens on</td></tr></tbody></table></div>
+<p><strong>A first character narrows it to one kind</strong>, and with nothing typed the
+palette offers them as buttons:</p>
+<div class="table"><table><tbody><tr><td><code>&gt;</code></td><td>things to do</td></tr><tr><td><code>@</code></td><td>worktrees</td></tr><tr><td><code>#</code></td><td>tickets and pull requests</td></tr><tr><td><code>+</code></td><td>something new</td></tr></tbody></table></div>
+<p>Backspace on the character alone goes back to everything.</p>
+<p><strong>What you type can be opened directly</strong>, as the first row:</p>
+<ul>
+<li><strong>A link</strong> opens beside the sidebar when one of your trackers reads it, and
+in the browser otherwise.</li>
+<li><strong>A Jira key</strong>, <code>WEB-12</code>, opens that ticket, read from Jira when the
+sidebar does not have it.</li>
+<li><strong>A pull request</strong>: <code>#12</code> in the project in front, <code>project#12</code>, or
+<code>owner/name#12</code>, or a bare number after <code>#</code>. GitHub reads it by its
+repository, Azure DevOps by its number.</li>
+<li>After <code>+</code>, <strong>a prompt</strong>: <code>+fix the flaky login test</code> starts a new worktree
+in the project in front with that prompt in its composer, or a new chat;
+<code>+shop fix the flaky login test</code> starts it in the project called <code>shop</code>.</li>
+</ul>
+<p><strong>Mod+Enter</strong> on a ticket or a pull request starts a worktree from it instead
+of opening it: a ticket in the project in front, a pull request in the
+project it belongs to, to work on it if it is yours and to review it if not.
+The palette's foot says what Mod+Enter will do for the row lit.</p>
+<p>In a terminal on Linux and Windows, Ctrl+K stays the shell's (it deletes to
+the end of the line); Ctrl+Shift+P still opens the palette there, at <code>&gt;</code>.</p>
+<h2 id="shortcuts">Shortcuts<a class="anchor" href="#shortcuts" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>Command</th><th>macOS</th><th>Linux and Windows</th></tr></thead><tbody><tr><td>Command Palette</td><td>⌘K</td><td>Ctrl+K</td></tr><tr><td>Command Palette: Things to Do (opens it at <code>&gt;</code>)</td><td>⌘⇧P</td><td>Ctrl+Shift+P</td></tr><tr><td>Open a Ticket or Pull Request… (opens it at <code>#</code>)</td><td>⌘⇧O</td><td>Ctrl+Shift+O</td></tr><tr><td>New Worktree in a Project… (opens it at <code>+</code>)</td><td>⌘⇧N</td><td>Ctrl+Shift+N</td></tr><tr><td>Find in This View</td><td>⌘F</td><td>Ctrl+F</td></tr><tr><td>Search Conversations</td><td>⌘⇧F</td><td>Ctrl+Shift+F</td></tr><tr><td>Tickets and Pull Requests (the column on the right)</td><td>⌘⇧T</td><td>Ctrl+Shift+T</td></tr><tr><td>Show or Hide the Panel</td><td>⌘⇧B</td><td>Ctrl+Shift+B</td></tr><tr><td>Show or Hide the Terminal</td><td>⌃\<code> | Ctrl+\</code></td><td></td></tr><tr><td>Next Worktree</td><td>⌥⌘↓</td><td>Ctrl+Alt+↓</td></tr><tr><td>Previous Worktree</td><td>⌥⌘↑</td><td>Ctrl+Alt+↑</td></tr><tr><td>Settings</td><td>⌘,</td><td>Ctrl+,</td></tr><tr><td>Put the Prompt Aside</td><td>⌘S</td><td>Ctrl+S</td></tr><tr><td>Show or Hide the Sidebar</td><td>none</td><td>none</td></tr><tr><td>New Worktree (in the project in front)</td><td>none</td><td>none</td></tr><tr><td>New Chat</td><td>none</td><td>none</td></tr><tr><td>Run the Project's First Script</td><td>none</td><td>none</td></tr></tbody></table></div>
+<p>Most have Shift in them because the plain Ctrl letters belong to readline in a
+terminal: Ctrl+F is forward a character, Ctrl+B back, Ctrl+T transpose. Find
+is Ctrl+F all the same, as everywhere else, and leaves a terminal its own.</p>
+<p><strong>Find in This View</strong> finds in the view the keyboard is in, or else the one
+last clicked, or else the pull request, ticket or conversation on screen: a
+conversation, a pull request or a ticket, a panel's pane, or a file or diff
+tab. <strong>Enter</strong> and <strong>Shift+Enter</strong> step through the matches and <strong>Esc</strong>
+closes it. What is folded away is not searched. Search Conversations, across
+every conversation, is <a href="desktop.html#searching-every-conversation">the desktop app</a>.</p>
+<p><strong>Next Worktree</strong> and <strong>Previous Worktree</strong> step through the sidebar's
+worktrees in its order, round from the last to the first.</p>
+<p><strong>Put the Prompt Aside</strong> empties the composer and keeps what was in it, as
+<strong>Put Aside</strong> on the composer's <strong>+</strong> menu does. <strong>Put Aside (n)</strong> on the same
+menu lists what is kept, newest first, and a click puts one back into the box;
+it is one list for the window, not one per
+conversation, so a prompt can be put aside in one conversation and sent in
+another. It holds the last hundred.</p>
+<h2 id="changing-them">Changing them<a class="anchor" href="#changing-them" aria-label="Link to this section">#</a></h2>
+<p><strong>Settings › Keybindings</strong> lists every command with its binding. Click one
+and press the keys for it; <strong>Backspace</strong> leaves the command without one, and
+<strong>Esc</strong> stops without changing it. A binding another command also has is
+marked with which. <strong>Reset</strong> puts one back, and <strong>Restore Defaults</strong> all of
+them. They are kept on this computer.</p>
+<h2 id="in-the-composer">In the composer<a class="anchor" href="#in-the-composer" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><tbody><tr><td>Enter</td><td>send. While a turn runs, it waits for the turn to end</td></tr><tr><td>Shift+Enter</td><td>a new line</td></tr><tr><td>Mod+Enter</td><td>while a turn runs: stop it and send now</td></tr><tr><td>Esc</td><td>stop the turn; or put away the list of slash commands or files</td></tr><tr><td>↑ and ↓</td><td>in an empty box, back and forth through what you have said in this conversation</td></tr><tr><td>1 to 9</td><td>while the agent asks a question and nothing is typed, pick that option</td></tr><tr><td>Tab</td><td>complete a slash command or a file's name</td></tr></tbody></table></div>
+<p>The rest of what the composer does is in
+<a href="desktop.html#talking-to-the-agent">the desktop app</a>.</p>
+<h2 id="elsewhere">Elsewhere<a class="anchor" href="#elsewhere" aria-label="Link to this section">#</a></h2>
+<ul>
+<li><strong>Alt+↑ and Alt+↓</strong> on a focused worktree or project in the sidebar move it
+up or down the list.</li>
+<li><strong>Shift+F10</strong> or the Menu key on a focused row opens its context menu; see
+<a href="desktop.html#actions-are-in-menus">the desktop app</a>.</li>
+<li><strong>/</strong> in Settings, anywhere that is not taking typing, goes to its search.</li>
+<li><strong>Ctrl+Enter</strong> (⌘Enter) saves a ticket's fields, and sends a comment, a
+reply on a pull request, or a commit.</li>
+<li>Copying and pasting in a terminal are in
+<a href="desktop.html#what-it-shows">the desktop app</a>.</li>
+</ul>
+      </article>
+      <p class="edit"><a href="https://github.com/tobiaswadsethdev/hura/blob/main/docs/shortcuts.md">Edit this page on GitHub</a></p>
+      <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="ios.html"><span>Previous</span>The iPhone app</a><a class="pager-next" href="tickets.html"><span>Next</span>Tickets and pull requests</a></nav>
+    </main>
+
+    <aside class="docs-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p><ul><li class="toc-2"><a href="#the-command-palette">The command palette</a></li><li class="toc-2"><a href="#shortcuts">Shortcuts</a></li><li class="toc-2"><a href="#changing-them">Changing them</a></li><li class="toc-2"><a href="#in-the-composer">In the composer</a></li><li class="toc-2"><a href="#elsewhere">Elsewhere</a></li></ul>
+    </aside>
+  </div>
+
+  <footer>
+    <span>hura · Apache-2.0</span>
+    <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+    <a href="./">Docs</a>
+    <a href="../privacy.html">Privacy</a>
+  </footer>
+
+  <dialog class="search" aria-label="Search the docs">
+    <div class="search-field">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false">
+      <kbd>esc</kbd>
+    </div>
+    <ul class="search-results" role="listbox"></ul>
+  </dialog>
+</body>
+</html>

@@ -16,15 +16,17 @@ a sandbox and a bind mount would hand it the rest of `$HOME` -- the isolation is
 the whole product. What the config file holds is the *pointer*, which buys the
 part of a symlink that is actually wanted: edit the original, and the next
 session gets the edit. A running session keeps what it was created with, and its
-record and facts pane say what that was.
+record and facts pane say what that was. A [worktree
+session](worktrees.md) is given none: it runs as the server's user, and the
+skills in that user's own `~/.claude` apply.
 
 The whole directory travels, not just the manifest: `SKILL.md` beside its
 scripts, references and templates, packed with `tar` on the host and unpacked
-into `/sandbox/.claude/skills` as a seeder step before the agent starts. Symlinks
-inside are followed, so a skill that is itself a link arrives as its contents.
-A skill above 256KiB packed is refused rather than silently making the create
-fail on an over-long command line -- at that size something has a virtualenv in
-it by accident.
+into `/home/agent/.claude/skills` as a seeder step before the agent starts.
+Symlinks inside are followed, so a skill that is itself a link arrives as its
+contents. A skill above 256KiB packed is refused rather than copied into every
+sandbox -- at that size something has a virtualenv or a video in it by
+accident.
 
 A skill that is missing at create time costs the skill, not the session: it is a
 warning, and `hurad doctor` says so beforehand, since a session that quietly comes
@@ -46,8 +48,9 @@ pushes this machine's own `~/.claude/skills` into it. A session is given both --
 the paths in the server's config file, and everything in the library those do not
 already name.
 
-The push happens from the **integrations** screen, and again automatically before
-every create, which is what keeps the pointer-not-copy property across the extra
+The push happens from **Integrations** on the settings screen (**Push Mine to
+the Server** under *Skills*), and again automatically before every create from
+the window, which is what keeps the pointer-not-copy property across the extra
 hop: editing a skill on your laptop still means the next session gets the edit.
 Every skill the agent would load goes, not a selection -- a list to maintain in
 the window would go stale the first time you add a skill and forget.
@@ -66,7 +69,9 @@ hurad skills          # what the library holds, and where each came from
 ```
 
 The library is a cache of a directory on another machine, so removing an entry
-from the screen removes the server's copy and nothing of yours. Uploaded skills
+from the screen removes the server's copy and nothing of yours. The phone's
+Integrations screen lists what the server has, but a phone has no skills of its
+own to push. Uploaded skills
 are global, like the configured ones, and for the same reason: this is what an
 agent of yours knows how to do, not a per-session choice. A running session keeps
 what it was handed.

@@ -35,18 +35,22 @@ hura://box.lan:17671/8f3c...e21a#d8faa48b...e140
 
 That is the address, a token, and the fingerprint of the certificate the server
 will present. On a terminal it also prints the same line as a QR code above it,
-for the [iOS app](../apps/ios/README.md) to scan. `--no-qr` leaves the code
+for the [iPhone app](ios.md#pairing-with-a-server) to scan. `--no-qr` leaves the code
 out, and so does output that is not a terminal, so a script piping `pair`
 gets the line alone. On the client:
 
 ```sh
 hurad connect 'hura://box.lan:17671/8f3c...e21a#d8faa48b...e140' --name work
-hura --server=work ls
+hurad --server=work ls
 ```
 
 `--server` alone is enough when only one server is paired. The name has to be
-attached with `=`, because `hura --server work ls` cannot be told apart from a
-server called `work`.
+attached with `=`, because a detached value could not be told apart from the
+subcommand: `hurad --server ls` is `ls` on the one paired server, not a server
+called `ls`. From the
+command line the reading commands work over a connection (`ls`, `diff`,
+`events`, `policy` without `--widen` or `--tighten`, and `watch`, which only
+does); the ones that change a session, or need this terminal, do not yet.
 
 ```sh
 hurad remotes                  # what this machine is paired with
@@ -97,22 +101,26 @@ On the client, paste the string it printed:
 
 ```sh
 hurad connect 'hura://box.lan:17671/8f3c...#d8fa...' --name work
-hura --server=work ls
+hurad --server=work ls
 ```
 
 **`--host` is the flag that matters, and leaving it out is the usual failure.**
 The pairing string carries an address, and without `--host` that address is the
 machine's own `/etc/hostname` (`hostname` on a Mac) -- which is frequently not a name the client can
 resolve, and on a Debian-family box resolves *on the server itself* to
-`127.0.1.1` while `hurad serve` is bound to `127.0.0.1`. The result is
-`Connection refused` from a server that is running perfectly well, on the same
-machine. Pass the address you want the client to dial:
+`127.0.1.1` while `hurad serve` is bound to `127.0.0.1`. The result is a client
+told that nothing is listening, by a server that is running perfectly well, on
+the same machine. Pass the address you want the client to dial:
 
 ```sh
 hurad pair laptop --host 127.0.0.1     # same machine
 hurad pair laptop --host box.lan       # over the network by name
 hurad pair laptop --host 10.0.0.7      # ... or by address
 ```
+
+The port is 17671 on both. Where something else has it, `--port` on `hurad
+serve` moves the server and `--port` on `hurad pair` puts the same port in the
+string.
 
 **The certificate's names do not matter to the client.** The client judges a server
 by the fingerprint in the pairing string and by nothing else -- `verify_server_cert`
@@ -183,7 +191,7 @@ networkingMode=mirrored
 moved or a token that was revoked shows up:
 
 ```
-[ FAIL ] servers      work: could not reach the server: box.lan:17671: Connection refused
+[ FAIL ] servers      work: could not reach the server at box.lan:17671: nothing is listening there; is hurad running?
          fix: check it is running, and that `box.lan:17671` is the address this
               machine should dial. `hurad remotes --forget work` drops it
 ```
@@ -242,7 +250,7 @@ waiting on someone (a permission request, a question) does not count as
 running.
 
 Messages can wait too. `hurad queue say <session> --at 08:00 "Rebase on main and
-rerun the tests"` -- or the clock beside a chat's send button -- is said to the
+rerun the tests"` -- or **Send Later…** under a chat's **+** -- is said to the
 session's agent at that time, or when its turn ends if it is busy then. Without a
 time it is said as soon as the agent has finished what it is doing. Several
 for one session are said one at a time, in the order they were written.
@@ -252,6 +260,14 @@ so it happens with nothing connected, and carries on after the server or the
 machine restarts: something that was being started when the server stopped is
 started again unless its session had already been made. Both apps list the
 queue in the project tree, and a chat shows what is waiting to be said to it.
+
+**Repeating work** is the apps' alone: a worktree started **On a schedule**, or
+a message sent later with a repeat, comes round again every day, every weekday,
+once a week on the same day, or every hour. The server keeps the rule
+and its own clock, so it goes on with nothing connected; an app shows the time
+on its own clock ("Every weekday at 09:00"). The apps offer it only to a server
+new enough to say its clock, and `hurad new` and `hurad queue say` have no flag
+for it.
 
 ## Pinned, settled, snoozed and grouped
 
@@ -270,7 +286,7 @@ three minutes, `hurad serve` stops its sandbox (`sbx stop`), or ends a
 worktree session's agent and shells. Everything on disk stays: the work, the
 branch, the conversation. Nothing polls it while it sleeps, so it costs no
 memory, no CPU and no execs. Opening its terminal or chat wakes it -- the
-sandbox is started again kept running, and the agent continues its last
+sandbox is started again, and the agent continues its last
 conversation -- and it goes back to sleep three minutes after it is closed
 again, still settled. Unsettling or pinning it wakes it for good.
 
@@ -285,10 +301,13 @@ a pairing string the way you would treat an SSH private key.
 It goes one step further than sandboxes, in two ways worth naming. A client
 may start, restart and stop the **managed MCP containers** this server runs, and store the secrets
 they are given -- names and values in, names only ever out; see
-[mcp.md](mcp.md). And a client can read your **tickets**, which means this
-server holds a credential that can read them and comment on them; see
-[tickets.md](tickets.md). None of them is a hole in the token: all of them are
-things the token authorises, which is why a pairing string is a login.
+[mcp.md](mcp.md). And a client can sign this server in to **Claude accounts**,
+whose tokens it then keeps and every session it starts may run on; see
+[install.md](install.md#installing-the-pieces). Neither is a hole in the
+token: both are things the token authorises, which is why a pairing string is
+a login. Tickets are not among them: trackers are read by [hura
+cloud](cloud.md), and a server holds no tracker and no tracker's token
+([tickets.md](tickets.md)).
 
 `hurad` therefore listens on `127.0.0.1` unless told otherwise, and says so when
 told otherwise:

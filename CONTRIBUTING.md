@@ -91,7 +91,9 @@ The code has a voice, and matching it is most of what review here is about.
   without a sandbox runtime, say so in the description and describe what you ran
   by hand against a development `hurad`.
 * Update the docs in the same pull request. User-visible behaviour lives in
-  `docs/`, and the README links to it.
+  `docs/`, and the README links to it. They are also the docs section of
+  gethura.app: run `python3 scripts/build-docs.py` and commit what it writes
+  to `site/docs/`, or the `site:docs` check fails.
 * Keep `cargo fmt` and `cargo clippy -- -D warnings` clean.
 
 Commit messages: a short imperative summary, then a body explaining the

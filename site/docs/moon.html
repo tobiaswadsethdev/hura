@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>moon · hura docs</title>
+  <meta name="description" content="moon: running any check in the repository, and how CI runs only the affected ones">
+  <meta property="og:title" content="moon · hura docs">
+  <meta property="og:description" content="moon: running any check in the repository, and how CI runs only the affected ones">
+  <meta property="og:image" content="https://gethura.app/images/desktop-ask.png">
+  <meta name="theme-color" content="#0b1711">
+  <link rel="icon" href="../images/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="../images/icon.png" type="image/png">
+  <link rel="apple-touch-icon" href="../images/apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="docs.css">
+  <script>document.documentElement.classList.add("js")</script>
+  <script src="docs.js" defer></script>
+</head>
+<!-- Written by scripts/build-docs.py from docs/moon.md. Change that, not this. -->
+<body class="docs">
+  <div class="aurora" aria-hidden="true"><i></i></div>
+  <header class="nav docs-nav">
+    <div class="docs-brand">
+      <button class="menu-button" type="button" aria-controls="docs-side" aria-expanded="false" aria-label="Contents" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand" href="../"><img src="../images/icon.svg" alt="" width="28" height="28">hura</a>
+      <a class="docs-label" href="./">Docs</a>
+    </div>
+    <button class="search-button" type="button" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <span>Search the docs</span><kbd>⌘K</kbd>
+    </button>
+    <nav>
+      <a href="../">Home</a>
+      <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+      <a class="nav-cta" href="../#download">Download</a>
+    </nav>
+  </header>
+
+  <div class="docs-shell">
+    <aside class="docs-side" id="docs-side">
+      <nav aria-label="Documentation">
+<p class="side-group">Getting started</p><ul><li><a href="./">Overview</a></li><li><a href="install.html">Installing hura</a></li><li><a href="server.html">The server</a></li><li><a href="configuration.html">Configuration</a></li></ul>
+<p class="side-group">Using hura</p><ul><li><a href="desktop.html">The desktop app</a></li><li><a href="ios.html">The iPhone app</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="tickets.html">Tickets and pull requests</a></li><li><a href="account.html">Your hura cloud account</a></li><li><a href="notifications.html">Notifications on a phone</a></li><li><a href="worktrees.html">Worktree sessions</a></li></ul>
+<p class="side-group">Sandboxes</p><ul><li><a href="policy.html">Policy</a></li><li><a href="git-hosts.html">Git hosts</a></li><li><a href="toolchains.html">Toolchains</a></li><li><a href="skills.html">Skills</a></li><li><a href="mcp.html">MCP servers</a></li><li><a href="sandbox-image.html">The sandbox image</a></li></ul>
+<p class="side-group">Reference</p><ul><li><a href="relay-api.html">The relay's API</a></li><li><a href="cloud.html">hura cloud</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="moon.html" aria-current="page">moon</a></li></ul>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <article class="prose">
+<h1>moon</h1>
+<p>Every check in the repository is a <a href="https://moonrepo.dev">moon</a> task, so there
+is one way to run any of them and CI runs only the ones a change can affect.
+moon decides <em>what</em> runs and <em>when</em>; cargo, npm, swift and xcodebuild still do
+the work, and every task is a command you could type yourself.</p>
+<h2 id="installing-it">Installing it<a class="anchor" href="#installing-it" aria-label="Link to this section">#</a></h2>
+<p>The version is pinned in <code>.prototools</code>. With <a href="https://moonrepo.dev/proto">proto</a>:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">proto use          # installs what .prototools asks for</code></pre></div>
+<p>or install moon alone (<code>bash &lt;(curl -fsSL https://moonrepo.dev/install/moon.sh)</code>)
+at that version. CI gets it from <code>moonrepo/setup-toolchain</code>, which reads the same
+file.</p>
+<h2 id="running-things">Running things<a class="anchor" href="#running-things" aria-label="Link to this section">#</a></h2>
+<p>A target is <code>project:task</code>; <code>:task</code> is that task in every project that has it.</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">moon run hurad:test                 # one crate's tests
+moon run :fmt :clippy :test         # the Rust loop, across the workspace
+moon run desktop:dev                # the desktop app against a real server
+moon run relay:test
+moon run ios:test                   # on a Mac, against a simulator
+moon ci                             # what CI would run for this branch's changes
+moon query tasks                    # every task, as JSON
+moon task hura-core:test            # one task: its command, inputs, what it inherits</code></pre></div>
+<p>A task whose inputs have not changed since it last passed is replayed from
+moon's cache (<code>.moon/cache</code>, ignored by git) rather than run again.</p>
+<div class="table"><table><thead><tr><th>project</th><th>path</th><th>tasks</th></tr></thead><tbody><tr><td><code>sbx-client</code>, <code>hura-core</code>, <code>hura-proto</code>, <code>hura-client</code></td><td><code>crates/</code></td><td><code>fmt</code>, <code>clippy</code>, <code>test</code>; and <code>check-windows</code> for the three the desktop app links</td></tr><tr><td><code>hurad</code></td><td><code>hurad/daemon</code></td><td><code>fmt</code>, <code>clippy</code>, <code>test</code>, <code>build</code> (release), <code>check-windows</code></td></tr><tr><td><code>sandbox-image</code></td><td><code>hurad/images</code></td><td><code>test</code>: the chat host; <code>check-windows</code>, the same on Windows</td></tr><tr><td><code>hura-cloud</code></td><td><code>services/cloud</code></td><td><code>fmt</code>, <code>clippy</code>, <code>test</code>, <code>image</code></td></tr><tr><td><code>relay</code></td><td><code>services/relay</code> (the forwarder at the relay's old address)</td><td><code>typecheck</code>, <code>test</code>, <code>dev</code></td></tr><tr><td><code>desktop</code></td><td><code>apps/desktop</code></td><td><code>types</code>, <code>bindings</code>, <code>tauri-versions</code>, <code>check-windows</code>, <code>dev</code>, <code>build</code></td></tr><tr><td><code>hurakit</code></td><td><code>apps/ios/HuraKit</code></td><td><code>test</code></td></tr><tr><td><code>ios</code></td><td><code>apps/ios</code></td><td><code>test</code>, <code>testflight</code></td></tr><tr><td><code>site</code></td><td><code>site</code></td><td><code>docs</code>: the docs section is what <code>docs/*.md</code> renders to</td></tr></tbody></table></div>
+<h2 id="how-it-is-laid-out">How it is laid out<a class="anchor" href="#how-it-is-laid-out" aria-label="Link to this section">#</a></h2>
+<ul>
+<li><code>.moon/workspace.yml</code> names the projects. Each Rust project is named for its
+cargo package, because the shared tasks pass it to <code>cargo -p</code>.</li>
+<li><code>.moon/tasks/rust.yml</code> is the <code>fmt</code>, <code>clippy</code> and <code>test</code> every crate in the
+cargo workspace inherits, run from the workspace root so they share one
+<code>target/</code>.</li>
+<li>Each project's <code>moon.yml</code> adds its own tasks, and the inputs that decide when
+they are affected.</li>
+</ul>
+<p>Three things worth knowing before changing them:</p>
+<ul>
+<li><strong>A task is affected by its inputs, and only its inputs.</strong> moon follows
+<code>dependsOn</code> between projects only through task <code>deps</code>, so a crate's tasks list
+the shared crates' sources as inputs themselves (the <code>shared</code> file group in
+<code>rust.yml</code>). That is also what keeps the cache honest: <code>hurad:test</code> must not be
+replayed after <code>hura-core</code> changed. A new file a task reads, like the push
+vector HuraKit tests against, belongs in its inputs.</li>
+<li><strong><code>options.os</code> makes a task a no-op elsewhere.</strong> Only the Windows checks and
+the iPhone tasks name an OS; everything else runs anywhere, so a Mac can run
+the Linux job's checks.</li>
+<li><strong>Releases are not tasks.</strong> They are cut by tag (CONTRIBUTING.md), not by
+what changed.</li>
+</ul>
+<h2 id="in-ci">In CI<a class="anchor" href="#in-ci" aria-label="Link to this section">#</a></h2>
+<p><code>.github/workflows/ci.yml</code> sets <code>MOON_BASE</code> to what the change is measured
+against -- a pull request's base, or what <code>main</code> was before a push -- and runs
+<code>moon ci</code> on Linux. The Windows and macOS jobs run only when <code>moon query tasks --affected</code> says one of their tasks is affected, and run only those
+(<code>:check-windows</code>, and <code>hurakit:test ios:test</code>). A manual dispatch measures
+against git's empty tree, which makes every file changed and runs everything.</p>
+      </article>
+      <p class="edit"><a href="https://github.com/tobiaswadsethdev/hura/blob/main/docs/moon.md">Edit this page on GitHub</a></p>
+      <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="architecture.html"><span>Previous</span>Architecture</a><span></span></nav>
+    </main>
+
+    <aside class="docs-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p><ul><li class="toc-2"><a href="#installing-it">Installing it</a></li><li class="toc-2"><a href="#running-things">Running things</a></li><li class="toc-2"><a href="#how-it-is-laid-out">How it is laid out</a></li><li class="toc-2"><a href="#in-ci">In CI</a></li></ul>
+    </aside>
+  </div>
+
+  <footer>
+    <span>hura · Apache-2.0</span>
+    <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+    <a href="./">Docs</a>
+    <a href="../privacy.html">Privacy</a>
+  </footer>
+
+  <dialog class="search" aria-label="Search the docs">
+    <div class="search-field">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false">
+      <kbd>esc</kbd>
+    </div>
+    <ul class="search-results" role="listbox"></ul>
+  </dialog>
+</body>
+</html>

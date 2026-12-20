@@ -565,6 +565,30 @@ DIFFS = {
     "docs/.vitepress/theme/Search.vue": ("", SEARCH_VUE),
 }
 
+# Each session's review: remarks on lines of its diffs, kept until they are
+# sent. docs-search starts with two, for the Git tab's Review section.
+reviews = {"docs-search": [
+    {"id": 1, "file": "docs/.vitepress/theme/search.ts", "line": 3,
+     "excerpt": '  return hit.matches.reduce((sum, m) => sum + (m.in === "text" ? 1 : 3), 0);',
+     "body": "Name the 3, beside the other weights, so the tests can use it too.", "at": now - 600},
+    {"id": 2, "file": "docs/scripts/build-search-index.ts", "line": 2, "excerpt": "for (const page of pages) {",
+     "body": "Leave out the pages under drafts/; they end up in the index.", "at": now - 300},
+]}
+
+def review_message(comments):
+    """What the agent is sent, as hura_core::comments::message writes it."""
+    comments = sorted(comments, key=lambda c: (c["file"], c["line"], c["id"]))
+    n = len(comments)
+    out = f"Here {'is' if n == 1 else 'are'} {n} review comment{'' if n == 1 else 's'} on the diff:\n"
+    current = None
+    for c in comments:
+        if c["file"] != current:
+            out += f"\n{c['file']}\n"
+            current = c["file"]
+        out += f"  line {c['line']}: {c['excerpt'].rstrip()}".rstrip() + "\n"
+        out += "".join(f"    {line}\n" for line in c["body"].strip().splitlines())
+    return out
+
 def git_diff(path, against):
     old, new = DIFFS.get(path, ("", read_repo(path)))
     labels = {"staged": ("HEAD", "index"), "worktree": ("index", "working copy"), "base": ("main", "working copy")}[against]
@@ -743,7 +767,17 @@ def answer(req):
         return {"reply": "tail", **(t or {"path": req.get("path", ""), "bytes": 0, "text": "", "cut": False})}
     if op == "find-files": return {"reply": "found", **find_files(req.get("query", ""), req.get("limit", 50))}
     if op == "file": return {"reply": "file", **file(req["path"])}
-    if op == "comments": return {"reply": "comments", "comments": []}
+    if op == "comments": return {"reply": "comments", "comments": reviews.get(name, [])}
+    if op == "comment":
+        mine = reviews.setdefault(name, [])
+        mine.append({"id": max((c["id"] for c in mine), default=0) + 1, "at": int(time.time()), **req["comment"]})
+        return {"reply": "comments", "comments": mine}
+    if op == "uncomment":
+        reviews[name] = [c for c in reviews.get(name, []) if c["id"] != req["id"]]
+        return {"reply": "comments", "comments": reviews[name]}
+    if op == "send-comments":
+        if not reviews.get(name): return {"failed": "there is no review to send"}
+        return {"reply": "told", "message": review_message(reviews.pop(name))}
     if op == "ports": return {"reply": "ports", **ports}
     # A shared preview: the stand-in below, two ports up, behind one token.
     if op == "share-preview": return {"reply": "shared", "port": PORT + 3, "token": "fake-share"}
@@ -1159,7 +1193,7 @@ def pull_file(f):
 # How the account pays, by FAKE_PLAN: `free` (the App Store's product on
 # offer), `app_store`, `grace` (Apple retrying the card), `ending` (not
 # renewing) or `stripe`. Unset, free with nothing on offer.
-def me():
+def whoami():
     plan = os.environ.get("FAKE_PLAN")
     account = {"account": "0b9f7a52-1c1e-4c1a-9a51-6a2f8c3d0e11", "plan": "free",
                "sign_ins": [{"provider": "email", "email": "tobias@example.com"}]}
@@ -1178,7 +1212,7 @@ def cloud(method, path, body):
     if path == "/v1/sign-in/email": return {}
     if path in ("/v1/sign-in/email/verify", "/v1/token"):
         return {"account": "acct_1", "device": "dev_1", "refresh_token": "refresh", "access_token": "access", "expires_in": 3600}
-    if path == "/v1/me": return me()
+    if path == "/v1/me": return whoami()
     if path == "/v1/devices": return [
         {"id": "dev_1", "name": "iPhone 17 Pro", "platform": "ios", "created_at": now - 86400 * 30, "last_seen_at": now, "current": True},
         {"id": "dev_2", "name": "Tobias's MacBook Pro", "platform": "macos", "created_at": now - 86400 * 60, "last_seen_at": now - 3600, "current": False}]

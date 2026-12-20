@@ -3,8 +3,8 @@ name: CI
 # Every check in the repository is a moon task (docs/moon.md), and each job here
 # is one operating system running the ones a change can affect: `moon ci`
 # compares what changed against MOON_BASE and runs the tasks whose inputs it
-# touches. A change to the site runs nothing; one to hura-core runs every crate
-# above it, the desktop app's checks, and the Windows job.
+# touches. A change to the site checks only its docs; one to hura-core runs
+# every crate above it, the desktop app's checks, and the Windows job.
 #
 # Tasks name the OS they need (`options.os`), and on any other OS moon runs
 # them as no-ops, so the Linux job can ask for everything. The Windows and

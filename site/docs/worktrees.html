@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Worktree sessions · hura docs</title>
+  <meta name="description" content="Worktree sessions: sessions that are a plain git worktree on the server, for work a Linux VM cannot do">
+  <meta property="og:title" content="Worktree sessions · hura docs">
+  <meta property="og:description" content="Worktree sessions: sessions that are a plain git worktree on the server, for work a Linux VM cannot do">
+  <meta property="og:image" content="https://gethura.app/images/desktop-ask.png">
+  <meta name="theme-color" content="#0b1711">
+  <link rel="icon" href="../images/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="../images/icon.png" type="image/png">
+  <link rel="apple-touch-icon" href="../images/apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="docs.css">
+  <script>document.documentElement.classList.add("js")</script>
+  <script src="docs.js" defer></script>
+</head>
+<!-- Written by scripts/build-docs.py from docs/worktrees.md. Change that, not this. -->
+<body class="docs">
+  <div class="aurora" aria-hidden="true"><i></i></div>
+  <header class="nav docs-nav">
+    <div class="docs-brand">
+      <button class="menu-button" type="button" aria-controls="docs-side" aria-expanded="false" aria-label="Contents" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand" href="../"><img src="../images/icon.svg" alt="" width="28" height="28">hura</a>
+      <a class="docs-label" href="./">Docs</a>
+    </div>
+    <button class="search-button" type="button" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <span>Search the docs</span><kbd>⌘K</kbd>
+    </button>
+    <nav>
+      <a href="../">Home</a>
+      <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+      <a class="nav-cta" href="../#download">Download</a>
+    </nav>
+  </header>
+
+  <div class="docs-shell">
+    <aside class="docs-side" id="docs-side">
+      <nav aria-label="Documentation">
+<p class="side-group">Getting started</p><ul><li><a href="./">Overview</a></li><li><a href="install.html">Installing hura</a></li><li><a href="server.html">The server</a></li><li><a href="configuration.html">Configuration</a></li></ul>
+<p class="side-group">Using hura</p><ul><li><a href="desktop.html">The desktop app</a></li><li><a href="ios.html">The iPhone app</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="tickets.html">Tickets and pull requests</a></li><li><a href="account.html">Your hura cloud account</a></li><li><a href="notifications.html">Notifications on a phone</a></li><li><a href="worktrees.html" aria-current="page">Worktree sessions</a></li></ul>
+<p class="side-group">Sandboxes</p><ul><li><a href="policy.html">Policy</a></li><li><a href="git-hosts.html">Git hosts</a></li><li><a href="toolchains.html">Toolchains</a></li><li><a href="skills.html">Skills</a></li><li><a href="mcp.html">MCP servers</a></li><li><a href="sandbox-image.html">The sandbox image</a></li></ul>
+<p class="side-group">Reference</p><ul><li><a href="relay-api.html">The relay's API</a></li><li><a href="cloud.html">hura cloud</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="moon.html">moon</a></li></ul>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <article class="prose">
+<h1>Worktree sessions</h1>
+<p>A session is a sandbox: its own Linux VM, under a network policy, with the
+credentials swapped in by the runtime's proxy. Some work cannot happen there.
+An iOS app is built with Xcode, on a Mac, and the sandbox is Linux.</p>
+<p>So a server can also make <strong>worktree sessions</strong>: a plain <code>git worktree</code> of a
+project's checkout, on the server itself, with the agent running there. They
+are off unless the config file turns them on:</p>
+<div class="code" data-lang="toml"><pre><code class="language-toml">worktrees = true
+# worktree_root = "~/.local/share/hura/worktrees"</code></pre></div>
+<p>Then the create form, on the desktop and on the phone, has a choice of where
+the session runs, <strong>Sandbox</strong> or <strong>Worktree</strong> (<em>Where it runs</em> under the box on
+the desktop, <em>Runs in</em> on the phone), for any worktree in a project; a chat
+with no project is always a sandbox. A project can make either its default,
+with <strong>Runs in</strong> under its defaults on the settings screen. <code>hurad new --worktree --repo ~/dev/thing</code> makes one from the command line.</p>
+<h2 id="what-you-give-up">What you give up<a class="anchor" href="#what-you-give-up" aria-label="Link to this section">#</a></h2>
+<p>A worktree session runs <strong>with the server's own rights</strong>, and the apps say so
+wherever one appears: a shield with a slash through it, in the warning colour,
+on its row and in its facts, on the desktop and on the phone.</p>
+<ul>
+<li><strong>No policy.</strong> The agent reaches whatever the server's network reaches.
+There are no events and no policy pane, because nothing is deciding anything.</li>
+<li><strong>The server user's credentials.</strong> It pushes with their git credentials,
+signs in to Claude as they have, and reads their files. There is no
+credential to choose.</li>
+<li><strong>The server user's tools.</strong> No toolchains: what is installed on the server
+is what it has. Skills and MCP servers are not installed for it; the ones in
+the server user's own <code>~/.claude</code> apply, as they do to any <code>claude</code> they run.</li>
+<li><strong>No previews.</strong> Its ports are the server's own, so the ports pane is not
+shown. A dev server it starts is on the server's loopback.</li>
+</ul>
+<p>Turn it on for a machine that is yours and whose user is the one you would
+run Claude Code as anyway.</p>
+<h2 id="how-it-works">How it works<a class="anchor" href="#how-it-works" aria-label="Link to this section">#</a></h2>
+<ul>
+<li>The worktree is added to the <strong>project's checkout</strong> on the server, so a
+worktree session needs a project (or <code>--repo</code> naming a checkout). It shares
+that checkout's object store: no clone, and its branch is visible there.</li>
+<li>The working copies go under <code>worktree_root</code>, one directory each; the records
+under <code>$XDG_STATE_HOME/hura/worktrees/&lt;name&gt;</code>, never inside the worktree.</li>
+<li>The agent runs in the <strong>server user's tmux</strong>, in a session named
+<code>hura-&lt;name&gt;</code>; its shells are <code>hura-&lt;name&gt;-shell-N</code>.</li>
+<li>A <strong>terminal</strong> agent is the server's <code>claude</code>, started with <code>--settings</code>
+pointing at hooks that report its state, so the list still knows when it is
+waiting on you. The first time it opens a new worktree, Claude Code asks
+whether to trust the folder; answer it in the terminal.</li>
+<li>A <strong>chat</strong> agent is the same host the sandbox image carries, written out by
+<code>hurad</code>, running on the server's <code>node</code>. The Agent SDK it needs is installed
+under <code>$XDG_STATE_HOME/hura/agent-host</code> the first time, paired with the
+server's Claude Code. Each chat host listens on a port of its own, from
+47800 up.</li>
+<li><strong>A settled one sleeps.</strong> Where a settled sandbox session is stopped, a
+settled worktree session whose agent has been neither working nor waiting
+for three minutes has its agent and shells ended, and the worktree is left
+as it is. Both apps mark it with a moon. Opening its terminal or chat starts
+the agent again, resumed.</li>
+<li><strong>Removing</strong> one stops its tmux sessions and removes the worktree. Its
+branch is deleted only when there is nothing on it; a branch carrying
+commits is left in the checkout.</li>
+</ul>
+<p><code>hurad doctor</code> checks for <code>git</code>, <code>tmux</code>, <code>claude</code>, <code>node</code> and <code>npm</code> when
+worktrees are on.</p>
+<h2 id="on-windows">On Windows<a class="anchor" href="#on-windows" aria-label="Link to this section">#</a></h2>
+<p>A server <a href="install.html#running-the-server-on-windows">on Windows</a> makes worktree
+sessions too, for the work that has to happen on Windows. The scripts are the
+same ones, run by Git Bash, and <strong>psmux</strong>, a tmux for Windows, holds the
+agents and shells:</p>
+<div class="table"><table><tbody><tr><td>Git for Windows</td><td>its <code>bash.exe</code> runs every script, and every pane is a login Git Bash. Claude Code on Windows needs it anyway</td></tr><tr><td><a href="https://github.com/psmux/psmux">psmux</a></td><td><code>winget install psmux</code>, or <code>cargo install psmux</code>. hura runs it as <code>psmux</code></td></tr><tr><td>jq</td><td><code>winget install jqlang.jq</code>. The hooks read the agent's state with it, and Git for Windows does not carry it</td></tr><tr><td>Claude Code, Node.js and npm</td><td>as everywhere: the agent, and the chat host</td></tr></tbody></table></div>
+<p>What is different there:</p>
+<ul>
+<li><strong>Attach by hand</strong> with <code>psmux attach -t hura-&lt;name&gt;</code>, from a terminal.</li>
+<li><strong>Scripts longer than about 8 KiB go to Git Bash as a file</strong> in the
+temporary directory, because it cuts a longer argument off.</li>
+<li><strong>A pane is Git Bash, not PowerShell</strong>, which is psmux's default, because
+hura types POSIX shell into it. Your own psmux sessions are left as they are.</li>
+<li><strong>A restart of the machine brings agents back</strong> as on Linux, although
+Windows keeps the temporary directory the marker is in: its name carries
+when the machine started.</li>
+</ul>
+<p><code>hurad doctor</code> checks for Git Bash, <code>git</code>, <code>psmux</code>, <code>claude</code>, <code>node</code>, <code>npm</code>
+and <code>jq</code> there.</p>
+      </article>
+      <p class="edit"><a href="https://github.com/tobiaswadsethdev/hura/blob/main/docs/worktrees.md">Edit this page on GitHub</a></p>
+      <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="notifications.html"><span>Previous</span>Notifications on a phone</a><a class="pager-next" href="policy.html"><span>Next</span>Policy</a></nav>
+    </main>
+
+    <aside class="docs-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p><ul><li class="toc-2"><a href="#what-you-give-up">What you give up</a></li><li class="toc-2"><a href="#how-it-works">How it works</a></li><li class="toc-2"><a href="#on-windows">On Windows</a></li></ul>
+    </aside>
+  </div>
+
+  <footer>
+    <span>hura · Apache-2.0</span>
+    <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+    <a href="./">Docs</a>
+    <a href="../privacy.html">Privacy</a>
+  </footer>
+
+  <dialog class="search" aria-label="Search the docs">
+    <div class="search-field">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false">
+      <kbd>esc</kbd>
+    </div>
+    <ul class="search-results" role="listbox"></ul>
+  </dialog>
+</body>
+</html>

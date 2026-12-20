@@ -6,6 +6,9 @@ time. Why it exists, and what comes next, is in
 [plans/hura-cloud.md](plans/hura-cloud.md). Trackers live only here: signed
 out, an app has none, and everything else in hura works as before.
 
+This page is for running the service. Signing in, the free and Pro plans, and
+what an account keeps are in [account.md](account.md).
+
 It is `services/cloud`, one binary on Postgres, configured by its
 environment. The hosted one is at `https://api.gethura.app`; the same image
 runs anywhere else.
@@ -62,7 +65,9 @@ The image is `ghcr.io/tobiaswadsethdev/hura-cloud`, built from main by
    one needs ghcr.io credentials (a token with `read:packages`) added to
    Coolify.
 3. **Its environment**: `DATABASE_URL`, `RESEND_API_KEY`,
-   `HURA_CLOUD_MASTER_KEY` and `HURA_CLOUD_APNS_KEY` as secrets.
+   `HURA_CLOUD_MASTER_KEY` and `HURA_CLOUD_APNS_KEY` as secrets, and
+   `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `APP_STORE_KEY` with them
+   once it takes payments.
 4. **Redeploy** to take a new `latest`, by hand or with Coolify's webhook from
    the workflow.
 
@@ -169,11 +174,12 @@ hashes of either.
 | `POST /v1/oauth/apple/callback` | Apple posts the identity token here (`form_post`); it is checked as the iOS app's is, but for the Services ID, and the browser sent on to `http://127.0.0.1:{port}/apple?code=…`, or `?error=…`. Back on the computer that started, never another: a sign-in link somebody else started signs nobody in for them |
 | `POST /v1/sign-in/apple/finish` `{secret, code}` | the same answer as signing in, with `email` (the Apple ID's verified address, or null), once, within ten minutes of the start |
 | `POST /v1/token` `{refresh_token}` | `{access_token, expires_in}` |
-| `GET /v1/me` | `{account, plan, sign_ins: [{provider, email}]}` |
+| `GET /v1/me` | `{account, plan, sign_ins: [{provider, email}], watch}`: `watch` is how the account's trackers are being read (`last_read_at`, `next_read_at`, `failures`, `routes`), or null before anything has asked them to be. The billing fields are below |
 | (any) | **429** with `Retry-After` when an address asks too often: 20 a minute for signing in and `/v1/token` (bursts of 10), 240 for `/v1/tracker` (120), 600 for the rest (200). Webhooks and `/healthz` are not counted |
 | (adding or changing trackers) | **402** `your plan has room for N trackers` (or filters) when a change would take the account past its plan's `max_trackers` or `max_filters`, counted across all its trackers; connecting through GitHub or Jira says the same on its page. Only growing past a limit is refused: an account already over one can still edit and remove. `free` has room for 1 tracker and 3 filters, `pro` has no limits |
 | `POST /v1/billing/checkout` | `{url}`: Stripe Checkout, to subscribe. 409 when already subscribed, here or through the App Store, or with no Stripe configured |
 | `POST /v1/billing/portal` | `{url}`: Stripe's customer portal, to change or cancel the subscription and see invoices |
+| `GET /billing/done` | the page Stripe Checkout returns the browser to, saying to go back to hura |
 | `POST /v1/billing/app-store` `{transaction_id}` | `{plan, app_store}`: a subscription bought or restored in the iOS app. The service asks the App Store Server API about the transaction (production, then the sandbox), and keeps it if it was bought for this account (its `appAccountToken`); 403 if it was bought for another, 400 if Apple does not know it, 409 with no App Store configured. Active or in its grace period puts the account on `APP_STORE_PLAN`. `GET /v1/me` says `app_store_product`, the product to offer, and `app_store` (`status`, `expires_at`, `auto_renew`, `product_id`, `environment`, `original_transaction_id`) |
 | `POST /v1/webhooks/app-store` | App Store Server Notifications, version 2. Only read for which subscription a notification is about; for an account that has it, or that it was bought for, Apple is asked again as above, so a notification is never taken at its word |
 | `POST /v1/webhooks/stripe` | Stripe's `customer.subscription.*` events, checked against `STRIPE_WEBHOOK_SECRET`. The account is the subscription's `metadata.account`, set at checkout; active, trialing or past due puts it on `STRIPE_PLAN`, otherwise a live App Store subscription keeps it on `APP_STORE_PLAN`, and anything else puts it on `free`. An event older than the last applied is ignored. `GET /v1/me` says `can_subscribe` and the `subscription` (`status`, `current_period_end`, `cancel_at_period_end`) |
@@ -186,8 +192,8 @@ hashes of either.
 
 ### Trackers
 
-Kept as the desktop keeps them: the same checks on adding one, a name that is
-never changed, and a token that is stored but never shown. Each change answers
+The same checks on adding one as hura-core makes, a name that is never
+changed, and a token that is stored but never shown. Each change answers
 with the whole list, `[{source, token_set}]`. A token is encrypted with a key
 of the account's own, which the master key wraps.
 
@@ -198,13 +204,13 @@ of the account's own, which the master key wraps.
 | `PUT /v1/trackers/{name}` `{source}` | changes one, keeping its token. Not its name |
 | `PUT /v1/trackers/{name}/token` `{token}` | stores or replaces its token |
 | `DELETE /v1/trackers/{name}` | takes it away, token and all |
-| `POST /v1/tracker` `{op, ...}` | one of the requests the iOS app makes of hura-core (`hura_core::tracker::request`), on the account's trackers |
+| `POST /v1/tracker` `{op, ...}` | one of hura-core's tracker requests (`hura_core::tracker::request`), on the account's trackers: how both apps read and change them |
 
-`POST /v1/tracker` takes the same requests as the phone's own copy of
-hura-core, with two differences: where a request takes a `tracker`, it is the
-name of one of the account's, and `inbox` reads all of them. It answers 200
-with `{"ok": ...}` or `{"error": ...}`, as the phone's does, so a client reads
-the same thing from either.
+`POST /v1/tracker` takes `hura_core::tracker::request`'s requests, with two
+differences: where a request takes a `tracker`, it is the name of one of the
+account's, never a tracker with its token, and `inbox` and `pull_check` read
+all of them. It answers 200 with `{"ok": ...}` or `{"error": ...}`, so a
+tracker that failed reads like any other answer.
 
 ### Connecting a tracker through its own sign-in
 
@@ -220,6 +226,7 @@ renews them before they run out.
 | `GET /v1/connect` | `{github, jira}`: which the service is set up to connect |
 | `POST /v1/connect/{provider}` `{return}` | `{url}`, where to send the browser. `return` is `app`, to come back on `hura://cloud/connected`, or `browser`, to end on a page saying to go back |
 | `GET /v1/oauth/{github,jira}/callback` | where the providers send the browser back |
+| `POST /v1/oauth/confirm` | the confirmation page's Connect, or its cancel (see below) |
 | `POST /v1/webhooks/github` | the GitHub App's webhook: signed with its secret, and every account whose GitHub login is in a delivery is read at the watcher's next pass |
 | `POST /v1/webhooks/fizzy/{id}` | a webhook the service put on a Fizzy board with the tracker's own token (see [tickets.md](tickets.md#notifications)): `X-Webhook-Signature` is checked against that webhook's own secret, kept encrypted with the account's key, and its account is read at the watcher's next pass |
 | `POST /v1/webhooks/jira` | the webhook the service put on each connected Jira site (see [tickets.md](tickets.md#notifications)): the bearer token is a JWT signed with the Jira OAuth app's secret, and an account named by `matchedWebhookIds` is read at the watcher's next pass when the issue is assigned to or reported by whoever connected, or was in its last read. Any other issue, on a tracker with filters, is queued and asked of Jira a few seconds later, a tracker's together in one search; a match makes the account due. Each pass logs a `jira filters:` line with what it asked and how long it took, and a site that says to slow down is logged as such |

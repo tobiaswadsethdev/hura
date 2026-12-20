@@ -21,7 +21,9 @@ a machine needs when its server is somewhere else.
 ## Prerequisites
 
 Linux with systemd, KVM and Docker. Verified on Arch on WSL2, where KVM is
-available through nested virtualization; nothing here is portable to macOS.
+available through nested virtualization. Windows has [a section of its
+own](#running-the-server-on-windows), and a Mac runs `hurad` under launchd
+rather than systemd ([server.md](server.md#running-it-on-a-mac-under-launchd)).
 
 | | |
 | --- | --- |
@@ -36,6 +38,8 @@ health, its policy and whether systemd lingering is enabled, and says what to do
 about whatever is missing:
 
 ```
+[  ok  ] version      hurad 0.74.0, newest
+[  ok  ] config       /home/me/.config/hura/config.toml
 [  ok  ] sbx          v0.54.0 (daemon v0.54.0)
 [  ok  ] sbx checks   20 passed
 [  ok  ] sbx policy   deny-all: only what a session's rules allow gets out
@@ -45,6 +49,8 @@ about whatever is missing:
 [  ok  ] linger       enabled
 [  ok  ] image        hura-sandbox:latest built, claude 2.1.293
 [  ok  ] templates    1 loaded
+
+all checks passed
 ```
 
 ## Installing the pieces
@@ -162,6 +168,9 @@ Three things it takes, as flags or environment variables:
 | `--version X.Y.Z` / `HURA_VERSION` | a specific release rather than the newest (`v0.53.0` and `hurad-v0.55.0` work too) |
 | `--from-source` / `HURA_FROM_SOURCE=1` | build with `cargo` instead of downloading |
 
+Piped into `sh`, the flags go after `-s --`: `curl -fsSL .../install.sh | sh -s
+-- --bin-dir ~/bin`.
+
 Building it yourself is the other way, and the one to use from a checkout. It
 is also the automatic fallback when no release is built for your architecture:
 
@@ -274,7 +283,7 @@ machines.
 Built from the tree. A Tauri bundle links against the webkit2gtk of the
 distribution that built it, so a `.deb` or an AppImage published here would be a
 promise about GTK versions it could not keep -- which is why the release page
-carries a Windows installer and no Linux one.
+carries a Windows installer and a Mac disk image and no Linux one.
 
 The libraries, with their development headers:
 
@@ -317,8 +326,10 @@ hura-desktop-vX.Y.Z-x86_64-pc-windows-msvc.msi          # Windows Installer
 hura-desktop-vX.Y.Z-x86_64-pc-windows-msvc-setup.exe    # the same application, NSIS
 ```
 
-Both are covered by the release's `SHA256SUMS`, the same file `install.sh`
-verifies a Linux binary against, so an installer can be checked before it is
+The desktop application is released on its own, under `desktop-vX.Y.Z` tags
+with a version of its own, so these are on a release of their own rather than
+beside `hurad`'s. Both are covered by that release's `SHA256SUMS`, as
+`hurad`'s tarballs are by theirs, so an installer can be checked before it is
 run:
 
 ```powershell
@@ -383,7 +394,7 @@ command-line tools in place of the GTK libraries.
 
 **If the server is in WSL**, which is the case this was built for, the address
 the window dials depends on how WSL is networked -- mirrored means
-`localhost:17671` and NAT means an address that changes on every restart. `hura
+`localhost:17671` and NAT means an address that changes on every restart. `hurad
 doctor` on the Linux side says which is in force and what to dial. See [the WSL
 case](server.md#the-wsl-case).
 
@@ -414,7 +425,7 @@ build` after an update is what picks up a change to the image recipe.
 going to act on it:
 
 ```
-[ warn ] version      hurad 0.4.0; 0.4.1 is out
+[ warn ] version      hurad 0.73.0; 0.74.0 is out
          fix: hurad update
 ```
 
@@ -437,9 +448,9 @@ running program on its old inode through a rename, so the process goes on as
 the version it started as however many times the file underneath it changes;
 what the new one is, is what the next start gets.
 
-The sandbox images follow on the same six hours: each one on the machine is
-pulled again, a newer build put in its place, and the builds replaced removed
-once nothing uses them. See
+The sandbox images follow on the same six hours: the base image is pulled
+again, the images with toolchains this machine has are built again on a newer
+one, and the ones replaced are removed once nothing uses them. See
 [sandbox-image.md](sandbox-image.md#published-images).
 
 ```toml
