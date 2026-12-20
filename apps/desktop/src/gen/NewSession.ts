@@ -8,7 +8,7 @@ import type { Ticket } from "./Ticket";
  * A session a client is asking for.
  *
  * The wire twin of [`Draft`], and deliberately not [`Draft`] itself: a draft
- * carries resolved `&'static Toolchain`s and the config file's skills and MCP
+ * carries resolved [`Toolchain`]s and the config file's skills and MCP
  * servers, and none of those are a client's to send. Skills and MCP in
  * particular are read from the *server's* config when this is turned into a
  * draft, so a client cannot attach a tool by asking for one.

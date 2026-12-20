@@ -75,6 +75,7 @@ tasks:
       - '/crates/*/Cargo.toml'
       - '/hurad/images/hura-base/**/*'
       - '/hurad/policies/**/*'
+      - '/hurad/toolchains/**/*'
     options:
       os: 'windows'
 

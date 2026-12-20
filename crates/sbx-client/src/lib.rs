@@ -648,6 +648,9 @@ pub trait Sbx {
 
     /// Load a `docker save` archive into the runtime's image store.
     fn load_template(&self, archive: &Path) -> Result<()>;
+
+    /// Remove an image from the runtime's image store, by tag.
+    fn remove_template(&self, tag: &str) -> Result<()>;
 }
 
 /// [`Sbx`] backed by the CLI.
@@ -1201,6 +1204,11 @@ impl Sbx for CliClient {
     fn load_template(&self, archive: &Path) -> Result<()> {
         let path = archive.display().to_string();
         self.run_checked(&strings(&["template", "load", &path]), None)?;
+        Ok(())
+    }
+
+    fn remove_template(&self, tag: &str) -> Result<()> {
+        self.run_checked(&strings(&["template", "rm", tag]), None)?;
         Ok(())
     }
 }

@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+# node-channel: which node release a checkout asks for.
+#
+#   node-channel PINS_DIR
+#
+# Prints one spec for the node layer to resolve against nodejs.org's release
+# index: `lts`, `current`, `lts:<codename>`, or a version to match by prefix
+# (`24`, `24.3`, `24.3.1`). `lts` when nothing is pinned.
+#
+# PINS_DIR holds the checkout's `.nvmrc`, `.node-version` and `.tool-versions`
+# at their paths in it. One at the root wins over one a level down, and among
+# files at the same depth, in that order. Only one node goes on PATH, so the
+# first pin found is the one honoured; a repository with two different ones in
+# two directories gets the root's.
+#
+# The files come from a repository, so whatever they say is checked against the
+# forms above before it is printed: it reaches a shell command line next.
+import os
+import re
+import sys
+
+FILES = [".nvmrc", ".node-version", ".tool-versions"]
+VERSION = re.compile(r"^\d+(\.\d+){0,2}$")
+CODENAME = re.compile(r"^[a-z]+$")
+
+
+def spec_of(name, text):
+    """The spec one file asks for, or None when it names nothing usable."""
+    if name == ".tool-versions":
+        # asdf's: `nodejs 24.3.1`, one tool per line, first version preferred.
+        for line in text.splitlines():
+            words = line.split("#", 1)[0].split()
+            if len(words) >= 2 and words[0] in ("nodejs", "node"):
+                return spec_of(".nvmrc", words[1])
+        return None
+    words = text.split("#", 1)[0].split()
+    if not words:
+        return None
+    value = words[0].strip().lower()
+    value = value[1:] if value.startswith("v") else value
+    if value in ("node", "current", "latest", "stable"):
+        return "current"
+    if value in ("lts/*", "lts"):
+        return "lts"
+    if value.startswith("lts/") and CODENAME.match(value[4:]):
+        return "lts:" + value[4:]
+    if VERSION.match(value):
+        return value
+    return None
+
+
+def channel(root):
+    found = []
+    for dirpath, _, files in os.walk(root):
+        rel = os.path.relpath(dirpath, root)
+        depth = 0 if rel == "." else rel.count(os.sep) + 1
+        for name in files:
+            if name in FILES:
+                found.append((depth, FILES.index(name), dirpath, name))
+    for _, _, dirpath, name in sorted(found):
+        with open(os.path.join(dirpath, name), encoding="utf-8", errors="replace") as f:
+            spec = spec_of(name, f.read())
+        if spec:
+            return spec
+    return "lts"
+
+
+def main(argv):
+    if len(argv) != 2:
+        print("usage: node-channel PINS_DIR", file=sys.stderr)
+        return 2
+    print(channel(argv[1]))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

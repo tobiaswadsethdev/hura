@@ -46,9 +46,10 @@ pub const DEFAULT_BRANCH_PREFIX: &str = "hura";
 pub const IMAGE: &str = "hura-sandbox:latest";
 /// The repository half of [`IMAGE`], which the toolchain variants share.
 ///
-/// Its own constant because a variant tag is built from it -- `hura-sandbox:dotnet`
-/// beside `hura-sandbox:latest` -- and two `format!`s spelling the name out would be
-/// two places to rename it. See [`crate::toolchain::tag`].
+/// Its own constant because a variant tag is built from it --
+/// `hura-sandbox:dotnet-3f2a9c1e04b7` beside `hura-sandbox:latest` -- and two
+/// `format!`s spelling the name out would be two places to rename it. See
+/// [`crate::toolchain::variant`].
 pub const IMAGE_REPO: &str = "hura-sandbox";
 
 /// Prefix applied to sandbox and tmux names, so ours are recognisable in

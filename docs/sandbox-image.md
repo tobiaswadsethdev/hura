@@ -39,38 +39,39 @@ create builds or loads it when it has to. `hurad doctor` checks both halves:
 
 ## Published images
 
-Every image is also built every night from `main`, by
+The base is also built every night from `main`, by
 `.github/workflows/image.yml`, and published as
-`ghcr.io/tobiaswadsethdev/hura-sandbox`: the base as `latest`, each set of
-toolchains under its own tag (`dotnet`, `dotnet-node`, `dotnet-node-rust`, ...),
-for amd64 and arm64. Nightly because what goes into them moves without a commit
-here: Claude Code releases most days, and .NET, node, rust and Docker's template
-each on their own schedule. Every run builds from nothing cached and resolves
-the newest of each.
+`ghcr.io/tobiaswadsethdev/hura-sandbox:latest`, for amd64 and arm64. Nightly
+because what goes into it moves without a commit here: Claude Code releases
+most days, and Docker's template on its own schedule. Every run builds from
+nothing cached and resolves the newest of each. Images with toolchains are not
+published: each machine builds the ones its sessions ask for, on this base, from
+definitions that may be its own (see [toolchains.md](toolchains.md)).
 
-A create that finds an image missing pulls it from there, which takes as long as
+A create that finds the base missing pulls it from there, which takes as long as
 the download rather than as long as every install in it, and builds it here only
 when the pull fails. `hurad image pull` fetches the newest on demand, which is
 also the quick way to a newer agent. `hurad image build` still builds from the
-binary's own Dockerfiles, which is what to run after changing them, and
+binary's own Dockerfile, which is what to run after changing it, and
 `image_registry = ""` in the config file turns pulling off altogether.
 
 While `auto_update` is on, `hurad serve` keeps the images it has current. Every
-six hours, starting five minutes after it starts, it pulls each image already on
-the machine again (a pull that finds nothing new takes under a second) and puts
-a newer build in its place, loaded into the sandbox runtime. A build made here
-after the published one, by `hurad image build` from a checkout being worked
-on, is left alone until a newer one is published, and so is one the published
-build would be a step back from. A dotnet variant gets the SDKs that checkouts'
-`global.json` pins had added to it back straight away, rather than when the next
-session needing one waits for the download. Then every build of a hura image
-that has lost its tag, replaced now or by any pull or build before, and that no
-container uses, is removed: they are several gigabytes each. `hurad image
-refresh` does the same by hand. Sessions already running keep the sandbox they
-were made from; a new one starts on the new build.
+six hours, starting five minutes after it starts, it pulls the base again (a
+pull that finds nothing new takes under a second) and puts a newer build in its
+place, loaded into the sandbox runtime. A build made here after the published
+one, by `hurad image build` from a checkout being worked on, is left alone until
+a newer one is published, and so is one the published build would be a step
+back from. Every image with toolchains built on the base it replaced is then
+built again on the new one, quietly and outside the lock a create takes, so the
+next session wanting the same toolchains does not wait for it, and the old ones
+are removed from Docker and from the sandbox runtime. Then every build of a hura
+image that has lost its tag and that no container uses is removed: they are
+several gigabytes each. `hurad image refresh` does the same by hand. Sessions
+already running keep the sandbox they were made from; a new one starts on the
+new build.
 
 The workflow builds from what `hurad image context` writes, the Dockerfile and
-every file it copies, so a published variant is byte for byte the one this
+every file it copies, so the published base is byte for byte the one this
 binary would build.
 
 ## Claude Code's settings
@@ -269,16 +270,17 @@ with nothing attached is not stopped under it.
 ## Toolchains
 
 The image above is the *base*, and what a session with no toolchain runs. A
-session that has to compile something runs a variant of it (`hura-sandbox:dotnet`,
-`hura-sandbox:dotnet-rust`), built by layering the toolchain onto this image, so
-Docker shares the layers underneath and a Rust session does not carry the .NET
-SDK.
+session that has to compile something runs an image built from it
+(`hura-sandbox:dotnet-rust-3f2a9c1e04b7`) by layering the toolchains onto this
+one, so Docker shares the layers underneath and a Rust session does not carry
+the .NET SDK.
 
 A toolchain is installed here for the reason Claude Code's version is: no
 policy template lets a sandbox reach a download host, so the agent could not do
 it from inside, and widening the policy far enough that it could would defeat
-the point. [toolchains.md](toolchains.md) is the whole story: the variants, the
-registries each toolchain opens, and what to change to add one.
+the point. [toolchains.md](toolchains.md) is the whole story: what a definition
+is, the versions a checkout pins, the registries each toolchain opens, and how
+to write your own.
 
 ## The status line, and why the image has one
 

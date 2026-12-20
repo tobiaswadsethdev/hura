@@ -22,6 +22,26 @@
 # The check at the end looks each library up by the name the browser asks for,
 # so a base on another release, where a package is named differently or does
 # not exist, fails the build here rather than in a session.
+summary = "the system libraries Playwright's Chromium needs, and its browser downloads"
+
+markers = [
+    "playwright.config.ts",
+    "playwright.config.js",
+    "playwright.config.mjs",
+    "playwright.config.cjs",
+]
+
+# Where `npx playwright install` fetches a browser from, measured with
+# Playwright 1.64: its CDN, which sends Chromium on to the Chrome for Testing
+# bucket on Google's storage, and the mirror it falls back to. The bucket is the
+# only path opened on a host every public bucket shares.
+registries = [
+    "cdn.playwright.dev",
+    "playwright.download.prss.microsoft.com",
+    "storage.googleapis.com/chrome-for-testing-public/**",
+]
+
+install = '''
 RUN set -eu; \
     apt-get update; \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
@@ -57,3 +77,4 @@ RUN set -eu; \
     done; \
     . /etc/os-release; \
     printf 'playwright %s\n' "chromium libraries for ubuntu$VERSION_ID" >> /usr/local/share/hura/toolchains
+'''

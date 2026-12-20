@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+# rust-dist: which Rust a checkout asks for, and where its release is.
+#
+#   rust-dist channel PINS_DIR      the channel the checkout pins, or `stable`
+#   rust-dist manifest CHANNEL      the URL of that channel's release manifest
+#   rust-dist target MANIFEST TRIPLE
+#                                   `version url sha256` of the rust package
+#                                   for TRIPLE, from a downloaded manifest
+#
+# PINS_DIR holds the checkout's `rust-toolchain.toml`, `rust-toolchain` and
+# `.tool-versions` at their paths in it. One at the root wins over one a level
+# down, and in that order among files at the same depth: one rustc goes on
+# PATH, so the first pin found is the one honoured. A pin's `components` and
+# `targets` are not installed; the toolchain carries the components it always
+# does (see toolchain.toml).
+#
+# A channel is `stable`, `beta`, `nightly`, a release (`1.85.0`, or `1.85` for
+# its newest patch), or any of the first three with a date
+# (`nightly-2026-01-15`). The files come from a repository, so whatever they
+# say is checked against those forms before it is printed: it reaches a shell
+# command line next.
+import os
+import re
+import sys
+import tomllib
+
+FILES = ["rust-toolchain.toml", "rust-toolchain", ".tool-versions"]
+CHANNEL = re.compile(r"^(stable|beta|nightly|\d+\.\d+(\.\d+)?)(-\d{4}-\d{2}-\d{2})?$")
+DIST = "https://static.rust-lang.org/dist"
+
+
+def channel_of(name, text):
+    """The channel one file asks for, or None when it names nothing usable."""
+    value = None
+    if name == ".tool-versions":
+        for line in text.splitlines():
+            words = line.split("#", 1)[0].split()
+            if len(words) >= 2 and words[0] == "rust":
+                value = words[1]
+                break
+    elif name == "rust-toolchain.toml" or text.lstrip().startswith("["):
+        # `rust-toolchain` may be the TOML form too, under the old name.
+        try:
+            value = tomllib.loads(text).get("toolchain", {}).get("channel")
+        except (tomllib.TOMLDecodeError, AttributeError):
+            return None
+    else:
+        lines = text.strip().splitlines()
+        value = lines[0].strip() if lines else None
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    # A host triple on the end (`1.85.0-x86_64-unknown-linux-gnu`) names this
+    # machine's, which is the only one there is to install anyway.
+    value = re.sub(r"-[a-z][a-z0-9_]*-[a-z0-9_]+-[a-z0-9_]+(-[a-z0-9_]+)?$", "", value)
+    return value if CHANNEL.match(value) else None
+
+
+def channel(root):
+    found = []
+    for dirpath, _, files in os.walk(root):
+        rel = os.path.relpath(dirpath, root)
+        depth = 0 if rel == "." else rel.count(os.sep) + 1
+        for name in files:
+            if name in FILES:
+                found.append((depth, FILES.index(name), dirpath, name))
+    for _, _, dirpath, name in sorted(found):
+        with open(os.path.join(dirpath, name), encoding="utf-8", errors="replace") as f:
+            value = channel_of(name, f.read())
+        if value:
+            return value
+    return "stable"
+
+
+def manifest(channel):
+    m = re.match(r"^(stable|beta|nightly)-(\d{4}-\d{2}-\d{2})$", channel)
+    if m:
+        return f"{DIST}/{m.group(2)}/channel-rust-{m.group(1)}.toml"
+    return f"{DIST}/channel-rust-{channel}.toml"
+
+
+def target(path, triple):
+    with open(path, "rb") as f:
+        pkg = tomllib.load(f)["pkg"]["rust"]
+    found = pkg["target"].get(triple) or {}
+    if not found.get("available"):
+        raise SystemExit(f"no rust for {triple} in {path}")
+    # `1.86.0-nightly (2b4694a69 2026-01-14)`: the part rustc --version starts with.
+    version = pkg["version"].split()[0]
+    return f"{version} {found['url']} {found['hash']}"
+
+
+def main(argv):
+    if len(argv) == 3 and argv[1] == "channel":
+        print(channel(argv[2]))
+    elif len(argv) == 3 and argv[1] == "manifest":
+        if not CHANNEL.match(argv[2]):
+            print(f"not a rust channel: {argv[2]}", file=sys.stderr)
+            return 1
+        print(manifest(argv[2]))
+    elif len(argv) == 4 and argv[1] == "target":
+        print(target(argv[2], argv[3]))
+    else:
+        print("usage: rust-dist channel PINS_DIR | manifest CHANNEL | target MANIFEST TRIPLE", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

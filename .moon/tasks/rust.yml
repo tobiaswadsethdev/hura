@@ -17,7 +17,7 @@ fileGroups:
     - '/Cargo.lock'
     - '/rust-toolchain.toml'
   # Everything a crate here can be compiled against: the shared crates, and
-  # the sandbox image's files and policies that hura-core compiles in. Listed
+  # the sandbox image's files, policies and toolchains that hura-core compiles in. Listed
   # as inputs of every build, rather than left to each project's `dependsOn`,
   # because moon follows dependencies between projects only through task
   # deps -- without these, a change to hura-core would leave hurad's tests
@@ -29,6 +29,7 @@ fileGroups:
     - '/crates/*/Cargo.toml'
     - '/hurad/images/hura-base/**/*'
     - '/hurad/policies/**/*'
+    - '/hurad/toolchains/**/*'
 
 taskOptions:
   runFromWorkspaceRoot: true

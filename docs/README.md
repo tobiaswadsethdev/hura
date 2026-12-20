@@ -9,7 +9,7 @@
 | [tickets.md](tickets.md) | your tickets and pull requests, reviewing a pull request, notifications, and sessions from either |
 | [git-hosts.md](git-hosts.md) | GitHub and Azure DevOps, and how pushing keeps the token off your host |
 | [worktrees.md](worktrees.md) | sessions that are a plain git worktree on the server, for work a Linux VM cannot do |
-| [toolchains.md](toolchains.md) | node, .NET and Rust in a sandbox, and the registry each one may reach |
+| [toolchains.md](toolchains.md) | node, .NET and Rust in a sandbox, your own toolchains, and the registry each one may reach |
 | [skills.md](skills.md) | carrying your own skills into a sandbox, from either machine |
 | [mcp.md](mcp.md) | MCP servers the server runs or you do, their secrets, and what an MCP server costs you |
 | [server.md](server.md) | running `hurad`, pairing a client on another machine, and what a token is worth |

@@ -103,7 +103,8 @@ Everything is in `hura-core` unless the second column says otherwise.
 | `tracker.rs` | reading your tickets and pull requests from GitHub, Azure DevOps, Jira and Fizzy over REST, with a token handed in: hura cloud calls it with the account's, and a hura server never does. The parsers are pure and tested against captured answers, because reading somebody else's JSON is the part that is easy to get wrong quietly |
 | `image.rs` | the sandbox image, with its whole build context embedded in the binary; built by Docker and loaded into the runtime's own store |
 | `credentials.rs` | the credentials a session can be given, and the sandbox-scoped secret each becomes. hura holds a command or a reference, never a value |
-| `toolchain.rs` | the toolchains, their image variants, and the registry each one opens |
+| `toolchain.rs` | toolchain definitions, shipped and your own, the image each set is built as, and the registries each one opens |
+| `pins.rs` | the files a checkout pins its toolchains' versions in, read from the commit a sandbox will clone |
 | `skills.rs` | packing host skills into a session, and the server-side library a client pushes its own into |
 | `mcp.rs` | MCP servers on the host, and the endpoints granted for them. `mcp/managed.rs` is the half `hurad` runs itself: an image and a port instead of a url, the container's lifecycle, and what Docker says about it |
 | `secrets.rs` | the values a managed MCP container is given. In one way only: `get` is `pub(crate)`, so no request handler can reach a value |

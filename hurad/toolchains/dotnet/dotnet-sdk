@@ -5,10 +5,10 @@
 #   dotnet-sdk 10.0        the newest SDK of that channel
 #   dotnet-sdk 10.0.401    exactly that SDK
 #
-# Any number of them, in one call. The dotnet layer runs it with `latest`; the
-# layer hura adds for a checkout whose global.json pins an SDK runs it with the
-# exact versions pinned, because a pin with `"rollForward": "disable"` accepts
-# that version and no other.
+# Any number of them, in one call. The dotnet layer runs it with `latest`, and
+# again with the exact versions a checkout's global.json pins that `latest` does
+# not meet (see dotnet-pins), because a pin with `"rollForward": "disable"`
+# accepts that version and no other.
 #
 # From the release manifest rather than a package feed: an apt feed pins
 # nothing, needs a key and a source list added to the image, and answers
@@ -24,8 +24,8 @@
 # directory of its own, so nothing a second SDK brings is lost.
 #
 # Each SDK installed is appended to the toolchain manifest, one line each, which
-# is what `hurad doctor` shows and what hura reads to decide whether a pin is
-# already met. An SDK already in /usr/local/dotnet is skipped, not reinstalled.
+# is what `hurad doctor` shows. An SDK already in /usr/local/dotnet is skipped,
+# not reinstalled.
 set -eu
 
 root=/usr/local/dotnet

@@ -1,0 +1,86 @@
+# dotnet: the newest .NET SDK, plus any SDK the checkout's global.json pins.
+#
+# The install is `dotnet-sdk`, beside this file, which resolves a spec against
+# the publisher's release manifest, checks the sha512 published for it, and
+# installs into /usr/local/dotnet. It runs twice: once for the newest SDK, and
+# again for whatever the checkout's global.json files pin that the newest does
+# not satisfy, which `dotnet-pins` works out, rollForward and all.
+#
+# `latest` is the newest SDK of the newest channel in active support, so the
+# image follows .NET's own releases instead of a channel named here going out
+# of date. `--build-arg DOTNET_SDKS="9.0 10.0.401"` builds anything else: any
+# number of channels or exact versions.
+#
+# The Ubuntu in the base image already carries every native dependency the SDK
+# needs (libicu, libssl3t64, libstdc++6, zlib1g), so there is no apt-get here at
+# all; the script checks libicu is there rather than assuming it.
+#
+# The pins are copied in after the newest SDK is installed, so a checkout
+# pinning nothing and one pinning 10.0.301 share every layer up to that point,
+# and only the second pays for the SDK it asked for.
+summary = "the newest .NET SDK, any SDK the checkout's global.json pins, and nuget"
+
+# A solution or any project file. `global.json` catches the repository that
+# pins an SDK version without a project at its root.
+markers = ["*.sln", "*.slnx", "*.csproj", "*.fsproj", "*.vbproj", "global.json"]
+
+pins = ["global.json"]
+
+registries = ["api.nuget.org"]
+
+install = '''
+COPY dotnet/dotnet-sdk /usr/local/lib/hura/dotnet-sdk
+COPY dotnet/dotnet-pins /usr/local/lib/hura/dotnet-pins
+ARG DOTNET_SDKS=latest
+RUN sh /usr/local/lib/hura/dotnet-sdk $DOTNET_SDKS
+
+COPY dotnet/pins/ /tmp/hura-pins/
+RUN set -eu; \
+    installed="$(/usr/local/dotnet/dotnet --list-sdks | awk '{print $1}')"; \
+    missing="$(python3 -I /usr/local/lib/hura/dotnet-pins /tmp/hura-pins $installed)"; \
+    if [ -n "$missing" ]; then \
+        echo "adding .NET SDK $missing, pinned by the checkout's global.json"; \
+        sh /usr/local/lib/hura/dotnet-sdk $missing; \
+    fi; \
+    rm -rf /tmp/hura-pins
+'''
+
+# Everything the SDK writes, pointed somewhere writable, and everything it would
+# send home, turned off.
+#
+# /usr/local is read-only to the sandbox user by design, and the SDK wants to
+# write on first run: a CLI home for its own state, a package cache for restore.
+# Both default to somewhere under $HOME, which here is /home/agent and writable,
+# so this is less about making it work than about saying it out loud: a restore
+# writes gigabytes, and which directory that is belongs beside the toolchain.
+#
+# The three opt-outs are there because the sandbox *denies* the traffic behind
+# them. Telemetry on every command, and the first-run banner's workload
+# advertising, would each produce a denied egress event with nothing worth
+# investigating behind it.
+#
+# `NUGET_CERT_REVOCATION_MODE=offline` was measured rather than predicted: a
+# `dotnet add package Newtonsoft.Json` succeeded and left six denials in the
+# events feed, all of them NuGet checking the *signing* certificates against
+# `www.microsoft.com/pkiops/crl/...`, `crl3.digicert.com` and
+# `ocsp.digicert.com`. The restore does not need them (the online revocation
+# check is soft-fail, which is why it worked), so this is a choice between
+# allowing three more hosts and not making the request. Signature verification
+# itself is untouched; only the online revocation lookup is.
+#
+# `SSL_CERT_DIR` is for the HTTPS development certificate, also measured: an
+# ASP.NET Core project's frontend commonly runs `dotnet dev-certs https --trust`
+# before its dev server starts, and on Linux that trusts the certificate for
+# OpenSSL by writing it to ~/.aspnet/dev-certs/trust, then exits 4, failing the
+# dev server's start, unless that directory is in SSL_CERT_DIR. Listed in front
+# of the system's own directory, which SSL_CERT_DIR replaces rather than adds
+# to; the sandbox runtime's proxy CA is in the system bundle that SSL_CERT_FILE
+# names, so outbound HTTPS is unaffected (measured too).
+[env]
+DOTNET_ROOT = "/usr/local/dotnet"
+DOTNET_CLI_HOME = "/home/agent/.dotnet"
+NUGET_PACKAGES = "/home/agent/.nuget/packages"
+DOTNET_CLI_TELEMETRY_OPTOUT = "1"
+DOTNET_NOLOGO = "1"
+NUGET_CERT_REVOCATION_MODE = "offline"
+SSL_CERT_DIR = "/home/agent/.aspnet/dev-certs/trust:/usr/lib/ssl/certs"

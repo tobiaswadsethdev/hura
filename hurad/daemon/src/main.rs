@@ -237,7 +237,7 @@ enum Command {
     /// List the policy templates: the ones shipped with this binary, then your own in ~/.config/hura/policies.
     Policies,
 
-    /// List the toolchains a sandbox image can be built with.
+    /// List the toolchains a sandbox image can be built with: the ones shipped with this binary, and your own in ~/.config/hura/toolchains.
     Toolchains,
 
     /// Show the defaults read from the config file, and where they came from.
@@ -363,10 +363,10 @@ struct NewArgs {
 
     /// Toolchain the sandbox should carry. Repeatable, or comma-separated.
     ///
-    /// Each set of toolchains is its own image variant, layered onto the base
-    /// image and built on first use; `hurad toolchains` lists them. A toolchain
-    /// also opens its package registry for reading, on this session's sandbox
-    /// and no other.
+    /// Each set of toolchains is an image of its own, layered onto the base
+    /// image and built on first use, at the versions the checkout pins;
+    /// `hurad toolchains` lists them. A toolchain also opens its package
+    /// registries for reading, on this session's sandbox and no other.
     #[arg(long = "toolchain", value_delimiter = ',')]
     toolchains: Vec<String>,
 
@@ -435,27 +435,26 @@ enum ImageAction {
     Build {
         /// Toolchain to layer in. Repeatable, or comma-separated.
         ///
-        /// Builds `hura-sandbox:<toolchains>` on top of the base image, building the
-        /// base first if it is missing. Without this, the base image itself is
-        /// built, which is what a session with no toolchain runs.
+        /// Builds the image carrying them on top of the base image, as a
+        /// checkout pinning no versions would have it, building the base first
+        /// if it is missing. Without this, the base image itself is built,
+        /// which is what a session with no toolchain runs.
         #[arg(long = "toolchain", value_delimiter = ',')]
         toolchains: Vec<String>,
     },
-    /// Pull the published sandbox image, built nightly, instead of building it.
+    /// Pull the published base image, built nightly, instead of building it.
     ///
     /// From `image_registry` in the config file, ghcr.io unless it says
     /// otherwise. Replaces the local tag, so this is also how to pick up the
-    /// newest agent and toolchains without building anything.
-    Pull {
-        /// Toolchain the image carries. Repeatable, or comma-separated.
-        #[arg(long = "toolchain", value_delimiter = ',')]
-        toolchains: Vec<String>,
-    },
-    /// Bring every sandbox image on this machine up to its newest published
-    /// build, and remove the builds replaced that nothing uses.
+    /// newest agent without building anything. Images with toolchains are not
+    /// published: they are built here, on the base.
+    Pull,
+    /// Bring the base image up to its newest published build, build the
+    /// images with toolchains again on it, and remove the ones it replaced.
     ///
     /// What `hurad serve` does on its own every six hours while `auto_update`
-    /// is on. A build made here after the published one is left as it is.
+    /// is on. A base built here after the published one is left as it is, and
+    /// with `image_registry` empty nothing is pulled.
     Refresh,
     /// Write the build context for an image to a directory, to build it
     /// somewhere else.
@@ -625,34 +624,23 @@ fn main() -> ExitCode {
                 Ok(chains) => image::build_variant(&chains).map_err(Into::into),
                 Err(e) => Err(e.into()),
             },
-            ImageAction::Pull { toolchains } => match (
-                toolchain::resolve(&toolchains),
-                cfg.image_registry(),
-            ) {
-                (Ok(chains), Some(registry)) => image::pull(&chains, registry).map_err(Into::into),
-                (Ok(_), None) => Err(format!(
-                    "`image_registry` is empty in {}, so images are only built here: try `hurad image build`",
-                    cfg.path.display()
-                )
-                .into()),
-                (Err(e), _) => Err(e.into()),
-            },
-            ImageAction::Refresh => match cfg.image_registry() {
-                Some(registry) => {
-                    let done = image::refresh(registry);
-                    report_refresh(&done);
-                    if done.failed.is_empty() {
-                        Ok(())
-                    } else {
-                        Err("some images were not refreshed".into())
-                    }
-                }
+            ImageAction::Pull => match cfg.image_registry() {
+                Some(registry) => image::pull(registry).map_err(Into::into),
                 None => Err(format!(
                     "`image_registry` is empty in {}, so images are only built here: try `hurad image build`",
                     cfg.path.display()
                 )
                 .into()),
             },
+            ImageAction::Refresh => {
+                let done = image::refresh(cfg.image_registry());
+                report_refresh(&done);
+                if done.failed.is_empty() {
+                    Ok(())
+                } else {
+                    Err("some images were not refreshed".into())
+                }
+            }
             ImageAction::Context { toolchains, dir } => match toolchain::resolve(&toolchains) {
                 Ok(chains) => image::write_build_context(&chains, &dir).map_err(Into::into),
                 Err(e) => Err(e.into()),
@@ -952,6 +940,8 @@ fn cmd_new(backends: &Backends, args: NewArgs, cfg: &Config) -> Fallible {
         // Resolved before anything is created, so an unknown name fails here
         // rather than as a docker tag nothing has ever built.
         toolchains: toolchain::resolve(&args.toolchains)?,
+        // What the image made ready below is: see `ops::create`.
+        image: None,
         start: !args.no_start,
         interface: args.interface.unwrap_or_else(|| cfg.interface()),
         worktree: args.worktree,
@@ -975,7 +965,7 @@ fn cmd_new(backends: &Backends, args: NewArgs, cfg: &Config) -> Fallible {
     // Before the create rather than as its `prepare`, which is what the server
     // does: here the build is on screen as it happens, and one that fails is
     // better left as an error to run again than as a record to remove first.
-    image::ensure_session(&draft, cfg)?;
+    let image = image::ensure_session(&draft, cfg)?;
     // The managed MCP containers, before the seeder points the agent at them.
     // Here rather than in `ops::create` for the reason the image build is here:
     // it is a side effect on this machine, with output of its own, and `ops` is
@@ -985,12 +975,17 @@ fn cmd_new(backends: &Backends, args: NewArgs, cfg: &Config) -> Fallible {
     }
 
     let repo = draft.repo.clone();
-    let created = ops::create(backends, &draft, &mut || Ok(()), &mut |step| match step {
-        // The URL is worth naming, since this is the slow step and the one that
-        // fails when a credential or a policy is wrong.
-        ops::Step::Clone => println!("cloning {repo} ..."),
-        other => println!("{} ...", other.label()),
-    })?;
+    let created = ops::create(
+        backends,
+        &draft,
+        &mut || Ok(image.clone()),
+        &mut |step| match step {
+            // The URL is worth naming, since this is the slow step and the one that
+            // fails when a credential or a policy is wrong.
+            ops::Step::Clone => println!("cloning {repo} ..."),
+            other => println!("{} ...", other.label()),
+        },
+    )?;
 
     for warning in &created.warnings {
         eprintln!("hurad: warning: {warning}");
@@ -1960,9 +1955,10 @@ async fn watch_for_releases() {
 /// check, and after whatever a restart has set off, a session's create among it.
 const IMAGES_FIRST: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
-/// Pull every sandbox image this machine has again, and put in place any
-/// newer build, every six hours: see [`image::refresh`]. The images are rebuilt
-/// every night, and a pull that finds nothing new costs a request per image.
+/// Pull the base sandbox image again, put in place any newer build, and build
+/// the images with toolchains again on it, every six hours: see
+/// [`image::refresh`]. The base is rebuilt every night, and a pull that finds
+/// nothing new costs a request and builds nothing.
 ///
 /// The registry is read each time, so the config file emptying it stops this
 /// without a restart. Every failure is a log line, as the release check's are:
@@ -1974,7 +1970,7 @@ async fn keep_images_current() {
             .ok()
             .and_then(|c| c.image_registry().map(str::to_string));
         if let Some(registry) = registry {
-            match tokio::task::spawn_blocking(move || image::refresh(&registry)).await {
+            match tokio::task::spawn_blocking(move || image::refresh(Some(&registry))).await {
                 Ok(done) => report_refresh(&done),
                 Err(e) => eprintln!("hurad: the images were not refreshed this time: {e}"),
             }
@@ -1987,6 +1983,12 @@ async fn keep_images_current() {
 fn report_refresh(done: &image::Refreshed) {
     for tag in &done.replaced {
         println!("images: {tag} is now its newest published build");
+    }
+    for tag in &done.rebuilt {
+        println!("images: built {tag} on it");
+    }
+    for tag in &done.removed {
+        println!("images: removed {tag}, built on an earlier base");
     }
     for (tag, why) in &done.failed {
         eprintln!("hurad: images: {tag} was not refreshed: {why}");
