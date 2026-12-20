@@ -15,8 +15,8 @@ without it         POST http://host.docker.internal:9123/mcp   403  Approval req
 
 **The grant is to the whole sandbox.** A sandbox's rules are about where a
 request goes, not which program sent it, so anything in the session can reach a
-server it is given, not only the agent. The window's policy pane says the same
-under every session's rules.
+server it is given, not only the agent. The desktop's **Rules** view says the
+same at the foot of every session's rules.
 
 ## Two shapes: one you run, one the server runs
 
@@ -57,7 +57,8 @@ until an agent reports a dead tool.
 
 ### Secrets
 
-The values live on the server, in `$XDG_STATE_HOME/hura/secrets.json`, 0600 --
+The values live on the server, in `$XDG_STATE_HOME/hura/secrets.json`
+(`~/.local/state/hura`, or `%LOCALAPPDATA%\hura` on Windows), 0600 --
 beside the pairing tokens and the TLS key, and protected exactly as well. The
 config file holds only the *names*.
 
@@ -73,6 +74,9 @@ hurad secret JIRA_API_TOKEN --forget
 
 Stdin rather than an argument on purpose: an argument lands in the shell history
 and in `ps` output, and this is a credential a container will hold for months.
+Storing one restarts nothing: a running container keeps the value it was
+started with until `hurad mcp --action restart <name>`, which is what
+`hurad secret` reminds you of.
 The same care applies when `hurad` starts the container -- the value is put in the
 child's environment and the argument list carries only the name.
 
@@ -85,8 +89,10 @@ would be theatre.
 
 `hurad` brings every managed container up when it starts, and before seeding a
 session. Anything already running is left alone -- restarting it would drop the
-agent connections of every live session using it. The **integrations** screen in
-the window has the buttons; a headless server has the same thing:
+agent connections of every live session using it. The **Integrations** page of
+the desktop app's settings (MCP servers, skills and secrets) has the buttons,
+start, restart and stop for each server and store or forget for each secret;
+a headless server has the same thing:
 
 ```sh
 hurad mcp                                # the catalog, and what each one is doing
@@ -98,7 +104,10 @@ hurad mcp --action stop    jira
 `restart` recreates the container from the config file rather than restarting the
 one that is there, which is what you want after changing a secret, an argument or
 the image tag: the container is the *deployment* of a catalog entry, not a thing
-with a life of its own.
+with a life of its own. `stop` removes the container rather than stopping it, for
+the same reason. It is named `hura-mcp-<name>`, for `docker logs`, and runs with
+`--restart unless-stopped`, so it comes back after the host reboots without
+`hurad` noticing.
 
 The states are worth knowing, because two of them look like health and are not:
 
@@ -109,6 +118,7 @@ The states are worth knowing, because two of them look like health and are not:
 | `detached` | running, but not published on `127.0.0.1` at its port. Fine in `docker ps`, unreachable from every sandbox. A container started before sessions moved to Docker Sandboxes looks like this, and `hurad` recreates it when it starts |
 | `stopped` | it exists and is not running, with its last output |
 | `absent` | never started, or stopped from here |
+| `unknown` | Docker itself could not be asked |
 | `external` | a `url` entry: whoever runs it started it, and this server has no say |
 
 ## Running one yourself
@@ -168,9 +178,13 @@ seeder runs `claude mcp add --scope user` as its own `mcp` step, because the
 agent reads its servers at startup and registering them afterwards would leave
 the first session of every sandbox without tools. The endpoints are opened by
 one rule added when the sandbox is created, so it is in force before anything
-can use them. A session records the servers it was created with, and the facts pane
-lists them by name; changing the file changes the next session, not a running
-one.
+can use them. The New Worktree form names the servers a session will get
+rather than offering a choice, since they are the config file's decision. A
+session records the servers it was created with, and its **Facts** panel lists
+them by name; changing the file changes the next session, not a running one.
+A [worktree session](worktrees.md) has no sandbox and is given none of them:
+its agent runs as the server's user and reads that user's own Claude Code
+configuration, so an MCP server for it is added there, with `claude mcp add`.
 
 `hurad doctor` checks each of them, because a server that is not running, or
 one running where no sandbox can reach it, produces a session whose agent

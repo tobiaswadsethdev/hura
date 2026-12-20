@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Toolchains · hura docs</title>
+  <meta name="description" content="Toolchains: node, .NET and Rust in a sandbox, your own toolchains, and the registry each one may reach">
+  <meta property="og:title" content="Toolchains · hura docs">
+  <meta property="og:description" content="Toolchains: node, .NET and Rust in a sandbox, your own toolchains, and the registry each one may reach">
+  <meta property="og:image" content="https://gethura.app/images/desktop-ask.png">
+  <meta name="theme-color" content="#0b1711">
+  <link rel="icon" href="../images/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="../images/icon.png" type="image/png">
+  <link rel="apple-touch-icon" href="../images/apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="docs.css">
+  <script>document.documentElement.classList.add("js")</script>
+  <script src="docs.js" defer></script>
+</head>
+<!-- Written by scripts/build-docs.py from docs/toolchains.md. Change that, not this. -->
+<body class="docs">
+  <div class="aurora" aria-hidden="true"><i></i></div>
+  <header class="nav docs-nav">
+    <div class="docs-brand">
+      <button class="menu-button" type="button" aria-controls="docs-side" aria-expanded="false" aria-label="Contents" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand" href="../"><img src="../images/icon.svg" alt="" width="28" height="28">hura</a>
+      <a class="docs-label" href="./">Docs</a>
+    </div>
+    <button class="search-button" type="button" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <span>Search the docs</span><kbd>⌘K</kbd>
+    </button>
+    <nav>
+      <a href="../">Home</a>
+      <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+      <a class="nav-cta" href="../#download">Download</a>
+    </nav>
+  </header>
+
+  <div class="docs-shell">
+    <aside class="docs-side" id="docs-side">
+      <nav aria-label="Documentation">
+<p class="side-group">Getting started</p><ul><li><a href="./">Overview</a></li><li><a href="install.html">Installing hura</a></li><li><a href="server.html">The server</a></li><li><a href="configuration.html">Configuration</a></li></ul>
+<p class="side-group">Using hura</p><ul><li><a href="desktop.html">The desktop app</a></li><li><a href="ios.html">The iPhone app</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="tickets.html">Tickets and pull requests</a></li><li><a href="account.html">Your hura cloud account</a></li><li><a href="notifications.html">Notifications on a phone</a></li><li><a href="worktrees.html">Worktree sessions</a></li></ul>
+<p class="side-group">Sandboxes</p><ul><li><a href="policy.html">Policy</a></li><li><a href="git-hosts.html">Git hosts</a></li><li><a href="toolchains.html" aria-current="page">Toolchains</a></li><li><a href="skills.html">Skills</a></li><li><a href="mcp.html">MCP servers</a></li><li><a href="sandbox-image.html">The sandbox image</a></li></ul>
+<p class="side-group">Reference</p><ul><li><a href="relay-api.html">The relay's API</a></li><li><a href="cloud.html">hura cloud</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="moon.html">moon</a></li></ul>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <article class="prose">
+<h1>Toolchains</h1>
+<p>A sandbox that can only clone and read is a sandbox that can only write code
+nobody has compiled. The base image carries node and python, because the
+template it is built on does, at whatever versions its Ubuntu froze. Anything
+else (the .NET SDK, a Rust toolchain, a current node, Go, Java, whatever your
+repositories are written in) is asked for per session:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">hurad new --repo &lt;url&gt; --task "fix the failing test" --toolchain dotnet
+hurad new --repo &lt;url&gt; --task "..."                  --toolchain dotnet,rust
+hurad toolchains                                     # what is available</code></pre></div>
+<p>In the desktop app it is the <strong>Toolchains</strong> row of the New Worktree form, one
+pill per toolchain, and it usually arrives filled in: a checkout with a
+<code>Cargo.toml</code> in it comes up with <code>rust</code> ticked, one with a <code>.csproj</code> a level
+down comes up with <code>dotnet</code>. A click toggles one. A project whose own defaults
+(Settings, Projects) name toolchains comes up with those instead.</p>
+<p>hura owns how a toolchain gets into a sandbox, not which toolchains there are. A
+toolchain is a <em>definition</em>: a short TOML file saying how to install it, which
+package registries it reads, which files in a checkout mean it is wanted, and
+which files pin its version. Four ship with hura, and you can write your own.</p>
+<h2 id="the-ones-that-ship">The ones that ship<a class="anchor" href="#the-ones-that-ship" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>Toolchain</th><th>What it installs</th><th>What it may reach</th></tr></thead><tbody><tr><td><code>dotnet</code></td><td>the newest .NET SDK, plus any SDK the checkout's <code>global.json</code> pins, in <code>/usr/local/dotnet</code></td><td><code>api.nuget.org</code>, read-only</td></tr><tr><td><code>node</code></td><td>the node release the checkout pins in <code>.nvmrc</code>, <code>.node-version</code> or <code>.tool-versions</code>, or the newest LTS, and its npm, in <code>/usr/local/node</code></td><td><code>registry.npmjs.org</code>, read-only</td></tr><tr><td><code>rust</code></td><td>rustc, cargo, rustfmt and clippy, at the channel the checkout pins in <code>rust-toolchain.toml</code>, <code>rust-toolchain</code> or <code>.tool-versions</code>, or stable, in <code>/usr/local/rust</code></td><td><code>index.crates.io</code> and <code>static.crates.io</code>, read-only</td></tr><tr><td><code>playwright</code></td><td>the system libraries Playwright's Chromium links, and no browser</td><td><code>cdn.playwright.dev</code>, its mirror <code>playwright.download.prss.microsoft.com</code>, and the Chrome for Testing bucket on <code>storage.googleapis.com</code>, read-only</td></tr></tbody></table></div>
+<p>Their definitions are in <a href="https://github.com/tobiaswadsethdev/hura/tree/main/hurad/toolchains"><code>hurad/toolchains/</code></a>, each in a
+directory with the scripts its install runs, and they are written in exactly
+the format your own are. Read them for examples; the comments in them say why
+each line is there.</p>
+<p>"Newest" is resolved when the image is built: for .NET the newest SDK of the
+newest channel in active support, for node the newest LTS, for Rust the newest
+stable. The base image's own node, Ubuntu's 22, stays at <code>/usr/bin/node</code>; the
+node toolchain's goes ahead of it on <code>PATH</code>.</p>
+<p><code>playwright</code> is the odd one out: it installs no Playwright and no browser. The
+browser build Playwright wants is pinned by the Playwright version a project
+depends on, so <code>npx playwright install chromium</code> in the session fetches the
+right one into the agent's home, from the hosts the toolchain opens. What a
+session cannot fetch is the twenty-odd system libraries that browser links
+(glib, the X11 client libraries, gbm and so on; measured, without them it
+does not start), because installing them is <code>apt</code> from a host no session
+reaches. It is about 200 MB, most of it Mesa behind <code>libgbm1</code>, which is why it
+is a toolchain to ask for and not part of the base. Firefox and WebKit need
+other libraries and are not covered.</p>
+<h2 id="your-own">Your own<a class="anchor" href="#your-own" aria-label="Link to this section">#</a></h2>
+<p>A definition of your own goes beside the config file, in
+<code>~/.config/hura/toolchains/</code> (<code>%APPDATA%\hura\toolchains</code> on Windows), on the
+machine <code>hurad</code> runs on, as either</p>
+<ul>
+<li><code>NAME.toml</code>, when the install needs nothing but itself, or</li>
+<li><code>NAME/toolchain.toml</code>, with the files its install copies in beside it.</li>
+</ul>
+<p>It is read every time it is used, so a file dropped in or edited while <code>hurad</code>
+runs is what the next create form offers and the next session builds.
+<code>hurad toolchains</code> lists it with the path it came from, and one that cannot be
+used is listed with what is wrong with it, as <code>hurad doctor</code> lists it.</p>
+<div class="code" data-lang="toml"><pre><code class="language-toml"># ~/.config/hura/toolchains/go.toml
+summary    = "Go, at the version go.mod names, and its module proxy"
+markers    = ["go.mod"]
+pins       = ["go.mod"]
+registries = ["proxy.golang.org", "sum.golang.org"]
+
+install = '''
+COPY go/pins/ /tmp/hura-pins/
+RUN set -eu; \
+    want="$(awk '/^go /{print $2; exit}' /tmp/hura-pins/go.mod 2&gt;/dev/null || true)"; \
+    version="$(curl -fsSL 'https://go.dev/dl/?mode=json&amp;include=all' \
+        | jq -r --arg v "${want:-}" '[.[] | select(.stable) | .version
+            | select($v == "" or startswith("go" + $v))][0]')"; \
+    arch="$(dpkg --print-architecture)"; \
+    curl -fsSL "https://go.dev/dl/$version.linux-$arch.tar.gz" | tar -xz -C /usr/local; \
+    ln -sf /usr/local/go/bin/go /usr/local/go/bin/gofmt /usr/local/bin/; \
+    rm -rf /tmp/hura-pins; \
+    printf 'go %s\n' "${version#go}" &gt;&gt; /usr/local/share/hura/toolchains
+'''
+
+[env]
+GOPATH = "/home/agent/go"
+GOFLAGS = "-modcacherw"</code></pre></div>
+<div class="table"><table><thead><tr><th>Key</th><th></th></tr></thead><tbody><tr><td><code>summary</code></td><td>One line, for <code>hurad toolchains</code> and the create form. Required.</td></tr><tr><td><code>install</code></td><td>A Dockerfile fragment, layered onto the base image. Required.</td></tr><tr><td><code>markers</code></td><td>File names that mean a checkout wants this toolchain: exact, or <code>*.ext</code>. The create form ticks it when one is at the checkout's root or one level under it.</td></tr><tr><td><code>pins</code></td><td>File names, matched the same way, that say which version a checkout wants. Handed to the install; see below.</td></tr><tr><td><code>registries</code></td><td>What it reads at run time, opened read-only on its sessions. A host (<code>pypi.org</code>), optionally with a port (<code>registry.example.com:8443</code>), and a path when the host is shared with everything else (<code>storage.googleapis.com/some-bucket/**</code>).</td></tr><tr><td><code>requires</code></td><td>Toolchains this one is installed after, and brings with it: <code>requires = ["node"]</code> for something installed with npm.</td></tr><tr><td><code>[env]</code></td><td>Environment the toolchain needs. hura sets it in the image and in the tmux.conf the agent's session reads.</td></tr></tbody></table></div>
+<p>An unknown key is an error rather than ignored, since a misspelt <code>registries</code> is
+a registry that silently is not opened. Names are lowercase letters, digits,
+<code>_</code> and <code>.</code>, starting with a letter or digit, at most 40 characters: they end
+up in an image tag, joined with <code>-</code>. A shipped name always
+means the shipped toolchain, so a file cannot quietly redefine <code>dotnet</code>; call
+yours something else and untick the built-in one.</p>
+<h3 id="what-an-install-may-do">What an install may do<a class="anchor" href="#what-an-install-may-do" aria-label="Link to this section">#</a></h3>
+<p>The fragment runs as root, on the base image, after the toolchains it
+requires and before any others. Anything a Dockerfile can do is allowed except
+<code>FROM</code>, since a stage of its own would leave the toolchain out of the image a
+session runs; <code>COPY --from=some/image</code> is fine.</p>
+<ul>
+<li><strong>Files beside the definition</strong> are in the build context under its name:
+<code>COPY go/install.sh /usr/local/lib/hura/go-install</code>. hura checks every
+<code>COPY</code> names a file that is there, before anything is built. A script
+starting with <code>#!</code> keeps its executable bit.</li>
+<li><strong>The checkout's pin files</strong> are in the build context under <code>NAME/pins/</code>, at
+their paths in the checkout, and the directory is there even when the
+checkout pins nothing, so <code>COPY NAME/pins/ /tmp/hura-pins/</code> always works.
+Copy them in <em>after</em> the part of the install that does not depend on them:
+the layers before the <code>COPY</code> are then shared between every checkout, and
+only the ones after it are built per pin.</li>
+<li><strong>Where it installs</strong> is up to it. The shipped ones use their own directory
+under <code>/usr/local</code> and link their binaries into <code>/usr/local/bin</code>, which is on
+every <code>PATH</code> however the environment arrives. Anything a build <em>writes</em> at
+run time belongs under the agent's home, <code>/home/agent</code>, which is the
+writable half of the sandbox.</li>
+<li><strong>What it installed</strong> can be recorded by appending <code>name version</code> lines to
+<code>/usr/local/share/hura/toolchains</code>, which is what <code>hurad doctor</code> shows. It is
+optional; one that records nothing is listed by name.</li>
+</ul>
+<p>The pin files come from a repository, so treat what is in them as untrusted
+input: check that a version is a version before it reaches a command line, as
+the shipped installs do.</p>
+<h3 id="why-your-config-and-not-the-repository">Why your config, and not the repository<a class="anchor" href="#why-your-config-and-not-the-repository" aria-label="Link to this section">#</a></h3>
+<p>A definition runs code when its image is built, on the machine <code>hurad</code> runs on,
+and widens the policy of every session that uses it. Read from the repository
+being worked on, that would let any repository you open do both. So the
+definitions are yours, and a repository has a say only through its markers,
+which tick the box, and its pins, which pick the version.</p>
+<h2 id="versions-a-checkout-pins">Versions a checkout pins<a class="anchor" href="#versions-a-checkout-pins" aria-label="Link to this section">#</a></h2>
+<p>A toolchain's <code>pins</code> are read from the commit the sandbox will clone: the tip of
+the base branch, or of the pull request's branch for a session started from
+one. hura reads them through a checkout of the same remote under the configured
+roots, after fetching that branch into it, the same fetch a worktree session
+makes before branching. Only a remote-tracking ref moves; your branches and
+working copy stay where you left them. When no checkout can name that commit
+(offline and never fetched, or a checkout with no <code>origin/HEAD</code> to say which
+branch is the default), the working copies are read instead. A pin changed
+locally but not yet pushed is not in the clone, and is not read. A session whose
+toolchains read no pins fetches nothing.</p>
+<p>What a pin <em>means</em> is the toolchain's business, and the shipped ones read theirs
+like this:</p>
+<p><strong>dotnet.</strong> A <code>global.json</code> can pin the SDK a repository builds with, and with
+<code>"rollForward": "disable"</code> it accepts that exact version and no other: on an
+image whose SDK is one patch newer, every <code>dotnet</code> command in the repository
+fails, <code>dotnet --version</code> included. So the dotnet install puts in the newest SDK
+first, and then the exact version of every pin the SDKs already there do not
+satisfy, <code>rollForward</code> honoured: a pin of <code>10.0.400</code> with the default
+(<code>latestPatch</code>) is met by 10.0.403 and adds nothing. The SDKs install side by
+side, and the <code>dotnet</code> host picks the one each repository asks for.</p>
+<p><strong>node.</strong> One node goes on <code>PATH</code>, so the first pin found wins: the root's over
+one a level down, and <code>.nvmrc</code>, <code>.node-version</code>, <code>.tool-versions</code> in that order.
+A major (<code>24</code>), a minor (<code>24.3</code>, its newest patch), a version (<code>24.3.1</code>),
+<code>lts/*</code>, <code>lts/&lt;codename&gt;</code> and <code>node</code> are understood, and <code>.tool-versions</code> is
+read for its <code>nodejs</code> (or <code>node</code>) line; anything else is the newest LTS. A node too old to run the chat
+host (the install checks, by loading the host's Agent SDK under it) still goes
+on <code>PATH</code> for the repository, and the host keeps the base image's node.</p>
+<p><strong>rust.</strong> The same order with <code>rust-toolchain.toml</code>, <code>rust-toolchain</code> and
+<code>.tool-versions</code>. A channel (<code>stable</code>, <code>beta</code>, <code>nightly</code>), a release (<code>1.85.0</code>,
+or <code>1.85</code> for its newest patch), or a dated channel (<code>nightly-2026-01-15</code>). The
+pin's <code>components</code> and <code>targets</code> are not installed; the toolchain carries rustc,
+cargo, rustfmt and clippy whatever it asks for.</p>
+<h2 id="one-image-per-base-toolchains-and-pins">One image per base, toolchains and pins<a class="anchor" href="#one-image-per-base-toolchains-and-pins" aria-label="Link to this section">#</a></h2>
+<p>Each session's image is the base with its toolchains layered on, tagged with
+their names and a digest:</p>
+<div class="code"><pre><code>hura-sandbox:latest                       the base, what a session with no toolchain runs
+hura-sandbox:dotnet-3f2a9c1e04b7          the base plus the .NET SDK
+hura-sandbox:dotnet-rust-81c0d4a2b95e     the base plus both</code></pre></div>
+<p>The digest covers the base image it is built on, every file the build reads (the
+definitions and the files beside them) and the checkout's pin files. So a tag
+that exists is exactly what a session wants and is used as it is; editing a
+definition, pushing a new pin or pulling a newer base simply means a tag that
+does not exist yet, built by the first session that wants it. Docker's layer
+cache keeps that quick: a rebuild is only the layers after whatever changed,
+and a Rust session never carries the .NET SDK.</p>
+<p><code>--toolchain rust --toolchain dotnet</code> and <code>--toolchain dotnet,rust</code> name one
+image: toolchains go in after the ones they require, and otherwise by name.</p>
+<p>Images with toolchains are built on each machine, not published, since there
+would be one per set and your own definitions are only on yours. The first
+session wanting a new set waits for the installs, as long as their downloads
+take. To have it ready ahead of time:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">hurad image build --toolchain dotnet,rust    # as a checkout pinning nothing would have it</code></pre></div>
+<p>which a session with pins of its own then builds on, adding only the layers
+after them.</p>
+<p>The base under them moves: <code>hurad serve</code> pulls a newer one every few hours while
+<code>auto_update</code> is on, and <code>hurad image build</code> makes one here. When it does, every
+image with toolchains built on the previous base is built again on the new one,
+in the background, which is also when the toolchains move to their newest
+releases, and the old images are removed from Docker and from the sandbox
+runtime. <code>hurad image refresh</code> does the same by hand. Until then <code>hurad doctor</code>
+says they are there:</p>
+<div class="code"><pre><code>[ warn ] variants     hura-sandbox:dotnet-3f2a9c1e04b7 built on an earlier hura-sandbox:latest, and used by no new session
+         fix: hurad image refresh, which builds their toolchains again and removes them</code></pre></div>
+<p>and when they are current it reports what each one actually carries, read from
+the manifest the installs write inside the image rather than inferred from its
+tag:</p>
+<div class="code"><pre><code>[  ok  ] variants     hura-sandbox:dotnet-node-0be1… (dotnet 10.0.403, dotnet 10.0.301, node 26.13.0)</code></pre></div>
+<p>To see exactly what would be built, Dockerfile and all:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">hurad image context --toolchain dotnet,go /tmp/ctx</code></pre></div>
+<h2 id="the-registries-a-toolchain-may-read">The registries a toolchain may read<a class="anchor" href="#the-registries-a-toolchain-may-read" aria-label="Link to this section">#</a></h2>
+<p>A toolchain is not only an install. <code>cargo build</code> on anything with a dependency
+needs crates.io, and that endpoint is opened for the session that asked for the
+toolchain and for no other. The registries of every toolchain a session has go
+in one rule on its sandbox, with one more for each registry narrowed to a path
+(<code>playwright</code>'s bucket on <code>storage.googleapis.com</code>, say), since a rule has one
+path. The <strong>Rules</strong> view shows them like any other rule, and so does
+<code>hurad policy &lt;name&gt;</code>:</p>
+<div class="code"><pre><code>  allow       index.crates.io:443, static.crates.io:443  GET,HEAD,OPTIONS /**</code></pre></div>
+<p>Which also means <code>--toolchain</code> is a <em>policy</em> choice as much as an image one.</p>
+<p><strong>Read-only, not open.</strong> A registry fetch is thousands of unpredictable paths,
+so an allow-list would either be wrong or be <code>/**</code>; "read anything here, write
+nothing" is what is meant, and publishing a package is not something a
+sandboxed agent should be able to do by accident.</p>
+<p><strong>For the whole sandbox, not for cargo.</strong> A sandbox's rules are about where a
+request goes, not which program sent it, so anything in a <code>rust</code> session can
+read crates.io, not only cargo. That is the same trade every rule makes, and it
+is a small one here: what the rule opens is reading a public registry.</p>
+<p><code>hurad policy &lt;name&gt; --widen</code> is the same idea for a session that turns out to
+need more: npm, PyPI and Docker Hub (<code>registry-1.docker.io</code>, <code>auth.docker.io</code>
+and its two CDN hosts), read-only, added to a running session.</p>
+<h2 id="why-the-image-and-not-the-sandbox">Why the image, and not the sandbox<a class="anchor" href="#why-the-image-and-not-the-sandbox" aria-label="Link to this section">#</a></h2>
+<p>The agent has <code>sudo</code> in its sandbox, so nothing stops it writing to
+<code>/usr/local</code>; the wall is the microVM around it, not the file permissions
+inside. It still cannot install a toolchain, because no policy template lets a
+sandbox reach a download host. Widening the policy far enough for
+<code>dotnet-install.sh</code> to work would hand every session a route to arbitrary
+tarballs on the internet, which is most of what the isolation is for.</p>
+<p>So the toolchain is the image's business, exactly as the agent's own version
+is, and for reproducibility as much as for the policy: every session asking for
+<code>dotnet</code> on one base, with one set of pins, gets the same SDK. The shipped
+installs resolve what to install from the publisher's own release index, check
+it against the checksum published beside it, and fail the build rather than
+ship something that did not verify.</p>
+<h2 id="what-the-shipped-ones-put-where">What the shipped ones put where<a class="anchor" href="#what-the-shipped-ones-put-where" aria-label="Link to this section">#</a></h2>
+<p>The toolchains themselves are in <code>/usr/local</code>, owned by root. Everything a build
+<em>writes</em> goes under the agent's home, <code>/home/agent</code>:</p>
+<div class="table"><table><tbody><tr><td><code>CARGO_HOME</code></td><td><code>/home/agent/.cargo</code>: the registry index, the crate cache, <code>cargo install</code> output</td></tr><tr><td><code>NUGET_PACKAGES</code></td><td><code>/home/agent/.nuget/packages</code></td></tr><tr><td><code>DOTNET_CLI_HOME</code></td><td><code>/home/agent/.dotnet</code></td></tr></tbody></table></div>
+<p>and the three the SDK is quietened with: <code>DOTNET_CLI_TELEMETRY_OPTOUT</code>,
+<code>DOTNET_NOLOGO</code> and <code>NUGET_CERT_REVOCATION_MODE=offline</code>. <code>SSL_CERT_DIR</code> is
+<code>/home/agent/.aspnet/dev-certs/trust:/usr/lib/ssl/certs</code>, for the HTTPS
+development certificate: an ASP.NET Core frontend commonly runs <code>dotnet dev-certs https --trust</code> before its dev server starts, and on Linux that writes
+the certificate to <code>~/.aspnet/dev-certs/trust</code> for OpenSSL and then exits 4,
+failing the dev server, unless the directory is in <code>SSL_CERT_DIR</code> (measured, on
+a webpack config that does exactly that). The system's own directory is listed
+after it because <code>SSL_CERT_DIR</code> replaces the default rather than adding to it;
+the runtime's proxy CA is in the bundle <code>SSL_CERT_FILE</code> names, so outbound HTTPS
+is unaffected.</p>
+<p>The .NET SDK's telemetry and its first-run workload banner are both turned off,
+for the reason the image already turns off Claude Code's auto-updater: the
+sandbox denies the traffic behind them, and a denial with nothing worth
+investigating behind it is noise in the events pane.</p>
+<p>So is NuGet's <em>online</em> certificate-revocation check, and that one was measured
+rather than predicted. A <code>dotnet add package Newtonsoft.Json</code> succeeded and left
+six denials in the feed, all of them NuGet checking the signing certificates
+against <code>www.microsoft.com/pkiops/crl/...</code>, <code>crl3.digicert.com</code> and
+<code>ocsp.digicert.com</code>. The restore does not need them (the check is soft-fail,
+which is why it worked), so the choice was between allowing three more hosts
+and not making the request. <code>NUGET_CERT_REVOCATION_MODE=offline</code> does the
+latter. Signature verification itself is untouched.</p>
+<p>The dotnet install adds no packages of its own: the base already has what the
+SDK needs, and the install checks that some <code>libicu</code> is there, by any version
+(Ubuntu 26.04 has 78), rather than naming one that a newer base would not have.
+An older 10.0 SDK added for a pin does print "An issue was encountered verifying
+workloads" during a build, since it finds the newer SDK's workload manifests;
+the build itself is unaffected.</p>
+      </article>
+      <p class="edit"><a href="https://github.com/tobiaswadsethdev/hura/blob/main/docs/toolchains.md">Edit this page on GitHub</a></p>
+      <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="git-hosts.html"><span>Previous</span>Git hosts</a><a class="pager-next" href="skills.html"><span>Next</span>Skills</a></nav>
+    </main>
+
+    <aside class="docs-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p><ul><li class="toc-2"><a href="#the-ones-that-ship">The ones that ship</a></li><li class="toc-2"><a href="#your-own">Your own</a></li><li class="toc-3"><a href="#what-an-install-may-do">What an install may do</a></li><li class="toc-3"><a href="#why-your-config-and-not-the-repository">Why your config, and not the repository</a></li><li class="toc-2"><a href="#versions-a-checkout-pins">Versions a checkout pins</a></li><li class="toc-2"><a href="#one-image-per-base-toolchains-and-pins">One image per base, toolchains and pins</a></li><li class="toc-2"><a href="#the-registries-a-toolchain-may-read">The registries a toolchain may read</a></li><li class="toc-2"><a href="#why-the-image-and-not-the-sandbox">Why the image, and not the sandbox</a></li><li class="toc-2"><a href="#what-the-shipped-ones-put-where">What the shipped ones put where</a></li></ul>
+    </aside>
+  </div>
+
+  <footer>
+    <span>hura · Apache-2.0</span>
+    <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+    <a href="./">Docs</a>
+    <a href="../privacy.html">Privacy</a>
+  </footer>
+
+  <dialog class="search" aria-label="Search the docs">
+    <div class="search-field">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false">
+      <kbd>esc</kbd>
+    </div>
+    <ul class="search-results" role="listbox"></ul>
+  </dialog>
+</body>
+</html>

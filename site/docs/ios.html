@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The iPhone app · hura docs</title>
+  <meta name="description" content="The iPhone app: the iPhone app: pairing it with a server, its screens, and a session on the Lock Screen">
+  <meta property="og:title" content="The iPhone app · hura docs">
+  <meta property="og:description" content="The iPhone app: the iPhone app: pairing it with a server, its screens, and a session on the Lock Screen">
+  <meta property="og:image" content="https://gethura.app/images/desktop-ask.png">
+  <meta name="theme-color" content="#0b1711">
+  <link rel="icon" href="../images/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="../images/icon.png" type="image/png">
+  <link rel="apple-touch-icon" href="../images/apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="docs.css">
+  <script>document.documentElement.classList.add("js")</script>
+  <script src="docs.js" defer></script>
+</head>
+<!-- Written by scripts/build-docs.py from docs/ios.md. Change that, not this. -->
+<body class="docs">
+  <div class="aurora" aria-hidden="true"><i></i></div>
+  <header class="nav docs-nav">
+    <div class="docs-brand">
+      <button class="menu-button" type="button" aria-controls="docs-side" aria-expanded="false" aria-label="Contents" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand" href="../"><img src="../images/icon.svg" alt="" width="28" height="28">hura</a>
+      <a class="docs-label" href="./">Docs</a>
+    </div>
+    <button class="search-button" type="button" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <span>Search the docs</span><kbd>⌘K</kbd>
+    </button>
+    <nav>
+      <a href="../">Home</a>
+      <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+      <a class="nav-cta" href="../#download">Download</a>
+    </nav>
+  </header>
+
+  <div class="docs-shell">
+    <aside class="docs-side" id="docs-side">
+      <nav aria-label="Documentation">
+<p class="side-group">Getting started</p><ul><li><a href="./">Overview</a></li><li><a href="install.html">Installing hura</a></li><li><a href="server.html">The server</a></li><li><a href="configuration.html">Configuration</a></li></ul>
+<p class="side-group">Using hura</p><ul><li><a href="desktop.html">The desktop app</a></li><li><a href="ios.html" aria-current="page">The iPhone app</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="tickets.html">Tickets and pull requests</a></li><li><a href="account.html">Your hura cloud account</a></li><li><a href="notifications.html">Notifications on a phone</a></li><li><a href="worktrees.html">Worktree sessions</a></li></ul>
+<p class="side-group">Sandboxes</p><ul><li><a href="policy.html">Policy</a></li><li><a href="git-hosts.html">Git hosts</a></li><li><a href="toolchains.html">Toolchains</a></li><li><a href="skills.html">Skills</a></li><li><a href="mcp.html">MCP servers</a></li><li><a href="sandbox-image.html">The sandbox image</a></li></ul>
+<p class="side-group">Reference</p><ul><li><a href="relay-api.html">The relay's API</a></li><li><a href="cloud.html">hura cloud</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="moon.html">moon</a></li></ul>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <article class="prose">
+<h1>The iPhone app</h1>
+<p>The phone side of hura: the sessions on your servers, their conversations and
+terminals, what is true about each sandbox, your tickets and pull requests, and
+a notification when an agent waits on you. It talks to <code>hurad</code> over the same
+paired, pinned TLS connection the desktop application uses, so it does what
+the desktop does to a session rather than a reduced version of it.</p>
+<p>It has four tabs: <strong>Servers</strong>, <strong>Inbox</strong>, <strong>Account</strong>, and <strong>Search</strong>, which
+iOS 26 draws as a button of its own beside the bar.</p>
+<h2 id="getting-it">Getting it<a class="anchor" href="#getting-it" aria-label="Link to this section">#</a></h2>
+<p>The app is for iPhone, on iOS 18 or newer. It is in testing on TestFlight and
+not yet on the App Store; a new build arrives through TestFlight, and the
+app's About screen says which one you have.</p>
+<p>Servers and sessions need no account. A <a href="account.html">hura cloud account</a> is
+only for trackers: the Inbox tab is empty until you sign in.</p>
+<h2 id="pairing-with-a-server">Pairing with a server<a class="anchor" href="#pairing-with-a-server" aria-label="Link to this section">#</a></h2>
+<p>On the machine running <code>hurad</code>, mint a token whose address the phone can
+reach. Over Tailscale that is the machine's tailnet address or MagicDNS name:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">hurad pair phone --host box.tailnet-name.ts.net</code></pre></div>
+<p>It prints a QR code above the <code>hura://…</code> line. On the Servers tab, the
+scanner button (or <strong>Pair a Server</strong>, with none paired yet) opens the camera;
+point it at the code. The Camera app works too, and opens the link in hura.
+Pasting the line does the same.</p>
+<p>Before anything is sent, the app shows the address, the port and the start of
+the certificate's fingerprint, and asks what to call the server on this phone.
+<strong>Pair</strong> then connects only to a server presenting exactly that certificate,
+sends the token only after it has, and keeps nothing until the server has
+accepted the token. See <a href="server.html#pairing">the server</a> for what a token is
+worth and <code>hurad tokens</code> for the ones a server accepts.</p>
+<p>A swipe on a server in the list removes it from the phone. That deletes the
+token from the phone's Keychain and nothing else: <code>hurad revoke phone</code> on the
+server is what stops the server accepting it.</p>
+<h2 id="the-lock">The lock<a class="anchor" href="#the-lock" aria-label="Link to this section">#</a></h2>
+<p>The app locks whenever it opens or comes back from the background, and
+unlocks with Face ID, or the passcode when Face ID fails. Its content is
+covered whenever it is not in front, so the app switcher shows only the icon.
+A phone with no passcode set has nothing to lock with, and the app does not
+pretend to.</p>
+<h2 id="a-server">A server<a class="anchor" href="#a-server" aria-label="Link to this section">#</a></h2>
+<p>Each server in the list says how it stands: how many sessions are active, how
+many need you, and how many are working, or that it is offline. Tapping it
+opens its sessions, arranged as the desktop's sidebar arranges them:</p>
+<ul>
+<li><strong>Pinned</strong> at the top, then each <strong>project</strong> as a folder with its worktrees
+under it, a project's <strong>groups</strong> first. <strong>Chats</strong> (sessions with no
+project) and sessions that belong to no project the server knows follow.</li>
+<li><strong>Snoozed</strong> and <strong>Settled</strong> are shelves at the foot, folded until opened.</li>
+<li>A field at the top finds a worktree by its title, name, branch or project,
+wherever it is kept.</li>
+</ul>
+<p>Each row shows the session's state as a dot and a word: blue while the agent
+works, amber when it waits on you, with what it waits on in a line under it.
+The row also marks its pull request in the colour of its checks, a session
+that is not sandboxed, and messages waiting to be said to it.</p>
+<p><strong>A swipe or a long press acts on a row.</strong> Swipe right to settle or pin it,
+left to delete it (after asking) or take it out of its group. A long press
+also renames it, snoozes it (for an hour, until this evening, until tomorrow
+morning, or until next week), puts it in a group, and opens its pull request.
+All of this is kept on the server, so the desktop shows the same list; see
+<a href="server.html#pinned-settled-snoozed-and-grouped">the server</a> for what settling
+does to a sandbox.</p>
+<p>Deleting a sandboxed session deletes its sandbox and everything in it that
+has not been pushed. Deleting a <a href="worktrees.html">worktree session</a> deletes its
+worktree and its changes, and keeps a branch that has commits on it.</p>
+<p>The <strong>+</strong> at the top makes a <strong>New Project</strong> (a repository on the server's
+disk, from its <code>repo_roots</code>), a <strong>New Worktree</strong> in one of the projects, or a
+<strong>New Chat</strong>. A project's own <strong>+</strong> starts a worktree in it, and its menu
+makes a group, sets the project's <strong>Defaults for New Worktrees</strong>, or forgets
+it; forgetting leaves its worktrees running and the checkout untouched.</p>
+<p>The <strong>⋯</strong> menu has the server's own screens, and <strong>Reorder</strong>, which gives
+every row a handle to drag, and the projects too:</p>
+<div class="table"><table><tbody><tr><td>Integrations</td><td>MCP servers to start, restart or stop, the secrets they are given, and the skills new sessions get. See <a href="mcp.html">MCP servers</a> and <a href="skills.html">Skills</a>. A phone has no skills of its own to push</td></tr><tr><td>Settings</td><td>the server's name on this phone, <a href="#notifications-and-the-live-activity">notifications</a>, and the server's config file: branch prefix, base branch, agent, credentials, how sessions are named, how many run at once, whether it updates itself, and its Claude accounts (<a href="install.html#installing-the-pieces">Installing hura</a>). <strong>Save</strong> writes the file</td></tr><tr><td>Usage</td><td>the Claude accounts' rate limits and when each resets, what the running worktrees have spent, and each worktree by what it cost</td></tr><tr><td>About</td><td>this app's version, the server's <code>hurad</code> and protocol version, its address and certificate, and updating or restarting it (<a href="install.html#updating-from-the-desktop-or-the-phone">Installing hura</a>)</td></tr></tbody></table></div>
+<p><img src="../images/ios-servers.png" alt="The devbox server&#x27;s screen: its sessions as rows under their projects, docs-search working, relay-tls and price-rounding needing you with what they ask, saved-carts setting up, and release-notes queued next" width="645" height="1402" loading="lazy"></p>
+<h2 id="starting-a-worktree">Starting a worktree<a class="anchor" href="#starting-a-worktree" aria-label="Link to this section">#</a></h2>
+<p>A new worktree starts from a composer, as on the desktop: write what the
+agent should do and send it. Under the box are the agent (<strong>Chat</strong> or
+<strong>Terminal</strong>), the model, and when it <strong>Starts</strong>:</p>
+<ul>
+<li><strong>Now</strong>.</li>
+<li><strong>When one is free</strong>: once fewer sessions are running than the server's
+queue allows.</li>
+<li><strong>At a time</strong>.</li>
+<li><strong>On a schedule</strong>: every day, every weekday, one day each week or every
+hour, at a time on the phone's clock. The server keeps the rule on its own
+clock and shows it back in yours.</li>
+</ul>
+<p>Rows under the composer choose where it runs (a sandbox, or a worktree on the
+server when the server allows them), the base branch, the network policy and
+the name; and below those the toolchains, credentials, skills and MCP servers,
+each only when the server has any. The form opens with the project's defaults,
+and the server's where the project sets none. A name left blank is made by
+the server. <strong>+</strong> in the composer sends photos or files with the first message.</p>
+<p>What is waiting shows under its project, with when it starts; a swipe or a
+long press starts it now or takes it off. See
+<a href="server.html#queued-and-scheduled-sessions">the server</a>.</p>
+<h2 id="a-worktree">A worktree<a class="anchor" href="#a-worktree" aria-label="Link to this section">#</a></h2>
+<p>A session opens on its agent. The tabs along the top are its agent, the other
+conversations of a chat session, and the shells beside it. Which of them exist
+is asked of the sandbox, so one opened or closed on the desktop shows here.</p>
+<p>The <strong>⋯</strong> menu (<strong>Worktree</strong>) switches tab, opens a <strong>New Conversation</strong> (or a
+<strong>New Agent</strong>, when the agent has been stopped) or a <strong>New Shell</strong>, runs one of
+the project's <strong>Scripts</strong>, closes the tab in front, and opens <strong>Details</strong>:
+its state, branch and base, project, agent, policy, toolchains, credentials,
+task, and why it failed or what it waits on. Scripts are a name and a command,
+each run in a shell of its own; they are kept on this phone.</p>
+<h3 id="a-conversation">A conversation<a class="anchor" href="#a-conversation" aria-label="Link to this section">#</a></h3>
+<p>The phone draws a chat session as the desktop does: your messages, the agent's
+replies, a card for each tool call, and a card for whatever it waits on you
+for. A permission request is answered with <strong>Allow</strong>, <strong>Allow, and don't ask
+again</strong>, or <strong>Decline</strong> with a word on what to do instead; a plan is approved
+or sent back; a question is answered from the composer. See
+<a href="desktop.html#talking-to-the-agent">the desktop app</a> for how these behave.</p>
+<p>The composer:</p>
+<ul>
+<li><strong>/</strong> lists the session's slash commands, with what each takes and does.
+<code>/btw</code> asks a question on the side, in a sheet over the conversation, without
+interrupting the turn.</li>
+<li>A message that starts with <strong>!</strong> is a command run in the working copy;
+Claude reads what it printed with your next message.</li>
+<li><strong>+</strong> attaches photos from the library or files from Files. A photo goes as
+a JPEG of at most 2048 pixels on its long side. The same menu has <strong>Put
+Aside</strong>, which keeps what is written for later and empties the box, and
+<strong>Send Later</strong>.</li>
+<li><strong>Send Later</strong> turns the send button into a clock: the message is said at
+the time you pick, once or on a repeating rule, or when the turn running then
+ends. The server keeps it.</li>
+<li>While a turn runs, send waits for it to end. A long press on send offers
+<strong>Send Now</strong>, which stops the turn and says it at once. With nothing written,
+the button stops the agent.</li>
+<li>The pills under the box are the model and effort, and the permission mode.
+The ring is how full the context is; a tap shows it, with the account's
+limits.</li>
+</ul>
+<p>A long press on one of your messages copies it, or <strong>Edit from Here</strong> says it
+again, differently, in a new conversation forked from just before it. A file a tool call produced can be
+downloaded to the share sheet, where Save to Files, Photos and AirDrop are.</p>
+<p><img src="../images/ios-relay.png" alt="The relay-tls chat under its glass header, asking to edit relay/src/tls.ts with its diff and Allow and Decline, below two messages queued for later" width="645" height="1402" loading="lazy"></p>
+<h3 id="a-terminal">A terminal<a class="anchor" href="#a-terminal" aria-label="Link to this section">#</a></h3>
+<p>A terminal session's agent, and any shell, is a terminal, with a key bar over
+the keyboard: the arrows, esc, ctrl, alt, tab, clear, and <code>~ | / -</code>. A long
+press selects text with the magnifier and handles, a swipe scrolls tmux's
+history, and typing or <strong>Latest</strong> goes back to the live screen. A pinch
+changes the size of the text.</p>
+<h2 id="files-git-and-policy">Files, git and policy<a class="anchor" href="#files-git-and-policy" aria-label="Link to this section">#</a></h2>
+<p><strong>Files, Git and Policy</strong>, the button beside the ⋯ menu, opens the
+worktree's dock: the desktop's, as one screen with a pane for each.</p>
+<div class="table"><table><tbody><tr><td>Files</td><td>the working copy, read-only. Images are shown and zoom. A file, a folder (as a zip), or a path typed anywhere in the sandbox can be taken out to the share sheet</td></tr><tr><td>Git</td><td>what is staged and what is not, each file's diff, commit, push and pull. Tapping a line of a diff adds a review remark; <strong>Send Review to the Agent</strong> sends them all as one message</td></tr><tr><td>Events</td><td>what the sandbox reached and was refused, grouped by endpoint: allow the host or only some paths, or block it. See <a href="policy.html#acting-on-a-denial">Policy</a></td></tr><tr><td>Policy</td><td>the sandbox's rules, to remove one</td></tr><tr><td>Ports</td><td>what the sandbox listens on, and its processes, to preview or stop</td></tr><tr><td>Facts</td><td>the task, the repository and branch, what it was given, and what it has spent</td></tr></tbody></table></div>
+<p>A worktree session has no events, policy or ports, because nothing sits
+between it and the network.</p>
+<p><strong>A preview opens in Safari.</strong> <strong>Preview</strong> on a port asks the server to share
+it at an address of its own, behind a private link, and Safari opens that; it
+warns about the certificate the first time, which is the one the phone pairs
+with. A long press opens it in hura instead, tunnelled to the sandbox over the
+paired connection. See <a href="server.html#shared-previews">the server</a>.</p>
+<h2 id="notifications-and-the-live-activity">Notifications and the Live Activity<a class="anchor" href="#notifications-and-the-live-activity" aria-label="Link to this section">#</a></h2>
+<p>Notifications are per server: turn them on in the server's Settings, under
+<strong>Notifications</strong>, where each kind can also be turned off and a test sent.
+The kinds are Claude needing input or permission, Claude finishing a turn, a
+session failing, and the Live Activity. The text is encrypted on the server
+and opened on the phone; Apple and the relay see only which kind it is.</p>
+<p>A permission request arrives with <strong>Allow</strong> and <strong>Deny</strong>. Allow runs something
+on the server, so it needs the phone unlocked; Deny does not. Either answers
+that one request, and says so if it was already answered elsewhere. Tapping a
+notification opens its session.</p>
+<p><strong>One Live Activity covers every session</strong> on every server the phone has
+notifications from, on the Lock Screen and in the Dynamic Island: how many
+agents are active and how many need you, over a row for each, the ones
+waiting on you first. The row waiting on a permission carries Allow and Deny
+under the same rules. The same activity shows, smaller and without buttons, on
+CarPlay's dashboard and in the Apple Watch's Smart Stack. A tap opens the
+first session waiting on you, or the first session when none is. The activity is started and updated by pushes,
+so the app does not have to be running.</p>
+<p><a href="notifications.html">Notifications on a phone</a> covers the server's side: what notifies,
+when, and how the text is encrypted.</p>
+<h2 id="inbox">Inbox<a class="anchor" href="#inbox" aria-label="Link to this section">#</a></h2>
+<p><img src="../images/ios-inbox.png" alt="The Inbox&#x27;s pull requests: two waiting on your review, two of yours, one with changes asked for, and everyone else&#x27;s, each with its author, checks and comments" width="645" height="1402" loading="lazy"></p>
+<p>Your tickets and pull requests from GitHub, Azure DevOps, Jira and Fizzy, kept
+in your hura cloud account and the same on every device signed in to it.
+<strong>Tickets</strong> and <strong>Pull Requests</strong> are a switch at the top; the tab's badge
+counts the tickets assigned to you and the reviews asked of you that you have
+not yet seen there. A Jira or Fizzy ticket opens in full, to change its status
+and fields and comment; a pull request opens with its checks,
+reviewers, conversation and files, to reply and review. Either starts a
+worktree. The <strong>Trackers</strong> button adds and edits trackers, and turns on being
+told when they change, whether or not the app is open.</p>
+<p>All of it is in <a href="tickets.html">Tickets and pull requests</a>. A link to a ticket or pull request
+one of your trackers reads opens in the app, from anywhere in it.</p>
+<h2 id="search">Search<a class="anchor" href="#search" aria-label="Link to this section">#</a></h2>
+<p>Every conversation this phone has seen, including ended ones and those of
+deleted sessions: words in what was said, <code>file:auth.rs</code> for the tool calls
+that touched a file, <code>tool:Bash</code> for one tool, and <code>"two words"</code> for a phrase.
+A result opens its conversation at the message, or, when the conversation is
+gone, what the phone kept of it.</p>
+<p>The copy searched is the phone's own, kept out of backups and caught up from
+the server as each turn ends.</p>
+<h2 id="account-and-settings">Account and settings<a class="anchor" href="#account-and-settings" aria-label="Link to this section">#</a></h2>
+<p>The Account tab signs in to hura cloud, with an emailed code or with Apple,
+and shows the plan, the devices signed in, and buying, exporting and deleting.
+See <a href="account.html">Your hura cloud account</a>.</p>
+<p>Its settings button holds what is this phone's alone:</p>
+<div class="table"><table><tbody><tr><td>Appearance</td><td>System, Light or Dark. A conversation and a terminal follow it</td></tr><tr><td>Keep Terminals Dark</td><td>for programs drawn for a dark terminal, when the app is light</td></tr><tr><td>Hide Whitespace Changes</td><td>diffs show lines that differ only in leading or trailing whitespace as unchanged</td></tr></tbody></table></div>
+      </article>
+      <p class="edit"><a href="https://github.com/tobiaswadsethdev/hura/blob/main/docs/ios.md">Edit this page on GitHub</a></p>
+      <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="desktop.html"><span>Previous</span>The desktop app</a><a class="pager-next" href="shortcuts.html"><span>Next</span>Keyboard shortcuts</a></nav>
+    </main>
+
+    <aside class="docs-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p><ul><li class="toc-2"><a href="#getting-it">Getting it</a></li><li class="toc-2"><a href="#pairing-with-a-server">Pairing with a server</a></li><li class="toc-2"><a href="#the-lock">The lock</a></li><li class="toc-2"><a href="#a-server">A server</a></li><li class="toc-2"><a href="#starting-a-worktree">Starting a worktree</a></li><li class="toc-2"><a href="#a-worktree">A worktree</a></li><li class="toc-3"><a href="#a-conversation">A conversation</a></li><li class="toc-3"><a href="#a-terminal">A terminal</a></li><li class="toc-2"><a href="#files-git-and-policy">Files, git and policy</a></li><li class="toc-2"><a href="#notifications-and-the-live-activity">Notifications and the Live Activity</a></li><li class="toc-2"><a href="#inbox">Inbox</a></li><li class="toc-2"><a href="#search">Search</a></li><li class="toc-2"><a href="#account-and-settings">Account and settings</a></li></ul>
+    </aside>
+  </div>
+
+  <footer>
+    <span>hura · Apache-2.0</span>
+    <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+    <a href="./">Docs</a>
+    <a href="../privacy.html">Privacy</a>
+  </footer>
+
+  <dialog class="search" aria-label="Search the docs">
+    <div class="search-field">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false">
+      <kbd>esc</kbd>
+    </div>
+    <ul class="search-results" role="listbox"></ul>
+  </dialog>
+</body>
+</html>

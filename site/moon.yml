@@ -1,0 +1,18 @@
+$schema: '../.moon/cache/schemas/project.json'
+
+# gethura.app. No build step: the directory is served as it is. The docs
+# section, docs/, is docs/*.md rendered by scripts/build-docs.py and committed;
+# `docs` fails when they have drifted apart. See README.md.
+layer: 'application'
+
+tasks:
+  docs:
+    command: 'python3 scripts/build-docs.py --check'
+    options:
+      runFromWorkspaceRoot: true
+    inputs:
+      - '/docs/*.md'
+      - '/docs/images/*'
+      - 'images/*'
+      - '/scripts/build-docs.py'
+      - 'docs/**/*'

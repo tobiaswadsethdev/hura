@@ -14,14 +14,17 @@ worktrees = true
 ```
 
 Then the create form, on the desktop and on the phone, has a choice of where
-the session runs, and `hurad new --worktree --repo ~/dev/thing` makes one from
-the command line.
+the session runs, **Sandbox** or **Worktree** (*Where it runs* under the box on
+the desktop, *Runs in* on the phone), for any worktree in a project; a chat
+with no project is always a sandbox. A project can make either its default,
+with **Runs in** under its defaults on the settings screen. `hurad new
+--worktree --repo ~/dev/thing` makes one from the command line.
 
 ## What you give up
 
 A worktree session runs **with the server's own rights**, and the apps say so
-wherever one appears: a shield with a slash through it on the desktop, an
-orange one on the phone.
+wherever one appears: a shield with a slash through it, in the warning colour,
+on its row and in its facts, on the desktop and on the phone.
 
 * **No policy.** The agent reaches whatever the server's network reaches.
   There are no events and no policy pane, because nothing is deciding anything.
@@ -55,6 +58,11 @@ run Claude Code as anyway.
   under `$XDG_STATE_HOME/hura/agent-host` the first time, paired with the
   server's Claude Code. Each chat host listens on a port of its own, from
   47800 up.
+* **A settled one sleeps.** Where a settled sandbox session is stopped, a
+  settled worktree session whose agent has been neither working nor waiting
+  for three minutes has its agent and shells ended, and the worktree is left
+  as it is. Both apps mark it with a moon. Opening its terminal or chat starts
+  the agent again, resumed.
 * **Removing** one stops its tmux sessions and removes the worktree. Its
   branch is deleted only when there is nothing on it; a branch carrying
   commits is left in the checkout.

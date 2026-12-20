@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The sandbox image, and the agent inside it · hura docs</title>
+  <meta name="description" content="The sandbox image, and the agent inside it: what the image bakes in, and why the agent runs in auto mode">
+  <meta property="og:title" content="The sandbox image, and the agent inside it · hura docs">
+  <meta property="og:description" content="The sandbox image, and the agent inside it: what the image bakes in, and why the agent runs in auto mode">
+  <meta property="og:image" content="https://gethura.app/images/desktop-ask.png">
+  <meta name="theme-color" content="#0b1711">
+  <link rel="icon" href="../images/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="../images/icon.png" type="image/png">
+  <link rel="apple-touch-icon" href="../images/apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="docs.css">
+  <script>document.documentElement.classList.add("js")</script>
+  <script src="docs.js" defer></script>
+</head>
+<!-- Written by scripts/build-docs.py from docs/sandbox-image.md. Change that, not this. -->
+<body class="docs">
+  <div class="aurora" aria-hidden="true"><i></i></div>
+  <header class="nav docs-nav">
+    <div class="docs-brand">
+      <button class="menu-button" type="button" aria-controls="docs-side" aria-expanded="false" aria-label="Contents" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand" href="../"><img src="../images/icon.svg" alt="" width="28" height="28">hura</a>
+      <a class="docs-label" href="./">Docs</a>
+    </div>
+    <button class="search-button" type="button" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <span>Search the docs</span><kbd>⌘K</kbd>
+    </button>
+    <nav>
+      <a href="../">Home</a>
+      <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+      <a class="nav-cta" href="../#download">Download</a>
+    </nav>
+  </header>
+
+  <div class="docs-shell">
+    <aside class="docs-side" id="docs-side">
+      <nav aria-label="Documentation">
+<p class="side-group">Getting started</p><ul><li><a href="./">Overview</a></li><li><a href="install.html">Installing hura</a></li><li><a href="server.html">The server</a></li><li><a href="configuration.html">Configuration</a></li></ul>
+<p class="side-group">Using hura</p><ul><li><a href="desktop.html">The desktop app</a></li><li><a href="ios.html">The iPhone app</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="tickets.html">Tickets and pull requests</a></li><li><a href="account.html">Your hura cloud account</a></li><li><a href="notifications.html">Notifications on a phone</a></li><li><a href="worktrees.html">Worktree sessions</a></li></ul>
+<p class="side-group">Sandboxes</p><ul><li><a href="policy.html">Policy</a></li><li><a href="git-hosts.html">Git hosts</a></li><li><a href="toolchains.html">Toolchains</a></li><li><a href="skills.html">Skills</a></li><li><a href="mcp.html">MCP servers</a></li><li><a href="sandbox-image.html" aria-current="page">The sandbox image</a></li></ul>
+<p class="side-group">Reference</p><ul><li><a href="relay-api.html">The relay's API</a></li><li><a href="cloud.html">hura cloud</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="moon.html">moon</a></li></ul>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <article class="prose">
+<h1>The sandbox image, and the agent inside it</h1>
+<p>Each agent runs under a tmux session <em>inside</em> its own sandbox, so it keeps
+working whether or not anything is attached to it.</p>
+<h2 id="what-it-is-built-on">What it is built on<a class="anchor" href="#what-it-is-built-on" aria-label="Link to this section">#</a></h2>
+<p><code>hura-sandbox:latest</code> is <code>FROM sbx/shell-docker-image</code>, Docker's image for a
+sandbox with a shell in it: Ubuntu 26.04 with git, node, python, uv, gh and socat, and
+a Docker Engine of its own. The workload runs as the image's <code>agent</code> user (UID
+1000, <code>HOME=/home/agent</code>), who has <code>sudo</code>. The boundary is the microVM around
+the sandbox, not the file permissions inside it. Up to Docker Sandboxes v0.51
+the same image was <code>docker/sandbox-templates:shell-docker</code>, which Docker no
+longer refreshes. <code>hurad image build</code> builds with <code>--pull</code>, so a rebuild picks
+up Docker's latest build of it.</p>
+<p>hura adds tmux, <code>less</code>, <code>jq</code> and <code>ripgrep</code>, Claude Code at a pinned version,
+<code>hura-status</code> and <code>hura-usage</code>, <code>hura-agent</code> with the Agent SDK beside it, a
+stand-in <code>az</code>, fonts, and Claude Code's settings in
+<code>/home/agent/.claude/settings.json</code> and <code>/home/agent/.claude.json</code>. It makes
+<code>/sandbox</code> and gives it to <code>agent</code>; everything hura puts in a session is under
+it, with the clone at <code>/sandbox/repo</code>. The whole image is 718 MB, where the one
+it replaces was 5.2 GB. It is called <code>hura-sandbox</code> rather than the old
+<code>hura-base</code> so that an image built for OpenShell cannot be taken for it, though
+its recipe is still in <code>hurad/images/hura-base/</code>.</p>
+<p>It has to stay a <code>FROM</code>. The base's labels carry over to the image, and two
+of them, <code>com.docker.sandboxes.flavor=shell-docker</code> and
+<code>com.docker.sandboxes.start-docker=true</code>, are what make the runtime start the
+Docker Engine inside it. A copy of the base's contents would lose them.</p>
+<p>The sandbox runtime cannot build an image, so <code>hurad image build</code> builds it with
+Docker and then hands it over: <code>docker save</code> into <code>sbx template load</code>, since a
+sandbox is made from the runtime's own store. On a 5 GB image that measured
+about 23 seconds to save and 3.5 to load. The image counts as ready only when
+the runtime holds the same image id Docker built, and is loaded again
+otherwise, so a rebuild cannot leave sessions starting from the previous one. A
+create builds or loads it when it has to. <code>hurad doctor</code> checks both halves:
+<code>image</code> for what Docker built, <code>templates</code> for what the runtime holds.</p>
+<h2 id="published-images">Published images<a class="anchor" href="#published-images" aria-label="Link to this section">#</a></h2>
+<p>The base is also built every night from <code>main</code>, by
+<code>.github/workflows/image.yml</code>, and published as
+<code>ghcr.io/tobiaswadsethdev/hura-sandbox:latest</code>, for amd64 and arm64. Nightly
+because what goes into it moves without a commit here: Claude Code releases
+most days, and Docker's template on its own schedule. Every run builds from
+nothing cached and resolves the newest of each. Images with toolchains are not
+published: each machine builds the ones its sessions ask for, on this base, from
+definitions that may be its own (see <a href="toolchains.html">Toolchains</a>).</p>
+<p>A create that finds the base missing pulls it from there, which takes as long as
+the download rather than as long as every install in it, and builds it here only
+when the pull fails. <code>hurad image pull</code> fetches the newest on demand, which is
+also the quick way to a newer agent. <code>hurad image build</code> still builds from the
+binary's own Dockerfile, which is what to run after changing it, and
+<code>image_registry = ""</code> in the config file turns pulling off altogether.</p>
+<p>While <code>auto_update</code> is on, <code>hurad serve</code> keeps the images it has current. Every
+six hours, starting five minutes after it starts, it pulls the base again (a
+pull that finds nothing new takes under a second) and puts a newer build in its
+place, loaded into the sandbox runtime. A build made here after the published
+one, by <code>hurad image build</code> from a checkout being worked on, is left alone until
+a newer one is published, and so is one the published build would be a step
+back from. Every image with toolchains built on the base it replaced is then
+built again on the new one, quietly and outside the lock a create takes, so the
+next session wanting the same toolchains does not wait for it, and the old ones
+are removed from Docker and from the sandbox runtime. Then every build of a hura
+image that has lost its tag and that no container uses is removed: they are
+several gigabytes each. <code>hurad image refresh</code> does the same by hand. Sessions
+already running keep the sandbox they were made from; a new one starts on the
+new build.</p>
+<p>The workflow builds from what <code>hurad image context</code> writes, the Dockerfile and
+every file it copies, so the published base is byte for byte the one this
+binary would build.</p>
+<h2 id="claude-codes-settings">Claude Code's settings<a class="anchor" href="#claude-codes-settings" aria-label="Link to this section">#</a></h2>
+<p>The image bakes a <code>settings.json</code> for the agent, because a fresh sandbox has a
+fresh <code>HOME</code> and an agent that has to be configured on arrival is an agent that
+stops to ask:</p>
+<div class="table"><table><tbody><tr><td><code>model</code></td><td><code>opus[1m]</code> -- an alias, so it follows the newest Opus and keeps the million-token context</td></tr><tr><td><code>permissions.defaultMode</code></td><td><code>auto</code>, so the agent handles its own permission prompts</td></tr><tr><td><code>attribution</code></td><td><code>commit</code> and <code>pr</code> both empty, so nothing is stamped -- an empty string is what silences it, where an absent key means the default trailer</td></tr><tr><td><code>copyOnSelect</code></td><td>off. Not a <code>settings.json</code> key -- it lives in the global <code>.claude.json</code> the image also writes, and defaults to on; selecting text to read it should not take the clipboard of a terminal you are borrowing</td></tr><tr><td><code>env</code></td><td>the auto-updater, non-essential traffic and the plugin marketplace, all off</td></tr><tr><td><code>hooks</code></td><td>the status reporter, so the state column has something to read</td></tr></tbody></table></div>
+<p><strong>The reasoning effort is yours.</strong> The image's settings say nothing about
+effort, so the seeder copies the server user's own default in when a sandbox is
+made: <code>effortLevel</code>, and each model's <code>modelSettings.&lt;model&gt;.effortLevel</code>, from
+<code>$CLAUDE_CONFIG_DIR/settings.json</code>, else <code>~/.claude/settings.json</code>, which is
+where <code>/effort</code> writes them. Nothing else from that file is copied, since its
+hooks, permissions and plugins describe another machine. It is a copy, like the
+skills: a later <code>/effort</code> on the host is the next session's default, and a
+choice made in the session wins, as it would on the host. <code>max</code> is left out,
+because Claude Code does not keep it in a settings file either. A file that
+cannot be read is a warning at create time and the model's own default. A
+worktree session needs none of this, since its agent reads that file itself.</p>
+<p><code>.claude.json</code> also marks onboarding as done and trusts <code>/sandbox</code> and
+<code>/sandbox/repo</code>, so a session does not open on the theme picker and then the
+"do you trust this folder?" prompt.</p>
+<p><strong>Auto mode</strong> is Claude Code's own middle setting: it judges each tool call and
+executes what it considers safe, rather than stopping for every edit
+(<code>acceptEdits</code> stops for everything that is not one) or not asking at all
+(<code>bypassPermissions</code>). Claude Code's own advice is to use it "only in isolated
+environments", which is the one thing hura can actually promise -- and it is the
+whole reason to run several agents at once, since an agent that stops on the
+first edit is an agent you are still babysitting. <code>Shift+Tab</code> inside a session
+changes it, and <code>/model</code> changes the model, for that session.</p>
+<p>The three environment variables are all there because the sandbox <em>denies</em> the
+traffic behind them, and a denial with nothing worth investigating behind it is
+noise in the events pane. With them set, a session that clones, edits and answers
+produces a feed with no denials in it at all.</p>
+<p><strong><code>ANTHROPIC_API_KEY</code> is taken away.</strong> The sandbox runtime sets it to a sentinel
+(<code>proxy-managed</code>) in every exec, for an Anthropic integration of its own that
+hura does not use. Claude Code seeing it stops on a "Detected a custom API key"
+prompt, and would prefer it to the session's own credential. So the agent's
+start scripts unset it, and <code>/etc/tmux.conf</code> has <code>set-environment -gu ANTHROPIC_API_KEY</code>, since a tmux server keeps the environment of whichever exec
+started it.</p>
+<p><strong><code>[::1]</code> is added to <code>NO_PROXY</code>.</strong> The runtime's <code>NO_PROXY</code> and <code>no_proxy</code>
+list the IPv6 loopback bare, as <code>::1</code>, and .NET's <code>HttpClient</code> only leaves
+<code>http://[::1]:&lt;port&gt;</code> alone when the entry is bracketed. Measured: an ASP.NET
+app that renders its pages through a node process of its own, listening on
+<code>::1</code>, sent those calls to the proxy, which refused them, so every page was a
+500 and the events feed showed <code>[::1]:&lt;port&gt;</code> denied. No rule can open it,
+since the proxy would connect to its own machine's loopback rather than the
+sandbox's. So everything that can start the tmux server (the agent's start
+scripts, a new shell, the attach fallback) appends <code>[::1]</code> to both first,
+where they are set and do not already have it. A shell opened with <code>sbx exec</code>
+outside tmux still has the runtime's list.</p>
+<p><strong>The image's <code>ENV</code> reaches an exec now.</strong> OpenShell stripped it, which is why
+the locale (<code>LANG</code>, <code>LC_ALL</code>) and <code>COLORTERM</code> are also said in <code>/etc/tmux.conf</code>
+and in the script <code>hurad attach</code> runs. The sandbox runtime passes it through,
+and those copies stay so that nothing depends on which one ran.</p>
+<h2 id="the-agents-version">The agent's version<a class="anchor" href="#the-agents-version" aria-label="Link to this section">#</a></h2>
+<p><code>hurad image build</code> installs the newest Claude Code release, because the
+template has none and the agent should not be the one picking its version: a
+session under <code>feature-work</code> cannot reach the download service, and a
+self-update would leave each session on whatever it found that day. The version
+is resolved on the host and passed in as a build arg, so a rebuild really does
+fetch what is newest instead of being answered from a cached layer, and the
+download is checked against the release manifest's SHA-256. <code>hurad doctor</code>
+reports what the built image carries and warns when a newer release is out.</p>
+<p>The Dockerfile's <code>CLAUDE_VERSION</code> build arg pins a specific one, building from a
+checkout:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">docker build --build-arg CLAUDE_VERSION=2.1.293 -t hura-sandbox:latest hurad/images/hura-base</code></pre></div>
+<p>The next create sees that the runtime does not hold that image and loads it.
+(<code>hurad image build</code> would build the newest again.) That has been needed once
+already: Claude Code
+2.1.294 was released before an Agent SDK release paired with it, and the build
+refuses a Claude Code that no SDK release names (see below).</p>
+<h2 id="the-chat-agents-host">The chat agent's host<a class="anchor" href="#the-chat-agents-host" aria-label="Link to this section">#</a></h2>
+<p>A chat session's agent is not a terminal, and the image carries what runs it:
+<code>hura-agent</code>, in <code>/usr/local/lib/hura-agent</code> beside the Agent SDK, with a link
+on <code>PATH</code>. The seeder starts it in the agent's tmux session where a terminal
+session gets <code>claude</code>, and it runs Claude Code through the SDK with
+<code>pathToClaudeCodeExecutable</code> set to the image's own <code>/usr/local/bin/claude</code>, the
+same binary a terminal session runs, under the same rules.</p>
+<p>The SDK release is chosen by the Claude Code version the image installs: every
+release names the one it was made with in its <code>claudeCodeVersion</code>, and the two
+speak a control protocol to each other. Its own copy of Claude Code, an optional
+dependency, is not installed. Like <code>claude</code>, it is owned by root.</p>
+<p><strong>The host a sandbox runs is <code>hurad</code>'s, not the image's.</strong> When <code>hurad</code> makes a
+chat session it writes the host it was built with into
+<code>/sandbox/.hura/host/hura-agent.mjs</code>, beside a <code>node_modules</code> link to the
+image's SDK, and that is the one the seeder starts. An image is replaced on its
+own schedule, and a host that is older than the <code>hurad</code> driving it ignores what
+it does not know: a session asked for on Sonnet went to a host from before the
+choice and ran on the image's default model. The image's copy is still there,
+for a sandbox made before hosts were placed and for an older <code>hurad</code>, which
+runs it. Whether the placed one or the image's runs is decided by the shell each
+time it starts, so either kind of sandbox starts again after a restart.</p>
+<p>The image is labelled <code>hura.chat</code>, which is what lets the first chat session on
+an older image rebuild it rather than wait for a host that is not there, and what
+<code>hurad doctor</code> checks. It is also labelled <code>hura.chat-host</code> with the revision of
+the host it carries (revision 1 is files, read receipts and subagents). A chat
+session on an image below the revision <code>hurad</code> needs pulls or rebuilds it the
+same way. Since the host comes from <code>hurad</code>, the revision is raised when the
+host needs something new of the image (a newer Agent SDK, a tool it runs), not
+for every change to the host. A session already made keeps the host its sandbox
+was made with.</p>
+<p>Three things measured against Claude Code 2.1.289 rather than read in the SDK's
+types. Turn state (idle, running, waiting on you) is only sent when
+<code>CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS</code> is set, which the host sets. The
+rate-limit windows arrive in a <code>rate_limit_event</code> under <code>unifiedWindows</code>, as
+fractions, with the documented <code>utilization</code> absent. And <code>hura-status</code> stands
+aside when <code>HURA_CHAT</code> is set, because the hooks in <code>settings.json</code> still fire
+under the SDK and would otherwise write over the host's own, better informed
+status.</p>
+<h2 id="fonts">Fonts<a class="anchor" href="#fonts" aria-label="Link to this section">#</a></h2>
+<p>The template has no fonts and no fontconfig, so a headless browser an agent
+starts to check a web UI renders pages with no text at all (measured: every
+screenshot blank). The image installs fontconfig with DejaVu, which covers most
+scripts, and Liberation, which is metric-compatible with Arial, Times and
+Courier so text takes the room a page was laid out for. A browser that bundles
+its own fontconfig, like the serverless Chromium builds on npm that start here
+without any system libraries, still reads <code>/etc/fonts/fonts.conf</code>, so it finds
+them too. Playwright's own Chromium needs more system libraries than the base
+has; the <code>playwright</code> toolchain adds them (see <a href="toolchains.html">Toolchains</a>).</p>
+<h2 id="the-stand-in-az">The stand-in <code>az</code><a class="anchor" href="#the-stand-in-az" aria-label="Link to this section">#</a></h2>
+<p><code>/usr/local/bin/az</code> is not the Azure CLI, and a sandbox has no Azure login. It
+answers <code>az account get-access-token</code>, and nothing else, so that
+Azure.Identity's <code>AzureCliCredential</code> -- how code written for a laptop reaches
+Key Vault or Storage -- works unchanged. What it prints in place of a token is
+the placeholder a session's <code>azure-cli</code> credential put in
+<code>HURA_AZURE_TOKEN_&lt;resource&gt;</code> for the resource asked about; the runtime's proxy
+swaps it for a token the host's own <code>az</code> minted, on requests to that
+resource's hosts only. A resource the credential does not list is refused,
+saying which, rather than answered with another resource's placeholder. Any
+other <code>az</code> command says the CLI is not here. <a href="configuration.html#azure-azure-cli">Configuration</a>
+has the credential's side.</p>
+<p>The image is labelled <code>hura.azure</code> for it, the way it is labelled <code>hura.chat</code>:
+the first session with an <code>azure-cli</code> credential on an older image rebuilds or
+pulls it.</p>
+<h2 id="docker-inside-a-session">Docker inside a session<a class="anchor" href="#docker-inside-a-session" aria-label="Link to this section">#</a></h2>
+<p>The template's Docker Engine runs in the sandbox, so an agent can build and run
+containers: <code>docker run hello-world</code> and a Compose v5 project both worked in a
+session, once the registries were open (<code>hurad policy &lt;name&gt; --widen</code> opens
+Docker Hub with npm and PyPI, read-only). The inner engine's own traffic goes
+through the sandbox's proxy and policy like everything else, by name (the
+engine has the proxy configured), so a registry's paths can be ruled and a
+login swapped in: a <code>docker-registry</code> credential is how a session pulls from a
+private registry (see <a href="configuration.html#a-private-container-registry-docker-registry">Configuration</a>).</p>
+<p>Containers it starts do not get the proxy variables the sandbox has. Their
+traffic is still proxied, transparently, and held to the same rules, but a host
+that has method and path rules (the git hosts under <code>feature-work</code>, for one)
+is only reachable through the proxy by name. A container that needs one wants
+<code>-e HTTPS_PROXY=http://gateway.docker.internal:3128</code>, and to trust the proxy's
+CA certificate, which the sandbox keeps at
+<code>/usr/local/share/ca-certificates/proxy-ca.crt</code>.</p>
+<h2 id="the-sandbox-stays-up">The sandbox stays up<a class="anchor" href="#the-sandbox-stays-up" aria-label="Link to this section">#</a></h2>
+<p>A sandbox stops itself 30 seconds after its last exec unless it is detached.
+hura detaches every session's sandbox when it creates it, so an agent working
+with nothing attached is not stopped under it.</p>
+<h2 id="toolchains">Toolchains<a class="anchor" href="#toolchains" aria-label="Link to this section">#</a></h2>
+<p>The image above is the <em>base</em>, and what a session with no toolchain runs. A
+session that has to compile something runs an image built from it
+(<code>hura-sandbox:dotnet-rust-3f2a9c1e04b7</code>) by layering the toolchains onto this
+one, so Docker shares the layers underneath and a Rust session does not carry
+the .NET SDK.</p>
+<p>A toolchain is installed here for the reason Claude Code's version is: no
+policy template lets a sandbox reach a download host, so the agent could not do
+it from inside, and widening the policy far enough that it could would defeat
+the point. <a href="toolchains.html">Toolchains</a> is the whole story: what a definition
+is, the versions a checkout pins, the registries each toolchain opens, and how
+to write your own.</p>
+<h2 id="the-status-line-and-why-the-image-has-one">The status line, and why the image has one<a class="anchor" href="#the-status-line-and-why-the-image-has-one" aria-label="Link to this section">#</a></h2>
+<p>For a terminal agent; a chat agent has no status line, and its host writes the
+same file from what the SDK reports.</p>
+<p>Claude Code hands out what it knows about cost and rate limits in exactly one
+place: the <code>statusLine</code> command it invokes on every render, with a JSON payload
+on stdin. There is no file it keeps them in and no endpoint to ask.</p>
+<p>So the image bakes in <code>hura-usage</code> and points <code>statusLine</code> at it. It writes the
+payload to <code>/sandbox/.hura/usage.json</code>, where the same poll that reads the hook
+file picks it up, and prints the line the agent shows:</p>
+<div class="code"><pre><code>  Opus 5 (1M context)  $0.07  5h 32%  ctx 2%</code></pre></div>
+<p>The whole payload is kept rather than a selection of fields, because the shape
+belongs to Claude Code and grows -- and the reader takes what it recognises, so
+an older agent shows less rather than nothing. Two things worth knowing, both
+measured rather than assumed: <code>rate_limits</code> only appears once the agent has
+actually called the API, so a session sitting at a login prompt has none; and
+<code>resets_at</code> is epoch seconds, where the obvious reading of the changelog is an
+ISO instant.</p>
+      </article>
+      <p class="edit"><a href="https://github.com/tobiaswadsethdev/hura/blob/main/docs/sandbox-image.md">Edit this page on GitHub</a></p>
+      <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="mcp.html"><span>Previous</span>MCP servers</a><a class="pager-next" href="relay-api.html"><span>Next</span>The relay's API</a></nav>
+    </main>
+
+    <aside class="docs-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p><ul><li class="toc-2"><a href="#what-it-is-built-on">What it is built on</a></li><li class="toc-2"><a href="#published-images">Published images</a></li><li class="toc-2"><a href="#claude-codes-settings">Claude Code's settings</a></li><li class="toc-2"><a href="#the-agents-version">The agent's version</a></li><li class="toc-2"><a href="#the-chat-agents-host">The chat agent's host</a></li><li class="toc-2"><a href="#fonts">Fonts</a></li><li class="toc-2"><a href="#the-stand-in-az">The stand-in <code>az</code></a></li><li class="toc-2"><a href="#docker-inside-a-session">Docker inside a session</a></li><li class="toc-2"><a href="#the-sandbox-stays-up">The sandbox stays up</a></li><li class="toc-2"><a href="#toolchains">Toolchains</a></li><li class="toc-2"><a href="#the-status-line-and-why-the-image-has-one">The status line, and why the image has one</a></li></ul>
+    </aside>
+  </div>
+
+  <footer>
+    <span>hura · Apache-2.0</span>
+    <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+    <a href="./">Docs</a>
+    <a href="../privacy.html">Privacy</a>
+  </footer>
+
+  <dialog class="search" aria-label="Search the docs">
+    <div class="search-field">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false">
+      <kbd>esc</kbd>
+    </div>
+    <ul class="search-results" role="listbox"></ul>
+  </dialog>
+</body>
+</html>

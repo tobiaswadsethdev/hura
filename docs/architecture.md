@@ -28,7 +28,7 @@ A tour of the code, for anyone about to change some of it: this is the map.
                     |     Backend (a trait)     |   where a session runs
                     +-------------+-------------+
                                   |
-                              Sandboxed
+                              Sandboxed      (or Worktree, when the config allows it)
                                   |
    SessionStore              sbx-client
    (~/.config/hura/         (CLI subprocess)
@@ -68,10 +68,10 @@ Inside that, the crates and an application:
 | `crates/sbx-client` | everything the rest of the tool knows about Docker Sandboxes, behind one trait, so a change in the CLI's surface lands in one file. Measured rather than read off its documentation; the module comment says what was measured. Sessions ran on OpenShell before this, through a crate of the same shape |
 | `crates/hura-core` | everything `hura` *does*: sessions, policy, events, seeding. No renderer may appear in it, which is what lets something other than a terminal sit on top |
 | `crates/hura-proto` | one definition of every message on the wire, so a server and a client cannot drift. Built on `hura-core`, because the types it carries are the core's own rather than a second set kept in step by hand |
-| `hurad/daemon` | the whole server side, on Linux, macOS and Windows: the clap CLI, and the server behind TLS, one token check and `/rpc`. Async only where it has to be -- everything it calls is blocking and goes to `spawn_blocking`. `crates/hura` carried the CLI and a ratatui TUI beside it until v0.4.0, when two front ends onto one set of sessions stopped earning their keep |
+| `hurad/daemon` | the whole server side, on Linux, macOS and Windows: the clap CLI, and the server behind TLS, one token check, `/rpc` and `/ws`. Async only where it has to be -- everything it calls is blocking and goes to `spawn_blocking`. `crates/hura` carried the CLI and a ratatui TUI beside it until v0.4.0, when two front ends onto one set of sessions stopped earning their keep |
 | `crates/hura-client` | the client half: paired servers, and one certificate-pinned connection to each. Its own crate because the CLI and the desktop application both need it, and a webview cannot pin a certificate for itself |
-| `hurad/images`, `hurad/policies` | the sandbox image the server builds and the policy templates it ships, compiled into `hura-core` |
-| `services/cloud` | the hura cloud service: accounts, devices and the trackers they keep, which the apps read through it, on Postgres. See [cloud.md](cloud.md) |
+| `hurad/images`, `hurad/policies`, `hurad/toolchains` | the sandbox image the server builds, the policy templates it ships and the toolchain definitions, compiled into `hura-core` |
+| `services/cloud` | the hura cloud service: accounts, devices, the trackers they keep, which the apps read through it, and the paid plan, sold through Stripe and the App Store; on Postgres. See [cloud.md](cloud.md) |
 | `services/cloud/src/relay` | the push relay, which holds the APNs key, served by hura cloud under `/relay`. See [relay-api.md](relay-api.md) |
 | `services/relay` | the relay's old address: a Cloudflare Worker that forwards to hura cloud, until nothing uses it |
 | `apps/desktop` | Tauri v2 and React. Deliberately *not* a workspace member: `cargo build --workspace` would otherwise need a GUI toolkit installed to check that a session store reconciles |
@@ -85,9 +85,9 @@ Everything is in `hura-core` unless the second column says otherwise.
 
 | Module | What it owns |
 | --- | --- |
-| `main.rs` | *(hura)* the clap CLI, and dispatch into `ops` |
+| `main.rs` | *(hurad)* the clap CLI, and dispatch into `ops` |
 | `ops.rs` | the operations the CLI and the window both need, so neither reimplements the other. Everything here takes a `Backend` rather than a runtime client |
-| `backend.rs` | *where* a session runs, as a trait, so the scripts never name the runtime. `backend/sandboxed.rs` is the one implementation: making a sandbox, its rules, its secrets, finding hura's among the runtime's. There used to be a second, a `git worktree` on the server with no isolation; it was removed to keep one of everything |
+| `backend.rs` | *where* a session runs, as a trait, so the scripts never name the runtime. `backend/sandboxed.rs` is the one this tool exists for: making a sandbox, its rules, its secrets, finding hura's among the runtime's. `backend/worktree.rs` is the other, a plain `git worktree` on the server with no isolation, for work a Linux VM cannot do; it was removed once, and came back off by default, behind `worktrees = true` in the config file. See [worktrees.md](worktrees.md) |
 | `session.rs` | what a session *is*: identity, the derived branch and sandbox names, and the metadata record written inside the sandbox |
 | `agent_auth.rs` | the Claude accounts the server is signed in to: their tokens, the default, the models each offers, and running `claude` as one |
 | `naming.rs` | naming a session from its task: a slug and a title from Claude Haiku, through the `claude` command as the session's own account, and the slug rules when it does not answer |
@@ -95,6 +95,10 @@ Everything is in `hura-core` unless the second column says otherwise.
 | `removed.rs` | the names of destroyed sessions, kept until the sandbox behind them has actually gone. Deletion is asynchronous, and a sandbox still listed with its record already dropped is the exact shape of an orphan worth adopting -- so without this a removed session came back on the next refresh, and the name could not be used again |
 | `seed.rs` | the detached script that clones, cuts the branch, writes the record and starts the agent |
 | `status.rs` | what the agent is doing, from hooks and from its screen |
+| `usage.rs` | what a session has spent and how much of the account's rate-limit window is gone, from the copy of Claude Code's status-line payload the image keeps |
+| `ports.rs` | what is listening inside a sandbox, read by the status poll, for a window or the phone to offer as a preview |
+| `effort.rs` | the reasoning effort a new sandbox's agent starts at: the server user's own, copied in from Claude Code's settings when the sandbox is made |
+| `triage.rs` | pinning a worktree to the top, settling it onto a shelf once its work is done, or snoozing it until a time; on the session's record, so every client draws the same list |
 | `chat.rs` | a chat session: the agent driven through the Agent SDK by `hura-agent` inside the sandbox. The frames between it, the server and the window, the script that starts it, and the execs that list, open and close conversations. The SDK's own messages are carried whole rather than modelled |
 | `policy.rs` | the templates, the mid-run widen/tighten, and `View`: the policy pane as facts, which each renderer words for itself |
 | `endpoints.rs` | the global allow and block lists applied to every new session |
@@ -118,6 +122,9 @@ Everything is in `hura-core` unless the second column says otherwise.
 | `comments.rs` | review comments on a diff, kept per session until they go to the agent as one message; a pull request's reviewers' comments sent the same way, each once |
 | `zip.rs` | writing a zip, stored rather than deflated, for a folder taken out of a sandbox |
 | `config.rs` | `~/.config/hura/config.toml`, and which default wins |
+| `settings.rs` | the config file's editable defaults, written back from a client as a text edit, so the file's comments survive |
+| `plain.rs` | failures in words: the system's error messages said as what they mean here, once, for every place that would pass them through |
+| `cloud.rs` | hura cloud's answers as a client shows them, the account and its devices, here so the desktop's TypeScript is generated from them |
 | `doctor.rs` | the preflight checks, each carrying its fix |
 | `dirs.rs` | where config, state and data live on each platform, and the home directory |
 | `host.rs` | starting programs on this machine the same way everywhere: no console windows on Windows, its own `tar` and `curl`, and Git Bash as the POSIX shell there |
@@ -133,13 +140,23 @@ Everything is in `hura-core` unless the second column says otherwise.
 | `state.rs` | where secrets live: keys, tokens, and saved connections |
 | `lib.rs` | *(hura-proto)* every message on the wire, carrying the core's own types |
 | `stream.rs` | *(hura-proto)* the multiplexed websocket: the channels, and the frames both ends speak |
+| `pairing.rs` | *(hura-proto)* the pairing string, `hura://host:port/<token>#<fingerprint>`, parsed in one place for both ends |
+| `push.rs` | *(hura-proto)* what a client tells `hurad` so it can reach a phone through the relay, and what it is told back |
 | `ws.rs` | *(hura-client)* the streaming half, and the pty a terminal channel needs on this side of it |
 | `rpc.rs` | *(hurad)* one request in, one outcome out; every arm a call into `ops` |
 | `serve.rs` | *(hurad)* the routes, the token check, and keeping blocking work off the runtime |
 | `stream.rs` | *(hurad)* the channels a client subscribes to, the pty behind a terminal, and the connection to a chat session's host through a forward |
+| `auth.rs`, `tls.rs` | *(hurad)* one bearer token per client, kept as a SHA-256 hash; and the self-signed certificate a client pins by its fingerprint |
+| `push.rs` | *(hurad)* notifications on a phone through the relay: `push/watch.rs` decides what is worth one, `push/crypto.rs` encrypts its text end to end. See [notifications.md](notifications.md) |
+| `forward.rs`, `relay.rs` | *(hurad)* previews: a port inside a sandbox carried to a client's loopback, through a `socat` in the sandbox that `hurad relay` starts |
+| `share.rs` | *(hurad)* a preview at an address a browser can open, served by `hurad` over HTTPS, for a phone to hand to Safari |
+| `hibernate.rs` | *(hurad)* putting settled sessions to sleep once their agent has stopped, and waking them |
+| `signin.rs` | *(hurad)* signing the server in to Claude for a client: `claude setup-token` under a pty of its own |
+| `restart.rs` | *(hurad)* restarting the server because a client asked, by itself rather than through whatever supervises it |
+| `access.rs` | *(hurad)* on a Mac, what macOS lets `hurad` do, and `hurad grant` asking for more |
 | `App.tsx` | *(desktop)* the workspace: the project tree, the tabs and the dock |
 | `charSize.ts` | *(desktop)* the font metrics WebKit gets wrong, and the probe that corrects them |
-| `panes/` | *(desktop)* the terminal, a conversation, a file in Monaco, and a file's diff with the review on it |
+| `panes/` | *(desktop)* the terminal, a conversation, a file in Monaco, a file's diff with the review on it, the sandbox's events and policy, its ports and previews, and its facts |
 | `chat/` | *(desktop)* a transcript folded into things to draw, tool calls as cards, and what the agent is waiting on you for |
 | `Search.tsx` | *(desktop)* searching the kept conversations, and reading one that exists nowhere else |
 | `hura-agent.mjs` | *(the image)* the process that runs the Agent SDK inside a chat session's sandbox: conversations, their transcripts, permission requests, and the status and usage files. `hurad/images/hura-base/` |
@@ -205,6 +222,10 @@ still change almost anything:
 
 * pane classification runs against real captures in `crates/hura-core/tests/panes/`,
   included at compile time by `status.rs`;
+* the tracker parsers run against captured answers, and `crates/hura-core/tests/tracker.rs`
+  checks what goes on the wire against a tracker standing on loopback;
+* hura cloud's tests need a Postgres (`HURA_CLOUD_TEST_DATABASE_URL`, see
+  [cloud.md](cloud.md)), and skip themselves without one.
 
 What that cannot cover is the runtime's contract, which lives in ignored tests
 in `crates/sbx-client/tests/live.rs` and needs a signed-in `sbx` and KVM. They

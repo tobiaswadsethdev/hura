@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MCP servers · hura docs</title>
+  <meta name="description" content="MCP servers: MCP servers the server runs or you do, their secrets, and what an MCP server costs you">
+  <meta property="og:title" content="MCP servers · hura docs">
+  <meta property="og:description" content="MCP servers: MCP servers the server runs or you do, their secrets, and what an MCP server costs you">
+  <meta property="og:image" content="https://gethura.app/images/desktop-ask.png">
+  <meta name="theme-color" content="#0b1711">
+  <link rel="icon" href="../images/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="../images/icon.png" type="image/png">
+  <link rel="apple-touch-icon" href="../images/apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="docs.css">
+  <script>document.documentElement.classList.add("js")</script>
+  <script src="docs.js" defer></script>
+</head>
+<!-- Written by scripts/build-docs.py from docs/mcp.md. Change that, not this. -->
+<body class="docs">
+  <div class="aurora" aria-hidden="true"><i></i></div>
+  <header class="nav docs-nav">
+    <div class="docs-brand">
+      <button class="menu-button" type="button" aria-controls="docs-side" aria-expanded="false" aria-label="Contents" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand" href="../"><img src="../images/icon.svg" alt="" width="28" height="28">hura</a>
+      <a class="docs-label" href="./">Docs</a>
+    </div>
+    <button class="search-button" type="button" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <span>Search the docs</span><kbd>⌘K</kbd>
+    </button>
+    <nav>
+      <a href="../">Home</a>
+      <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+      <a class="nav-cta" href="../#download">Download</a>
+    </nav>
+  </header>
+
+  <div class="docs-shell">
+    <aside class="docs-side" id="docs-side">
+      <nav aria-label="Documentation">
+<p class="side-group">Getting started</p><ul><li><a href="./">Overview</a></li><li><a href="install.html">Installing hura</a></li><li><a href="server.html">The server</a></li><li><a href="configuration.html">Configuration</a></li></ul>
+<p class="side-group">Using hura</p><ul><li><a href="desktop.html">The desktop app</a></li><li><a href="ios.html">The iPhone app</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="tickets.html">Tickets and pull requests</a></li><li><a href="account.html">Your hura cloud account</a></li><li><a href="notifications.html">Notifications on a phone</a></li><li><a href="worktrees.html">Worktree sessions</a></li></ul>
+<p class="side-group">Sandboxes</p><ul><li><a href="policy.html">Policy</a></li><li><a href="git-hosts.html">Git hosts</a></li><li><a href="toolchains.html">Toolchains</a></li><li><a href="skills.html">Skills</a></li><li><a href="mcp.html" aria-current="page">MCP servers</a></li><li><a href="sandbox-image.html">The sandbox image</a></li></ul>
+<p class="side-group">Reference</p><ul><li><a href="relay-api.html">The relay's API</a></li><li><a href="cloud.html">hura cloud</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="moon.html">moon</a></li></ul>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <article class="prose">
+<h1>MCP servers</h1>
+<p>The agents can be given MCP servers, and the servers run <strong>on the host, in their
+own containers, holding their own credentials</strong>. Nothing about Jira or Azure
+DevOps ever lands on a sandbox filesystem; the sandbox is granted one endpoint
+per server. A server on this machine is published on <code>127.0.0.1</code>, the sandbox
+names it <code>host.docker.internal</code>, the sandbox runtime's proxy takes that to this
+machine's loopback, and the session gets a rule allowing <code>localhost</code> at that
+port. Measured from inside a session, against a server on <code>127.0.0.1:9123</code>:</p>
+<div class="code"><pre><code>with the rule      POST http://host.docker.internal:9123/mcp   200
+without it         POST http://host.docker.internal:9123/mcp   403  Approval required for localhost:9123</code></pre></div>
+<p><strong>The grant is to the whole sandbox.</strong> A sandbox's rules are about where a
+request goes, not which program sent it, so anything in the session can reach a
+server it is given, not only the agent. The desktop's <strong>Rules</strong> view says the
+same at the foot of every session's rules.</p>
+<h2 id="two-shapes-one-you-run-one-the-server-runs">Two shapes: one you run, one the server runs<a class="anchor" href="#two-shapes-one-you-run-one-the-server-runs" aria-label="Link to this section">#</a></h2>
+<p>Name them in the config file, one table each. A table has either a <code>url</code> (a
+server somebody else operates) or an <code>image</code>, which makes it <strong>managed</strong>:
+<code>hurad</code> starts the container, restarts it, holds its secrets and can say what it
+is doing.</p>
+<div class="code" data-lang="toml"><pre><code class="language-toml"># Managed: described here, run by hurad.
+[[mcp]]
+name    = "jira"
+image   = "ghcr.io/sooperset/mcp-atlassian:latest"
+port    = 9000
+args    = ["--transport", "streamable-http", "--port", "9000"]
+env     = { JIRA_URL = "https://your-org.atlassian.net", JIRA_USERNAME = "you@example.com" }
+secrets = ["JIRA_API_TOKEN"]              # names; the values live on the server
+
+# Yours: a url. Nothing here starts or stops it.
+[[mcp]]
+name = "azure-devops"
+url  = "http://host.docker.internal:9001/mcp"
+transport = "http"                        # or "sse"; http is the default</code></pre></div>
+<p><strong>A managed entry has no url, and that is the point.</strong> <code>hurad</code> publishes the
+container on <code>127.0.0.1:&lt;port&gt;</code> and derives its url,
+<code>http://host.docker.internal:&lt;port&gt;/mcp</code>, from the same port, so the two
+mistakes a hand-written url invites (a container name no sandbox can resolve,
+and a <code>localhost</code> that means the sandbox itself) cannot happen. It is published
+on loopback only, so nothing else on the network reaches it. Each managed entry
+needs a port of its own, and the config file is refused when two share one.</p>
+<p>The keys that belong to a managed entry are refused beside a <code>url</code> rather than
+ignored, and an entry with both is refused outright -- it would be a url
+pointing somewhere other than the container beside it, which nobody notices
+until an agent reports a dead tool.</p>
+<h3 id="secrets">Secrets<a class="anchor" href="#secrets" aria-label="Link to this section">#</a></h3>
+<p>The values live on the server, in <code>$XDG_STATE_HOME/hura/secrets.json</code>
+(<code>~/.local/state/hura</code>, or <code>%LOCALAPPDATA%\hura</code> on Windows), 0600 --
+beside the pairing tokens and the TLS key, and protected exactly as well. The
+config file holds only the <em>names</em>.</p>
+<p><strong>A value goes in and never comes back out.</strong> The window can store one and forget
+one, and the protocol carries names and whether each is set; there is no request
+that returns a value and there will not be one. From the server itself:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">printf %s "$JIRA_API_TOKEN" | hurad secret JIRA_API_TOKEN   # stdin, not an argument
+hurad secrets                                               # the names, never the values
+hurad secret JIRA_API_TOKEN --forget</code></pre></div>
+<p>Stdin rather than an argument on purpose: an argument lands in the shell history
+and in <code>ps</code> output, and this is a credential a container will hold for months.
+Storing one restarts nothing: a running container keeps the value it was
+started with until <code>hurad mcp --action restart &lt;name&gt;</code>, which is what
+<code>hurad secret</code> reminds you of.
+The same care applies when <code>hurad</code> starts the container -- the value is put in the
+child's environment and the argument list carries only the name.</p>
+<p>This is not encryption at rest, and calling a file <code>secrets.json</code> invites the
+assumption that it is. Anyone who can read it can already run commands as the
+user whose containers would use it; a key stored beside the thing it encrypts
+would be theatre.</p>
+<h3 id="starting-and-stopping">Starting and stopping<a class="anchor" href="#starting-and-stopping" aria-label="Link to this section">#</a></h3>
+<p><code>hurad</code> brings every managed container up when it starts, and before seeding a
+session. Anything already running is left alone -- restarting it would drop the
+agent connections of every live session using it. The <strong>Integrations</strong> page of
+the desktop app's settings (MCP servers, skills and secrets) has the buttons,
+start, restart and stop for each server and store or forget for each secret;
+a headless server has the same thing:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">hurad mcp                                # the catalog, and what each one is doing
+hurad mcp --action start   jira          # bring one up
+hurad mcp --action restart jira          # recreate it from the catalog entry
+hurad mcp --action stop    jira</code></pre></div>
+<p><code>restart</code> recreates the container from the config file rather than restarting the
+one that is there, which is what you want after changing a secret, an argument or
+the image tag: the container is the <em>deployment</em> of a catalog entry, not a thing
+with a life of its own. <code>stop</code> removes the container rather than stopping it, for
+the same reason. It is named <code>hura-mcp-&lt;name&gt;</code>, for <code>docker logs</code>, and runs with
+<code>--restart unless-stopped</code>, so it comes back after the host reboots without
+<code>hurad</code> noticing.</p>
+<p>The states are worth knowing, because two of them look like health and are not:</p>
+<div class="table"><table><tbody><tr><td><code>running</code></td><td>up, and published on <code>127.0.0.1</code> at its port, the only sense in which a sandbox can reach it</td></tr><tr><td><code>crashing</code></td><td>started, exited, started again. <code>--restart unless-stopped</code> means Docker reports a container it is restarting as <em>running</em>, so this is measured from the restart count and shows the container's last output</td></tr><tr><td><code>detached</code></td><td>running, but not published on <code>127.0.0.1</code> at its port. Fine in <code>docker ps</code>, unreachable from every sandbox. A container started before sessions moved to Docker Sandboxes looks like this, and <code>hurad</code> recreates it when it starts</td></tr><tr><td><code>stopped</code></td><td>it exists and is not running, with its last output</td></tr><tr><td><code>absent</code></td><td>never started, or stopped from here</td></tr><tr><td><code>unknown</code></td><td>Docker itself could not be asked</td></tr><tr><td><code>external</code></td><td>a <code>url</code> entry: whoever runs it started it, and this server has no say</td></tr></tbody></table></div>
+<h2 id="running-one-yourself">Running one yourself<a class="anchor" href="#running-one-yourself" aria-label="Link to this section">#</a></h2>
+<p>Everything below is the <code>url</code> shape: your container, your <code>docker run</code>, your
+problem when the host reboots. It is still the right answer for a server that
+needs more than an image and a port (a shim, a mount, a second process), and
+it is what the managed shape was measured against.</p>
+<p>The url is what the <strong>sandbox</strong> sees, which is not what your browser sees.
+<code>localhost</code> and <code>127.0.0.1</code> in there are the sandbox itself, and are refused
+when the file is read, because they are correct on the host, wrong in the
+sandbox, and invisible until an agent is running. A sandbox cannot reach a
+container on this machine by its name either: it is a microVM, not a container
+on any of this machine's Docker networks. What works:</p>
+<ul>
+<li><strong><code>host.docker.internal</code> and a port published on <code>127.0.0.1</code></strong>, for anything
+on this machine, in a container or not. The runtime's proxy takes that name
+to this machine's loopback, and the session's rule names <code>localhost</code> and the
+port. This is the shape a managed entry gives you without asking.
+<code>host.openshell.internal</code>, from before the move to Docker Sandboxes, is still
+recognised as the same thing; change it when convenient.</li>
+<li><strong>a host name of its own</strong>, for a server on another machine, which the session
+is given a rule for like any other host.</li>
+</ul>
+<p>Jira and Confluence, with the credentials staying in the container:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">docker run -d --name mcp-atlassian -p 127.0.0.1:9000:9000 \
+  -e JIRA_URL=https://your-org.atlassian.net \
+  -e JIRA_USERNAME=you@example.com -e JIRA_API_TOKEN="$JIRA_API_TOKEN" \
+  ghcr.io/sooperset/mcp-atlassian:latest --transport streamable-http --port 9000</code></pre></div>
+<p>Azure DevOps needs one extra part: <code>@azure-devops/mcp</code> speaks stdio only, so it
+runs behind an HTTP shim. Its <code>pat</code> mode reads <code>PERSONAL_ACCESS_TOKEN</code>, and wants
+the base64 of <code>:&lt;pat&gt;</code> -- it decodes the value and drops everything up to the
+first colon, which is Azure DevOps' usual empty-username Basic auth:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">docker run -d --name mcp-azure-devops -p 127.0.0.1:9001:9001 \
+  -e PERSONAL_ACCESS_TOKEN="$(printf ':%s' "$AZURE_DEVOPS_PAT" | base64 -w0)" \
+  node:22-alpine npx -y supergateway \
+    --stdio "npx -y @azure-devops/mcp &lt;org&gt; -a pat" \
+    --outputTransport streamableHttp --port 9001 --stateful</code></pre></div>
+<p>Both serve <code>/mcp</code>, and their urls are <code>http://host.docker.internal:9000/mcp</code>
+and <code>http://host.docker.internal:9001/mcp</code>. The Azure DevOps one was run against
+a real session when this page was first written (the agent reported
+<code>azure-devops: ... ✔ Connected</code>, with Azure DevOps MCP 2.9.0 answering behind
+the shim). The Atlassian one was started and answered on <code>/mcp</code> with
+placeholder credentials; its own flags are documented by that image.</p>
+<p>Registration happens <strong>inside the sandbox, before the agent starts</strong>: the
+seeder runs <code>claude mcp add --scope user</code> as its own <code>mcp</code> step, because the
+agent reads its servers at startup and registering them afterwards would leave
+the first session of every sandbox without tools. The endpoints are opened by
+one rule added when the sandbox is created, so it is in force before anything
+can use them. The New Worktree form names the servers a session will get
+rather than offering a choice, since they are the config file's decision. A
+session records the servers it was created with, and its <strong>Facts</strong> panel lists
+them by name; changing the file changes the next session, not a running one.
+A <a href="worktrees.html">worktree session</a> has no sandbox and is given none of them:
+its agent runs as the server's user and reads that user's own Claude Code
+configuration, so an MCP server for it is added there, with <code>claude mcp add</code>.</p>
+<p><code>hurad doctor</code> checks each of them, because a server that is not running, or
+one running where no sandbox can reach it, produces a session whose agent
+reports its tools as <strong>needing authentication</strong>, which sends you looking in
+entirely the wrong direction. A managed entry is asked of the same code the
+integrations screen uses, so a check that passes here cannot disagree with a
+screen that says something is wrong. One of your own named as
+<code>host.docker.internal</code> is connected to on <code>127.0.0.1</code> at its port. And a url
+naming one of this machine's containers is said to be unreachable outright:</p>
+<div class="code"><pre><code>[ warn ] mcp          jira: `mcp-atlassian` is a container here, and a sandbox cannot reach containers by name; publish it on 127.0.0.1:9000 and use `http://host.docker.internal:9000`
+         fix: a managed one starts from the window's integrations screen; one of your own is published on 127.0.0.1 and named as `host.docker.internal` in its url</code></pre></div>
+<p><strong>What this costs.</strong> An MCP server is a hole in the sandbox, and worth being
+plain about, which is why the sentence below is also in the window, beside the
+list, rather than only here where nobody re-reads it: the agent gains
+everything the server can do, using the host's credentials, and the proxy can
+only see it as <code>POST /mcp</code>. Every MCP call is the same request shape, so the
+method/path rules that make the git endpoints sharp buy nothing here: a server
+that can transition Jira issues means a sandboxed agent can transition Jira
+issues. And since the grant is to the whole sandbox, so does anything else
+running in the session. That is a fine trade for Jira and
+Azure DevOps, whose blast radius is a work item. It is a terrible one for a
+filesystem or Docker MCP server on the host, which would be a straight sandbox
+escape, and hura cannot tell the difference for you.</p>
+<p>The transport is not a problem the way it might look: streaming responses are
+not buffered by the inspecting proxy. An SSE stream emitting an event a second
+arrived event by event, a second apart, inside the sandbox.</p>
+      </article>
+      <p class="edit"><a href="https://github.com/tobiaswadsethdev/hura/blob/main/docs/mcp.md">Edit this page on GitHub</a></p>
+      <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="skills.html"><span>Previous</span>Skills</a><a class="pager-next" href="sandbox-image.html"><span>Next</span>The sandbox image</a></nav>
+    </main>
+
+    <aside class="docs-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p><ul><li class="toc-2"><a href="#two-shapes-one-you-run-one-the-server-runs">Two shapes: one you run, one the server runs</a></li><li class="toc-3"><a href="#secrets">Secrets</a></li><li class="toc-3"><a href="#starting-and-stopping">Starting and stopping</a></li><li class="toc-2"><a href="#running-one-yourself">Running one yourself</a></li></ul>
+    </aside>
+  </div>
+
+  <footer>
+    <span>hura · Apache-2.0</span>
+    <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+    <a href="./">Docs</a>
+    <a href="../privacy.html">Privacy</a>
+  </footer>
+
+  <dialog class="search" aria-label="Search the docs">
+    <div class="search-field">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false">
+      <kbd>esc</kbd>
+    </div>
+    <ul class="search-results" role="listbox"></ul>
+  </dialog>
+</body>
+</html>

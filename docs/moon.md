@@ -45,6 +45,7 @@ moon's cache (`.moon/cache`, ignored by git) rather than run again.
 | `desktop` | `apps/desktop` | `types`, `bindings`, `tauri-versions`, `check-windows`, `dev`, `build` |
 | `hurakit` | `apps/ios/HuraKit` | `test` |
 | `ios` | `apps/ios` | `test`, `testflight` |
+| `site` | `site` | `docs`: the docs section is what `docs/*.md` renders to |
 
 ## How it is laid out
 

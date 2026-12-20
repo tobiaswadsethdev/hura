@@ -160,8 +160,8 @@ per minute.
 | `event_id` | unique per server, at most 100 of `A–Z a–z 0–9 _ . : -`. A repeat within 24 hours is acknowledged as `duplicate` and not sent again, so a server can retry safely |
 | `kind` | from the table below; anything else is `400` |
 | `title` | at most 100 characters; longer is cut |
-| `subtitle` | optional, at most 100 characters |
-| `body` | at most 500 characters |
+| `subtitle` | optional, at most 100 characters; longer is cut |
+| `body` | at most 500 characters; longer is cut |
 | `session` | optional: the session's name, which the app opens when the notification is tapped. At most 64 of `a–z 0–9 -` |
 | `ask_id` | `claude_permission` only, and required for it: the request the notification answers, at most 100 of `A–Z a–z 0–9 _ -`. Refused on any other kind |
 | `encrypted` | sent instead of `title`, `subtitle` and `body`: the text, encrypted end to end, as base64url, at most 3000 characters. Sending it together with any of those three is `400` |
@@ -206,8 +206,8 @@ How `hurad` treats the answers:
 | `502` | APNs is unavailable or overloaded | retries with backoff |
 | other `5xx`, network errors | relay trouble | retries with backoff |
 
-When APNs reports the device token as `Unregistered` or `BadDeviceToken`, the
-relay disables the device until the app updates it with `PUT`. Until then it
+When APNs reports the device token as `Unregistered`, `BadDeviceToken` or
+`DeviceTokenNotForTopic`, the relay disables the device until the app updates it with `PUT`. Until then it
 answers events with `device_unregistered`.
 
 ## The APNs payload
@@ -237,7 +237,8 @@ configuration, and is reused for 50 minutes.
 
 ## Encrypted text
 
-With a `push_key` on its route, `hurad` sends the text only as ciphertext:
+With a `push_key` on its route (32 bytes, base64url without padding), `hurad`
+sends the text only as ciphertext:
 
 1. Clip `title` and `subtitle` to 100 code points and `body` to 500. A
    clipped string ends with `…`.
@@ -260,6 +261,9 @@ request. The relay therefore can't move one notification's text onto
 another's, or point an Allow at a different request from the one whose text
 the phone shows. The phone rebuilds the additional data from the `hura`
 fields of the payload.
+
+`hurad/daemon/src/push/push-crypto.json` is the test vector: `hurad`'s tests
+and the app's read the same file, so the two ends cannot drift apart.
 
 ## Live Activities
 
@@ -376,7 +380,7 @@ hours, when ActivityKit would have ended it anyway, is taken never to have
 started, and the next event starts a new one.
 
 When APNs says an update token is gone (`BadDeviceToken`, `Unregistered`,
-`ExpiredToken`), the relay forgets it and, for a phase that can start one,
+`DeviceTokenNotForTopic`, `ExpiredToken`), the relay forgets it and, for a phase that can start one,
 starts a new activity instead. A push-to-start token that APNs refuses the same
 way is forgotten. Neither disables the device: they are only those tokens,
 not the phone's.

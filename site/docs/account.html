@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Your hura cloud account · hura docs</title>
+  <meta name="description" content="Your hura cloud account: your hura cloud account: signing in, the free and Pro plans, and what it keeps">
+  <meta property="og:title" content="Your hura cloud account · hura docs">
+  <meta property="og:description" content="Your hura cloud account: your hura cloud account: signing in, the free and Pro plans, and what it keeps">
+  <meta property="og:image" content="https://gethura.app/images/desktop-ask.png">
+  <meta name="theme-color" content="#0b1711">
+  <link rel="icon" href="../images/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="../images/icon.png" type="image/png">
+  <link rel="apple-touch-icon" href="../images/apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="docs.css">
+  <script>document.documentElement.classList.add("js")</script>
+  <script src="docs.js" defer></script>
+</head>
+<!-- Written by scripts/build-docs.py from docs/account.md. Change that, not this. -->
+<body class="docs">
+  <div class="aurora" aria-hidden="true"><i></i></div>
+  <header class="nav docs-nav">
+    <div class="docs-brand">
+      <button class="menu-button" type="button" aria-controls="docs-side" aria-expanded="false" aria-label="Contents" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand" href="../"><img src="../images/icon.svg" alt="" width="28" height="28">hura</a>
+      <a class="docs-label" href="./">Docs</a>
+    </div>
+    <button class="search-button" type="button" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <span>Search the docs</span><kbd>⌘K</kbd>
+    </button>
+    <nav>
+      <a href="../">Home</a>
+      <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+      <a class="nav-cta" href="../#download">Download</a>
+    </nav>
+  </header>
+
+  <div class="docs-shell">
+    <aside class="docs-side" id="docs-side">
+      <nav aria-label="Documentation">
+<p class="side-group">Getting started</p><ul><li><a href="./">Overview</a></li><li><a href="install.html">Installing hura</a></li><li><a href="server.html">The server</a></li><li><a href="configuration.html">Configuration</a></li></ul>
+<p class="side-group">Using hura</p><ul><li><a href="desktop.html">The desktop app</a></li><li><a href="ios.html">The iPhone app</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="tickets.html">Tickets and pull requests</a></li><li><a href="account.html" aria-current="page">Your hura cloud account</a></li><li><a href="notifications.html">Notifications on a phone</a></li><li><a href="worktrees.html">Worktree sessions</a></li></ul>
+<p class="side-group">Sandboxes</p><ul><li><a href="policy.html">Policy</a></li><li><a href="git-hosts.html">Git hosts</a></li><li><a href="toolchains.html">Toolchains</a></li><li><a href="skills.html">Skills</a></li><li><a href="mcp.html">MCP servers</a></li><li><a href="sandbox-image.html">The sandbox image</a></li></ul>
+<p class="side-group">Reference</p><ul><li><a href="relay-api.html">The relay's API</a></li><li><a href="cloud.html">hura cloud</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="moon.html">moon</a></li></ul>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <article class="prose">
+<h1>Your hura cloud account</h1>
+<p>A hura cloud account keeps your <strong>trackers</strong>: the GitHub, Azure DevOps, Jira
+and Fizzy connections behind the tickets and pull requests in both apps. It
+keeps their tokens, encrypted, reads them on a timer, and tells every device
+signed in to it when something changes. See <a href="tickets.html">Tickets and pull requests</a>.</p>
+<p>Nothing else needs it. Servers, sessions, pairing, and the notifications a
+server sends a phone all work signed out; a device that is signed out simply
+has no trackers.</p>
+<p>The hosted service is at <code>https://api.gethura.app</code>. Running one of your own is
+<a href="cloud.html">hura cloud</a>.</p>
+<h2 id="signing-in">Signing in<a class="anchor" href="#signing-in" aria-label="Link to this section">#</a></h2>
+<p>On the phone it is the <strong>Account</strong> tab; on the desktop, <strong>Settings ›
+Account</strong>. There are two ways in, and either makes the account the first time:</p>
+<ul>
+<li><strong>An emailed code.</strong> Give your address, and a six-digit code is sent to it.
+It works for ten minutes, once, and five wrong tries spend it. Another can
+be sent after a minute.</li>
+<li><strong>Sign in with Apple.</strong> On the phone it is Apple's own sheet; on the desktop
+it opens in the browser, and the app carries on once you finish there. An
+Apple ID signs in to the account it used before, or to one whose verified
+address it shares, so an Apple ID and an emailed code for the same address
+are the same account. An address Apple hides behind its relay is never
+matched that way.</li>
+</ul>
+<h2 id="devices">Devices<a class="anchor" href="#devices" aria-label="Link to this section">#</a></h2>
+<p>Signed in, the account lists every device signed in to it, with when each was
+last seen. Any but the one you are on can be signed out from there: a swipe
+on the phone, the button beside it on the desktop.</p>
+<p><strong>Sign Out</strong> signs out the device you are on. It stops showing your trackers;
+the account keeps them for your other devices and for when you sign in again.</p>
+<h2 id="free-and-pro">Free and Pro<a class="anchor" href="#free-and-pro" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th></th><th>Free</th><th>Pro</th></tr></thead><tbody><tr><td>Trackers</td><td>1</td><td>no limit</td></tr><tr><td>Jira filters, across every tracker</td><td>3</td><td>no limit</td></tr><tr><td>How often your trackers are read</td><td>once an hour</td><td>every minute</td></tr><tr><td>A GitHub or Jira webhook saying something changed</td><td>waits for the next hourly read</td><td>read within seconds</td></tr></tbody></table></div>
+<p>On Free, adding a second tracker or a fourth filter is refused with
+<code>your plan has room for 1 tracker</code> (or <code>3 filters</code>). Only growing past a limit
+is refused: an account that is already over one, after Pro ends, can still
+edit and remove what it has.</p>
+<p>The plan is shown under your name on the phone and beside <strong>Plan</strong> on the
+desktop, with when a subscription renews or ends.</p>
+<h2 id="buying-pro">Buying Pro<a class="anchor" href="#buying-pro" aria-label="Link to this section">#</a></h2>
+<p>Pro is a subscription, bought in either app. An account is on Pro while
+either kind is live.</p>
+<ul>
+<li><strong>On the iPhone</strong>, through the App Store: <strong>Upgrade</strong> on the Account tab,
+paid through your Apple Account. The subscription belongs to the hura cloud
+account that bought it, and is refused for any other. <strong>Restore Purchases</strong>
+asks the App Store for this Apple Account's subscription again, for one
+bought on another device or not yet applied. Change
+or cancel it in the iPhone's Settings, under your Apple Account's
+subscriptions, or with <strong>Manage Subscription</strong> on the Account tab.</li>
+<li><strong>On the desktop</strong>, by card through Stripe: <strong>Upgrade</strong> under Settings ›
+Account opens Stripe's checkout in the browser. <strong>Manage Subscription</strong> then
+opens Stripe's page for changing the plan or the card, cancelling, and the
+invoices.</li>
+</ul>
+<p>Each app says where to manage a subscription bought in the other. When the
+App Store cannot take a payment, the plan stays on for Apple's grace period
+and the Account tab asks you to update your payment method; on the desktop,
+a failed card payment says the same.</p>
+<p>hura cloud mails your first address when the account moves onto Pro, and
+again when it goes back to Free. Receipts are Apple's or Stripe's own.</p>
+<h2 id="your-data">Your data<a class="anchor" href="#your-data" aria-label="Link to this section">#</a></h2>
+<p><strong>Export</strong> saves everything hura cloud keeps about you as a JSON file: the
+account, the ways it signs in, its devices, its trackers and what the watcher
+last saw on them, with no tokens in it.</p>
+<p><strong>Delete Account</strong> deletes the account, its trackers and their tokens, and
+signs out every device, for good. A subscription bought on the iPhone is
+Apple's to cancel, not hura's: cancel it in the iPhone's Settings first, or it
+goes on renewing. Both apps say so before they delete.</p>
+      </article>
+      <p class="edit"><a href="https://github.com/tobiaswadsethdev/hura/blob/main/docs/account.md">Edit this page on GitHub</a></p>
+      <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="tickets.html"><span>Previous</span>Tickets and pull requests</a><a class="pager-next" href="notifications.html"><span>Next</span>Notifications on a phone</a></nav>
+    </main>
+
+    <aside class="docs-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p><ul><li class="toc-2"><a href="#signing-in">Signing in</a></li><li class="toc-2"><a href="#devices">Devices</a></li><li class="toc-2"><a href="#free-and-pro">Free and Pro</a></li><li class="toc-2"><a href="#buying-pro">Buying Pro</a></li><li class="toc-2"><a href="#your-data">Your data</a></li></ul>
+    </aside>
+  </div>
+
+  <footer>
+    <span>hura · Apache-2.0</span>
+    <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+    <a href="./">Docs</a>
+    <a href="../privacy.html">Privacy</a>
+  </footer>
+
+  <dialog class="search" aria-label="Search the docs">
+    <div class="search-field">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false">
+      <kbd>esc</kbd>
+    </div>
+    <ul class="search-results" role="listbox"></ul>
+  </dialog>
+</body>
+</html>

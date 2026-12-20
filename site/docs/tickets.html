@@ -1,0 +1,633 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tickets and pull requests · hura docs</title>
+  <meta name="description" content="Tickets and pull requests: your tickets and pull requests, reviewing a pull request, notifications, and sessions from either">
+  <meta property="og:title" content="Tickets and pull requests · hura docs">
+  <meta property="og:description" content="Tickets and pull requests: your tickets and pull requests, reviewing a pull request, notifications, and sessions from either">
+  <meta property="og:image" content="https://gethura.app/images/desktop-ask.png">
+  <meta name="theme-color" content="#0b1711">
+  <link rel="icon" href="../images/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="../images/icon.png" type="image/png">
+  <link rel="apple-touch-icon" href="../images/apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="docs.css">
+  <script>document.documentElement.classList.add("js")</script>
+  <script src="docs.js" defer></script>
+</head>
+<!-- Written by scripts/build-docs.py from docs/tickets.md. Change that, not this. -->
+<body class="docs">
+  <div class="aurora" aria-hidden="true"><i></i></div>
+  <header class="nav docs-nav">
+    <div class="docs-brand">
+      <button class="menu-button" type="button" aria-controls="docs-side" aria-expanded="false" aria-label="Contents" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand" href="../"><img src="../images/icon.svg" alt="" width="28" height="28">hura</a>
+      <a class="docs-label" href="./">Docs</a>
+    </div>
+    <button class="search-button" type="button" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <span>Search the docs</span><kbd>⌘K</kbd>
+    </button>
+    <nav>
+      <a href="../">Home</a>
+      <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+      <a class="nav-cta" href="../#download">Download</a>
+    </nav>
+  </header>
+
+  <div class="docs-shell">
+    <aside class="docs-side" id="docs-side">
+      <nav aria-label="Documentation">
+<p class="side-group">Getting started</p><ul><li><a href="./">Overview</a></li><li><a href="install.html">Installing hura</a></li><li><a href="server.html">The server</a></li><li><a href="configuration.html">Configuration</a></li></ul>
+<p class="side-group">Using hura</p><ul><li><a href="desktop.html">The desktop app</a></li><li><a href="ios.html">The iPhone app</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="tickets.html" aria-current="page">Tickets and pull requests</a></li><li><a href="account.html">Your hura cloud account</a></li><li><a href="notifications.html">Notifications on a phone</a></li><li><a href="worktrees.html">Worktree sessions</a></li></ul>
+<p class="side-group">Sandboxes</p><ul><li><a href="policy.html">Policy</a></li><li><a href="git-hosts.html">Git hosts</a></li><li><a href="toolchains.html">Toolchains</a></li><li><a href="skills.html">Skills</a></li><li><a href="mcp.html">MCP servers</a></li><li><a href="sandbox-image.html">The sandbox image</a></li></ul>
+<p class="side-group">Reference</p><ul><li><a href="relay-api.html">The relay's API</a></li><li><a href="cloud.html">hura cloud</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="moon.html">moon</a></li></ul>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <article class="prose">
+<h1>Tickets and pull requests</h1>
+<p>What is yours on your trackers, in a sidebar on the far right of the window:
+the tickets assigned to you or created by you, whatever your Jira filters hold,
+and the pull requests you opened or that are waiting on you, with everybody
+else's under them. It is there whatever worktree is selected and whatever
+screen is open, because "what is mine right now?" is not a question about the
+worktree in front of you.</p>
+<p><img src="images/tickets.png" alt="The column on Tickets: Assigned to me, with SHOP-412 In Progress carrying its worktree&#x27;s mark and three comments, SHOP-398 To Do and SHOP-377 In Review; and Created by me, with SHOP-350" width="580" height="720" loading="lazy">
+<img src="images/pulls.png" alt="The column on Pull Requests: two waiting on your review, two of yours, one with changes asked for and failing checks, and everyone else&#x27;s, each with its author&#x27;s picture, checks and comments" width="580" height="1120" loading="lazy"></p>
+<p>It shows one list at a time, <strong>Tickets</strong> or <strong>Pull Requests</strong>, from the two
+tabs at its top, each with its count, so neither is scrolled past to reach the
+other. When the column is too narrow for their names, the tabs are their marks
+and counts.</p>
+<p>Tickets are in <strong>Assigned to me</strong> and <strong>Created by me</strong>, with a Jira tracker's
+<a href="#filters">filters</a> a group each between the two. A ticket that is both
+assigned to you and created by you is in <strong>Assigned to me</strong>, because that is
+the half that asks something of you. Pull requests are in <strong>Waiting on me</strong>
+and <strong>Created by me</strong>, with <strong>Ready for review</strong> between them when a Jira
+tracker has a <a href="#a-review-queue">review queue</a>. A pull request you opened and
+assigned to yourself is in <strong>Created by me</strong>, because assigning yourself your
+own pull request does not make it a review. Under them, <strong>Everyone else</strong> has
+the open pull requests that are neither yours nor waiting on you, where a
+tracker reads one repository, a GitHub server of its own or an Azure DevOps
+project (not on a github.com tracker without a repository, which would be
+every open pull request there is). Those are not counted on the tab and are
+never a notification.</p>
+<p>The ⋯ at the top sorts the list: tickets by when they last changed (newest
+first, which is the default, or oldest first), key, title or status; pull
+requests by when they last changed, by what needs attention, number, title or
+repository. <strong>Read Them Again</strong> is in the same menu. A group's name shuts it,
+and the window remembers which ones you shut.</p>
+<p><strong>Ctrl+Shift+T</strong> (⌘⇧T on macOS) shows and hides the column, from anywhere in
+the window, a terminal included; the <strong>Keybindings</strong> page of the settings can
+change it. So does its toggle in the header over the worktree, and
+<strong>Tickets</strong> and <strong>Pull Requests</strong> at the foot of the left sidebar, each with
+its count, open the column on that list, or fold it when it is already showing
+it. Folded, it takes no room. Ctrl+T on its own is left to the terminal, where
+it transposes two characters. The column's left edge drags, like the other two
+sidebars, between 240 and 520 pixels; it starts at 340.</p>
+<p><strong>On the phone</strong> the same lists are the <strong>Inbox</strong> tab, Tickets or Pull Requests
+at the top of it. Its pull requests are grouped as <strong>Waiting on my review</strong>,
+<strong>Ready for review</strong>, <strong>My pull requests</strong> and <strong>Everyone else</strong>, and a group
+with nothing in it is left out. A tap on a group's head folds it. A swipe on a
+ticket starts a worktree from it; on a pull request it offers <strong>Review</strong> and
+<strong>Work</strong>, or <strong>Pick</strong> for one in a review queue.</p>
+<h2 id="a-row">A row<a class="anchor" href="#a-row" aria-label="Link to this section">#</a></h2>
+<p>A row is two lines: the title and how long since it last changed (<code>3h</code>), and
+under them where it stands in words, with marks at the end in fixed places so
+that they line up down the list. Every mark is named by its tooltip.</p>
+<p>A <strong>ticket</strong> is led by a ticket's mark, ringed in the colour of its status.
+Its second line is its key, its status as a word in that colour, and its type.
+A status is coloured from its words, since every tracker names its own: under
+way is blue, in review or test amber, done green, blocked red, and anything
+else grey. The marks are the worktree on it and how many comments it has (the
+tooltip says who wrote the newest one), and on a GitHub or Azure DevOps ticket
+a mark that says it opens in the browser.</p>
+<p>A <strong>pull request</strong> is led by the picture of whoever opened it, with the pull
+request's mark on it, dimmed for a draft. Its second line is its number and
+where its reviews stand in one word: <strong>Review</strong> for a review asked of you,
+<strong>Assigned</strong> for the assignee field, <strong>To pick</strong> in a review queue, and
+otherwise <strong>Approved</strong>, <strong>Changes</strong> (changes asked for) or <strong>In review</strong>. The
+marks are a fork, the ticket that handed it out from a review queue, the
+worktree on it, conflicts with its base, its checks (passed ✓, failing ✕ or
+still running ◌), and how many comments it has.</p>
+<p><strong>A row knows its worktree.</strong> A ticket a session was started from, or one whose
+key a worktree's branch is named after (<code>tobias/PROJ-7-retry-uploads</code>), shows
+that worktree with its agent's state; so does a pull request a session was
+started from, or whose branch a worktree in the same repository is working on.
+A click on it selects the worktree. A row with no worktree has a start button
+instead (see <a href="#what-a-ticket-becomes">What a ticket becomes</a> and <a href="#what-a-pull-request-becomes">What a pull
+request becomes</a>). The tree says it the other way
+round: a worktree on one of these pull requests' branches has the pull
+request's mark on its row, in the colour of its checks, and a click on it
+opens the pull request.</p>
+<p>A row's right-click menu has the rest: <strong>Open</strong>, <strong>Open in the Browser</strong>, <strong>Go
+to</strong> its worktree, the ways to start one, and <strong>Copy Key</strong> (a pull request's
+<strong>Copy Branch</strong>) and <strong>Copy Link</strong>.</p>
+<p><strong>Click a Jira ticket or a Fizzy card</strong> (or focus it and press Enter) and it
+opens in full in the middle of the window, where a worktree would be. It is
+laid out as a pull request is: a bar with its key and title, then the title
+large, with <strong>Start Work</strong> at its end, and under it the status, type,
+priority and reporter. Below are the description and the comments, newest
+first (the order is a menu over them), and beside them a column with the
+worktree on it, the assignee, reporter, parent, labels, due date, the
+project's own fields that have a value (story points, a sprint, a team), and
+when it was created and updated. Escape or the ✕ in the bar closes it, and so
+does clicking the row again; opening the settings leaves it where it is. The
+↗ in its bar, and <strong>Open in the Browser</strong> in a row's right-click menu, still
+go to the tracker for what only it does: attaching, linking, logging work.
+GitHub and Azure DevOps tickets open in the browser; pull requests open here,
+as <a href="#reading-and-reviewing-a-pull-request">Reading and reviewing a pull request</a>
+describes.</p>
+<p>A Fizzy card shows its board where a Jira ticket shows its type, everybody
+assigned to it as the assignee, its creator as the reporter, its tags as
+labels, <em>Golden</em> as its priority when it is marked so, and its steps as a
+checklist. It is <code>GET /{account}/cards/{number}</code> and its <code>comments</code>; the
+description and comments arrive as HTML, which is read into the same shapes a
+Jira document becomes (paragraphs, headings, lists, code, quotes, links,
+mentions) and never put into the window as markup. An image in one shows as its
+file name: Fizzy keeps its files behind a redirect hura cloud does not follow.
+Fizzy's people are their initials.</p>
+<p>A Jira ticket is one <code>GET /rest/api/3/issue/{key}</code> with the tracker's own
+token. The description and comments arrive in Jira's document format and are
+drawn from that rather than from Jira's HTML: a comment is something anyone on
+the project can write, and markup from it is never put into the window. A link
+is a link only when it is <code>http</code>, <code>https</code> or <code>mailto</code>. An image attached to the
+ticket is shown, fetched with the token by hura cloud
+(<code>/rest/api/3/attachment/content/{id}</code>), since the window loads nothing from
+the network itself; any other attachment is shown by name. People are their
+pictures, from Atlassian's avatar host or Gravatar, read the same way, and
+their initials where there is none.</p>
+<h2 id="what-is-asked">What is asked<a class="anchor" href="#what-is-asked" aria-label="Link to this section">#</a></h2>
+<p>Every tracker is asked the same question, so that part of the sidebar means the
+same thing whichever tracker it reads. A tracker can leave out what you
+created (see <a href="#filters">Filters</a>); the table is what it asks otherwise.</p>
+<div class="table"><table><thead><tr><th>Tracker</th><th>Tickets</th><th>Pull requests</th></tr></thead><tbody><tr><td>Jira</td><td><code>(assignee = currentUser() OR reporter = currentUser()) AND statusCategory != Done</code>, from <code>/rest/api/3/search/jql</code>, after <code>/myself</code> to know which of them are assigned to you</td><td>none: Jira has none</td></tr><tr><td>Azure DevOps</td><td>WIQL for work items in the project assigned to <code>@Me</code> or created by <code>@Me</code> and not Closed, Done, Removed or Resolved, then the work items themselves</td><td>the project's active pull requests by creator and by reviewer, from <code>/_apis/git/pullrequests</code>, and the whole active list for everyone else's</td></tr><tr><td>GitHub</td><td><code>is:issue is:open</code> with <code>assignee:@me</code>, and with <code>author:@me</code></td><td><code>is:pr is:open</code> with <code>author:@me</code>, <code>review-requested:@me</code> and <code>assignee:@me</code>, and <code>is:pr is:open</code> alone for everyone else's</td></tr><tr><td>Fizzy</td><td><code>/my/identity</code> for who you are in each account, then each account's <code>/cards</code> with <code>assignee_ids[]</code> of you, and with <code>creator_ids[]</code> of you</td><td>none: Fizzy has none</td></tr></tbody></table></div>
+<p><strong>GitHub is one GraphQL request</strong> for all six searches, scoped to the
+tracker's repository when it names one, on github.com or the server the
+tracker names. GraphQL rather than REST because it is the only way to ask in
+one answer whether each pull request's checks pass and whether it is approved;
+over REST that is a request per pull request. <code>review-requested</code> counts a
+review asked of a team you are on. Everyone else's is asked for only with a
+repository or on a server of the tracker's own.</p>
+<p><strong>Azure DevOps asks who the token belongs to first</strong>, from <code>connectionData</code>:
+the work items are sorted into assigned and created by it, and the pull
+requests are searched by it. A review <strong>waits on you until you vote</strong>. Once
+you have voted, it is the author's move, and it leaves the group, which is what
+GitHub means by a review request too. Azure DevOps keeps checks behind a request
+per pull request, so its rows have no checks mark, and its list has no time of
+last change, so its rows say when they were opened. Everyone else's is the
+project's whole active list less yours, one you have voted on included; if
+that request fails it is a warning, and the tracker's own rows still show.</p>
+<p><strong>Fizzy is read account by account.</strong> Its token is yours rather than an
+account's, so a tracker reads every account the token belongs to, or the one
+it names. Its card list leaves out closed cards and the ones put off as <em>not
+now</em> unless asked for them, which is "not done" in Fizzy's own terms. A card's
+status is its column, or <em>Maybe?</em> while it waits to be triaged, and where
+another tracker shows a type, a card shows its board. The list does not count
+comments, so a Fizzy card is announced when it moves column or becomes yours,
+and not for a comment; that would be a request per card on every read. A
+card's key is its number, <code>#42</code>, and its branch <code>&lt;prefix&gt;/42-&lt;title&gt;</code>, the
+way a GitHub issue's is. Read beside other accounts, every one of which has a
+<code>#42</code>, the key says which account it is in, <code>acme#42</code>, and so does its branch,
+<code>&lt;prefix&gt;/acme-42-&lt;title&gt;</code>. An account that cannot be read is a warning about
+that account, and the others' cards still show. The few hundred cards active
+most recently are read in each search, and a search with more says so.</p>
+<p>GitHub, Azure DevOps, Jira and Fizzy are read over REST <strong>by <a href="cloud.html">hura cloud</a>,
+with the tokens your account keeps there</strong>, so trackers need you signed in to
+it (the <strong>Account</strong> page of the settings; the phone's Account tab).
+They are the same on every device signed in to the account. A hura server is
+not involved: it holds no tracker, no token and no ticket, and needs no setup
+for any of this.</p>
+<p>A tracker that could not be read says so at the top of the sidebar rather than
+leaving its rows quietly missing, which would look exactly like having nothing
+assigned. An Azure DevOps token that can read work items but not code says
+that its pull requests need <em>Code (read)</em>; its tickets still show.</p>
+<h2 id="filters">Filters<a class="anchor" href="#filters" aria-label="Link to this section">#</a></h2>
+<p><strong>A Jira tracker can have JQL filters of its own</strong>, each a name and a query, set
+under that tracker on the <strong>Trackers</strong> page of the settings (on the phone, by
+tapping the tracker). Each is a group in the Tickets list, named after it,
+between <strong>Assigned to me</strong> and <strong>Created by me</strong>, and holds every ticket the
+query matches, yours included. Two trackers' filters of the same name are one
+group. On hura cloud's <code>free</code> plan an account has room for three filters
+across all its trackers; <code>pro</code> has no limit.</p>
+<p>The JQL is sent as written, to the same <code>/rest/api/3/search/jql</code> with the same
+fields, one request per filter after your own search, and the first hundred
+results are read. Nothing is added to it, so a filter that should leave done
+tickets out says <code>statusCategory != Done</code>. A filter with a query Jira refuses
+says so at the top of the sidebar, as <code>work · ready: &lt;what Jira said&gt;</code>, and the
+rest of the tracker is read as usual. A filter needs a name and a query, and
+two on one tracker cannot share a name; that is checked when it is saved.</p>
+<p><strong>Every tracker can leave out the tickets you created</strong> that nobody has
+assigned you: <strong>Show the tickets I created</strong>, under the tracker. On Jira that
+narrows its own search to <code>assignee = currentUser()</code>. With every tracker leaving
+them out, or none of them created by you, the <strong>Created by me</strong> group is gone. A ticket you created that a
+filter matches is still in that filter. Pull requests you opened are not
+affected.</p>
+<p>Filters are kept with the tracker in the account, beside its token, as
+<code>jql_filters</code>.</p>
+<h2 id="a-review-queue">A review queue<a class="anchor" href="#a-review-queue" aria-label="Link to this section">#</a></h2>
+<p><strong>Some teams ask nobody on the pull request.</strong> It is opened with no reviewers,
+its link goes in a comment on its ticket, and the ticket moves to a status like
+<em>Ready for Review</em>. Whoever picks it moves the ticket on and puts themselves in
+a person field like <em>Responsible Reviewer</em>. The forge never hears who is
+reviewing, so its "waiting on you" finds nothing; the board is the queue.</p>
+<p>A Jira tracker can read that board: <strong>Pull requests handed out for review on
+the board</strong>, under the tracker on the <strong>Trackers</strong> page of the settings (and
+under the tracker on the phone). It asks for:</p>
+<div class="table"><table><tbody><tr><td><strong>Waiting in</strong></td><td>the status a ticket waits in for somebody to pick it; <code>Ready for Review</code> to start with</td></tr><tr><td><strong>Picked into</strong></td><td>the status it moves to once picked; <code>Review</code></td></tr><tr><td><strong>Reviewer field</strong></td><td>the person field that says who picked it, by its name; <code>Responsible Reviewer</code></td></tr><tr><td><strong>Only where (JQL)</strong></td><td>optional JQL that narrows both, such as <code>project = WEB</code></td></tr></tbody></table></div>
+<p>Two searches are made beside your tickets: <code>status = "&lt;waiting in&gt;"</code>, and
+<code>status = "&lt;picked into&gt;" AND "&lt;reviewer field&gt;" = currentUser()</code>, each with
+the scope added. A ticket's pull requests are the links to pull requests
+written on it, in its comments newest first and then its description. Jira's
+development panel is not read: the integration that fills it guesses from
+branch names and commit messages, and links the wrong pull requests to the
+wrong tickets often enough to be worse than nothing. Each link is read with
+your GitHub tracker for its host or your Azure DevOps tracker for its
+organisation, so the queue needs one of those as well. One that is no longer
+open is left out, and so are your own, which you cannot review.</p>
+<p>The ones waiting are <strong>Ready for review</strong>, saying <strong>To pick</strong>, with the
+ticket's mark on the row; the ones you picked are in <strong>Waiting on me</strong>.
+<strong>Pick</strong> on the row, <em>Pick It</em> in its menu, or a swipe on the phone does what
+the board has done by hand: you in the reviewer field, then the ticket moved.
+It is checked first, so a ticket somebody else has picked, or that is no
+longer waiting, is refused with who has it or where it is. Picking one that is
+already yours does nothing, and if Jira refuses the move, the field is put
+back as it was.</p>
+<h2 id="rest-here-mcp-there">REST here, MCP there<a class="anchor" href="#rest-here-mcp-there" aria-label="Link to this section">#</a></h2>
+<p>The agent may also have a Jira MCP server; this is not that, and the difference
+is deliberate. REST is for what the <em>interface</em> shows: a list, on a timer,
+rendered as rows. MCP is for what the <em>agent</em> gets: a tool it calls when it
+decides to, which is also how a ticket gets a comment or moves along, if you
+want the agent to do it. The window changes a ticket only when you press
+something, and never on a timer.</p>
+<h2 id="changing-a-ticket">Changing a ticket<a class="anchor" href="#changing-a-ticket" aria-label="Link to this section">#</a></h2>
+<p>Jira tickets can be changed where they are read, with the tracker's own token:</p>
+<ul>
+<li><strong>Status.</strong> The status under the title is a list of the workflow's
+transitions out of it, named by where each lands. A transition whose screen has required
+fields fails with Jira's own message.</li>
+<li><strong>Fields.</strong> <strong>Edit Fields</strong> in the bar, or the pencil on the description,
+turns it into the ticket's edit screen: the fields Jira's edit screen has for it, each as its control (title
+and text, Markdown for rich text, numbers such as story points, dates,
+selects and multi-selects, labels, priority, and people, found by name). A
+field of any other type is shown read-only with its value, and a field this
+account may not change is not on the form. Only the fields you changed are
+saved, so whatever somebody else changed since the form opened is left
+alone. Ctrl+Enter saves; Escape leaves a form with nothing changed on it.</li>
+<li><strong>Comments.</strong> A new one is written in Markdown at the head of the
+comments, or at their foot when they are read oldest first, and Ctrl+Enter
+sends it. Your own comments have an edit and a delete (the delete asks
+first); other people's do not.</li>
+</ul>
+<p><strong>Rich text is Markdown here and Jira's document format there.</strong> Paragraphs,
+headings, lists and checklists, code, quotes, rules, bold, italics,
+strike-through, inline code and links go both ways intact. Tables, panels,
+collapsible sections, mentions, status lozenges, dates and images do not exist
+in Markdown, so they become their text, or nothing for an image. When a
+description or comment holds any of those, the box says which, under it,
+<em>before</em> you save. Saving from here flattens them, and Jira is where to edit it
+if they matter.</p>
+<div class="table"><table><thead><tr><th>What</th><th>Request</th></tr></thead><tbody><tr><td>the edit screen</td><td><code>GET /rest/api/3/issue/{key}?expand=editmeta&amp;fields=*all</code></td></tr><tr><td>save</td><td><code>PUT /rest/api/3/issue/{key}</code> with the changed fields</td></tr><tr><td>statuses</td><td><code>GET</code> and <code>POST /rest/api/3/issue/{key}/transitions</code></td></tr><tr><td>comments</td><td><code>POST</code>, <code>PUT</code> and <code>DELETE /rest/api/3/issue/{key}/comment[/{id}]</code></td></tr><tr><td>people</td><td><code>GET /rest/api/3/user/assignable/search</code> for the assignee, <code>/user/search</code> otherwise</td></tr></tbody></table></div>
+<p><strong>Fizzy cards</strong> are changed in the same places, in Fizzy's terms:</p>
+<ul>
+<li><strong>Status.</strong> A card is in <em>Maybe?</em>, in one of its board's columns, <em>Not Now</em>
+or <em>Done</em>, and the status line lists every one of those it is not in. Moving
+a done or postponed card into a column or back to <em>Maybe?</em> reopens it, as in
+Fizzy.</li>
+<li><strong>The card.</strong> <strong>Edit Fields</strong> edits its title and description (Markdown here,
+HTML there, with the same warning about what Markdown cannot hold), who is
+assigned (everybody in the account, ticked), its tags, its steps (one per
+line, <code>- [x]</code> for a done one), and its board. Assignees and tags are toggles
+in Fizzy, so a save reads the card again and toggles only what differs from
+what you asked for. A card with more than five people on it shows them
+read-only, since Fizzy only says who the first five are.</li>
+<li><strong>Comments</strong>, as for Jira: a new one beside the others, and your own edited or
+deleted in place.</li>
+</ul>
+<div class="table"><table><thead><tr><th>What</th><th>Request</th></tr></thead><tbody><tr><td>the card</td><td><code>GET /{account}/cards/{n}</code>, its <code>comments</code>, and the account's <code>users</code> and <code>boards</code> for the form</td></tr><tr><td>save</td><td><code>PUT /{account}/cards/{n}</code>; <code>POST …/assignments</code> and <code>…/taggings</code> per toggle; <code>POST</code>, <code>PUT</code> and <code>DELETE …/steps[/{id}]</code>; <code>PUT …/board</code></td></tr><tr><td>status</td><td><code>POST …/triage</code> with a column, <code>DELETE …/triage</code> for <em>Maybe?</em>, <code>POST …/not_now</code>, <code>POST …/closure</code></td></tr><tr><td>comments</td><td><code>POST</code>, <code>PUT</code> and <code>DELETE …/comments[/{id}]</code></td></tr></tbody></table></div>
+<p>Changing a card needs a token with <em>Read + Write</em>; one that can only read
+gets Fizzy's refusal, repeated.</p>
+<p>GitHub and Azure DevOps tickets are still changed in the browser.</p>
+<h2 id="a-link-to-one">A link to one<a class="anchor" href="#a-link-to-one" aria-label="Link to this section">#</a></h2>
+<p><strong>A link to a ticket or a pull request one of your trackers reads opens it
+here</strong>, the same as clicking its row: in a chat, in a ticket's description, in
+a pull request's conversation, and in a terminal, where an address opens on
+⌘-click (Ctrl-click elsewhere). On the desktop it opens in the middle of the
+window; on the phone, over whatever it was tapped in. These are matched:</p>
+<div class="table"><table><thead><tr><th>Tracker</th><th>Links</th></tr></thead><tbody><tr><td>Jira</td><td><code>{site}/browse/WEB-12</code>, a project's issue list at <code>…/issues/WEB-12</code>, and a board with one open, <code>…?selectedIssue=WEB-12</code></td></tr><tr><td>Fizzy</td><td><code>{site}/{account}/cards/42</code></td></tr><tr><td>GitHub</td><td><code>https://{host}/{owner}/{repo}/pull/58</code>, and anything after it (<code>/files</code>, a comment), on github.com or the server a tracker names</td></tr><tr><td>Azure DevOps</td><td><code>https://dev.azure.com/{org}/{project}/_git/{repo}/pullrequest/7</code>, and the older <code>{org}.visualstudio.com</code> form</td></tr></tbody></table></div>
+<p>The site, the server or the organisation has to be one a tracker is set up
+for. A GitHub issue or an Azure DevOps work item still opens in the browser,
+as its row does. One the sidebar has a row for opens as that row, Everyone
+else's included; one it does not is read first. Where more than one tracker
+could read it (two GitHub tokens on one host that see different repositories,
+say), each is asked in turn, the likeliest first, and the first that reads it
+opens it. If none can (a repository no token can see, a card since deleted),
+the link goes to the browser after all.</p>
+<p>On the desktop, <strong>⌘-click or a middle click</strong> opens any other link in the
+browser, and so does the ↗ in an open ticket's or pull request's bar. On the
+phone, <em>Open in the Browser</em> in the ⋯ menu does.</p>
+<p><strong>The command palette opens one by its key, its number or its link.</strong> ⌘K
+(Ctrl+K elsewhere) opens it; <code>#</code> at the start narrows it to tickets and pull
+requests, and ⌘⇧O (Ctrl+Shift+O) opens it there. The sidebar's rows are in
+it, by title, key and number, and what is typed is looked up besides:</p>
+<div class="table"><table><thead><tr><th>Typed</th><th>Opens</th></tr></thead><tbody><tr><td><code>WEB-12</code></td><td>that Jira ticket, read first if the sidebar has no row for it</td></tr><tr><td><code>#12</code></td><td>pull request 12 in the repository of the project in front</td></tr><tr><td><code>shop#12</code>, <code>owner/name#12</code></td><td>one in that project's repository, or in that GitHub repository</td></tr><tr><td><code>12</code>, after <code>#</code></td><td>the same as <code>#12</code></td></tr><tr><td>a link</td><td>whatever a click on it would open</td></tr></tbody></table></div>
+<p>⌘↩ (Ctrl+Enter) on a ticket or a pull request starts a worktree from it
+instead: a ticket in the project in front, a pull request in a clone of its
+repository, to work on it if it is yours and to review it if not.</p>
+<h2 id="reading-and-reviewing-a-pull-request">Reading and reviewing a pull request<a class="anchor" href="#reading-and-reviewing-a-pull-request" aria-label="Link to this section">#</a></h2>
+<p><img src="images/pull-request.png" alt="A pull request read in the window: #233 with Submit Review and Work on It, Sam&#x27;s branch going into main, the Overview&#x27;s merge card saying one approval is still required with Enable Auto-Merge and Squash and Merge, the checks, comments and approvals bars, and the description" width="2560" height="1600" loading="lazy"></p>
+<p><strong>Click a pull request</strong> and it opens in the middle of the window, where a
+worktree would be, laid out as GitHub's own pull request page is: a bar with
+its number and title, <strong>Submit Review</strong> and the ↗; the title large, with the
+worktree on it or <strong>Work on It</strong> at its end, and under it its state, who
+opened it, which branch goes into which, and how many lines and files it
+changes. One scroll takes the whole page, so the title and the tabs go up out
+of the way while the files are read. The tabs:</p>
+<ul>
+<li><strong>Overview</strong>: first a merge card saying whether it can merge, or the first
+thing holding it back (conflicts, required checks failing, changes asked
+for, a required review still to come, required checks running, nobody
+having approved). Under that, <strong>Checks</strong>, <strong>Comments</strong> and <strong>Approvals</strong>,
+each a bar of its parts that opens to the list: the checks, failing first;
+every review thread, unresolved first, a click going to its line in the
+files or its place in the conversation; and the reviewers and where each
+stands. Then the description, and the conversation: comments, reviews,
+threads on lines and commits, newest first (or oldest; the order is a menu),
+filtered <strong>All</strong>, <strong>Unresolved</strong> or <strong>Mine</strong>. A resolved thread starts shut,
+showing its file, its line and who started it, since a long review is mostly
+settled threads. Beside it all is a column of the worktree on it, its
+reviewers, the review queue's ticket, and everybody taking part.</li>
+<li><strong>Commits</strong>: grouped by the day they were written. A commit's title opens
+its changes in Files Changed.</li>
+<li><strong>Checks</strong>: every check by name, grouped by how it came out, each with a
+link to its log. A check opens to its steps, read again every five seconds
+while it runs: a GitHub Actions job's steps, and for an Azure Pipelines
+build, whether it reports on GitHub or on Azure DevOps, the build's timeline
+from Azure DevOps (a job's tasks, or the pipeline's jobs). That timeline is
+read with your Azure DevOps tracker for the build's organisation; without
+one, a public project still answers and a private one says which
+organisation to add.</li>
+<li><strong>Files Changed</strong>: a tree of the files it changes, with a filter, beside one
+scroll of every file's diff, unchanged stretches folded away. Measured from
+where the branch left its base, the way the forge's own page measures it, so
+what landed on the base since is not shown as this pull request's. <strong>All
+Commits</strong> narrows to one commit, or with a shift-click to a run of them,
+with arrows to the one before and after. A <strong>Viewed</strong> box on each file folds
+it and is counted; it is kept on this computer and forgotten when the branch
+moves.</li>
+</ul>
+<p><strong>From here you can do what a reviewer does.</strong> Comment on the pull request, or
+on a line by clicking its number in a diff; reply to a thread, resolve it or
+open it again, or <strong>Reply and Resolve</strong> in one; rewrite or delete a comment of
+your own; and review it from <strong>Submit Review</strong> in the bar. On GitHub that is
+its two verdicts, Approve and Request Changes, and a request for changes needs
+a comment, as on GitHub. Your own pull request offers neither, because GitHub
+refuses a review of your own. Azure DevOps has its five votes (approve,
+approve with suggestions, wait for the author, reject, and resetting yours),
+and a comment written with one is posted beside it. Suggesting a change stays
+on the forge, one click away on the ↗.</p>
+<p><strong>It can be merged from here too</strong>, from the merge card. On GitHub the button
+starts on the method GitHub's own button would (the one you last used in that
+repository, or its default), and the others are in its menu. On Azure DevOps
+it is <strong>Complete</strong>, with the ways the branch's policy allows and <em>Delete the
+Branch After</em>; GitHub deletes the branch or not as the repository says. It
+asks first, naming the commit it merges: if anything was pushed since the page
+was read, the forge refuses. While checks or reviews still hold it back,
+<strong>Enable Auto-Merge</strong> (on Azure DevOps, <strong>Set Auto-Complete</strong>) has it merge
+itself once they pass, and the card says it is set, by whom and how. A token
+that may not merge it says <em>This account can't merge it</em>.</p>
+<p><strong>What its reviewers said can go to the agent working on it.</strong> With a
+worktree on the pull request's branch, <strong>Send Comments to the Agent</strong>, in the
+menu beside the worktree at the end of the title, sends it every thread that
+is still open and has a word in it from someone other than the author, with
+the author's replies, as one message by file and line. The server remembers
+which comments each session has been sent, so the agent hears each one once.
+<strong>Send review comments to their agents</strong>, on the <strong>General</strong> page of the
+settings (on the phone, <strong>Send Review Comments to Agents</strong> on the Trackers
+screen), does it for every pull request you opened each time the sidebar is
+read, while the app is open. It is off by default, because it types into an
+agent that may be busy with something else.</p>
+<div class="table"><table><thead><tr><th>What</th><th>GitHub</th><th>Azure DevOps</th></tr></thead><tbody><tr><td>the pull request, its checks, reviewers and conversation</td><td>one GraphQL query</td><td><code>connectionData</code>, then <code>GET _apis/git/pullrequests/{id}</code>, its <code>threads</code> and <code>statuses</code>, and <code>_apis/policy/evaluations</code> for the branch policies</td></tr><tr><td>a check's steps</td><td>one GraphQL query for its check run</td><td><code>GET _apis/build/builds/{id}/timeline</code></td></tr><tr><td>the commits</td><td><code>GET /repos/{repo}/pulls/{n}/commits</code></td><td>its <code>commits</code></td></tr><tr><td>the files</td><td><code>GET /repos/{repo}/pulls/{n}</code>, then <code>compare/{base}...{head}</code></td><td>the last of its <code>iterations</code>, and that one's <code>changes</code></td></tr><tr><td>a commit's files, or a run's</td><td><code>commits/{sha}</code>, or <code>compare/{before}...{to}</code></td><td>the commit's changes, or the diff between two</td></tr><tr><td>both sides of a file</td><td>one GraphQL query for both blobs</td><td><code>GET …/items</code> at each commit</td></tr><tr><td>a comment, a reply</td><td><code>POST /repos/{repo}/issues/{n}/comments</code>, <code>…/pulls/{n}/comments/{id}/replies</code></td><td><code>POST …/threads</code>, <code>…/threads/{id}/comments</code></td></tr><tr><td>a comment on a line</td><td><code>POST /repos/{repo}/pulls/{n}/comments</code></td><td><code>POST …/threads</code></td></tr><tr><td>rewriting, deleting yours</td><td><code>PATCH</code>, <code>DELETE</code> on <code>…/issues/comments/{id}</code> or <code>…/pulls/comments/{id}</code></td><td><code>PATCH</code>, <code>DELETE …/threads/{t}/comments/{c}</code></td></tr><tr><td>resolving a thread</td><td><code>resolveReviewThread</code> and <code>unresolveReviewThread</code></td><td><code>PATCH …/threads/{id}</code>, as <em>fixed</em> or <em>active</em></td></tr><tr><td>a review, a vote</td><td><code>POST /repos/{repo}/pulls/{n}/reviews</code></td><td><code>PUT …/reviewers/{you}</code></td></tr><tr><td>merging</td><td><code>PUT /repos/{repo}/pulls/{n}/merge</code>, naming the commit</td><td><code>PATCH</code> the pull request to <em>completed</em>, naming the commit</td></tr><tr><td>merging once it can</td><td><code>enablePullRequestAutoMerge</code> and <code>disablePullRequestAutoMerge</code></td><td><code>PATCH</code> its <code>autoCompleteSetBy</code></td></tr></tbody></table></div>
+<p>The conversation is the newest hundred comments and the newest hundred threads;
+a longer one says how many more are on the forge. An Azure DevOps thread that
+only records something happening (a reviewer joining, a branch updated) is left
+out, except a vote, which is shown as the review it is. Its checks are two
+requests of their own, and a pull request whose checks could not be read still
+opens, saying so.</p>
+<h2 id="a-review-by-an-agent">A review by an agent<a class="anchor" href="#a-review-by-an-agent" aria-label="Link to this section">#</a></h2>
+<p><strong>Review in Background</strong>, in a pull request's right-click menu and in the menu
+beside <strong>Work on It</strong> at the end of its title, starts a chat worktree on its
+branch with the project's defaults, without the create form and without
+leaving what you are doing. <strong>Review It</strong> does the same through the form (see
+<a href="#what-a-pull-request-becomes">What a pull request becomes</a>). The agent reads
+the changes, runs the tests that cover them, and files what it finds as
+<strong>drafts</strong> with the review tools its host gives it: comments on lines of the
+diff, or on the pull request as a whole, each with a severity (blocking, risk,
+nit or question), and then a summary with a verdict. It does not commit, push
+or comment on the pull request.</p>
+<p>The drafts appear in <strong>Files Changed</strong>, at their lines, while the agent is
+still filing them, and the tab counts them. The <strong>Review</strong> bar over the files
+holds the rest: the drafts on the whole, what the review says, its verdict,
+what the agent has spent, and <strong>Publish</strong>. Each draft can be rewritten, given
+another severity, dismissed and restored, or asked about, in which case the
+question goes to the agent and its answer comes back on the draft. A line
+comment of your own can join them with <strong>Add to the Review</strong>. The agent's own
+conversation is the <strong>Review Agent</strong> tab.</p>
+<p><strong>Publish</strong> posts every kept draft as one review. On GitHub that is one review
+with the line comments and the verdict; a draft on a line outside the diff's
+hunks goes in the review's text, naming its lines, because GitHub refuses a
+comment there and with it the whole review. On Azure DevOps, which has no
+reviews, it is a thread for each, then the vote. A published draft remembers
+it, so publishing again does not post it twice.</p>
+<p>When the pull request moves on, the drafts written at an older commit say so,
+and <strong>Review What Changed</strong> has the agent bring its working copy up to date,
+move its drafts to their lines and review what is new. An agent's run stops
+after 60 turns or an estimated $2, whichever comes first; the drafts it filed
+are kept, and a message to it, or a question on a draft, carries on with as
+much again. A review's worktree lives in the pull request's view, so it is
+left off the sidebar's list unless it is pinned or waiting on you.</p>
+<h2 id="setting-one-up">Setting one up<a class="anchor" href="#setting-one-up" aria-label="Link to this section">#</a></h2>
+<p>Trackers are kept in your <a href="account.html">hura cloud account</a>, and set up on the
+<strong>Trackers</strong> page of the settings, under Connections; on the phone, the
+<strong>Trackers</strong> button on the Inbox tab. Signed out, the sidebar says
+trackers need a hura cloud account, and its <strong>Sign In</strong> opens the settings to
+sign in; signed in with none set up, its <strong>Add a Tracker</strong> opens the Trackers
+page.</p>
+<div class="table"><table><thead><tr><th>Tracker</th><th>Asks for</th><th>Token</th></tr></thead><tbody><tr><td>Jira</td><td>the site (<code>https://your-org.atlassian.net</code>) and the email of the account the token belongs to</td><td>an API token, from id.atlassian.com → Security → API tokens</td></tr><tr><td>Azure DevOps</td><td>the organisation and the project</td><td>a personal access token with <em>Work Items (read)</em> for the tickets and <em>Code (read)</em> for the pull requests, or <em>Code (read &amp; write)</em> to comment and vote on them</td></tr><tr><td>GitHub</td><td>a repository (<code>owner/name</code>), or nothing for every repository the token can see; and a server, or nothing for github.com, to read a GitHub Enterprise Server</td><td>a token that can read issues and pull requests, and write pull requests to comment and review</td></tr><tr><td>Fizzy</td><td>the site, or nothing for <code>https://app.fizzy.do</code>; and an account, by its name or the number in its address, or nothing for every account</td><td>a personal access token, from your profile → API → Personal access tokens; <em>Read</em> lists your cards, <em>Read + Write</em> also changes them and adds the <a href="#notifications">webhooks</a></td></tr></tbody></table></div>
+<p>A <strong>name</strong> is optional, and only worth giving a second tracker of the same kind.</p>
+<p>On hura cloud's <code>free</code> plan an account has room for one tracker and three
+filters; <code>pro</code> has no limits (see <a href="cloud.html">hura cloud</a>). Adding past the limit
+is refused, saying so.</p>
+<p><strong>A Fizzy or a GitHub Enterprise Server you run yourself</strong> is the address it
+is at. hura cloud is what reads it, and it only sends requests over HTTPS to an
+address on the public internet (see <a href="cloud.html">hura cloud</a>), so one reachable
+only on your own network, behind a VPN or over plain HTTP cannot be read from
+there.</p>
+<p>The token is kept in your hura cloud account, encrypted, and never shown
+again. A tracker whose token has expired has a field on its row to paste a new
+one; removing a tracker removes its token with it. GitHub and Jira can also be
+<strong>connected</strong> through their own sign-in instead of a pasted token (see
+<a href="cloud.html#connecting-a-tracker-through-its-own-sign-in">hura cloud</a>).</p>
+<h2 id="notifications">Notifications<a class="anchor" href="#notifications" aria-label="Link to this section">#</a></h2>
+<p>hura cloud reads the account's trackers on its plan's timer (every hour on
+<code>free</code>, every minute on <code>pro</code>) and tells every device signed in to it when:</p>
+<ul>
+<li>a ticket <strong>changes status</strong>: <code>PROJ-7 · To Do → In Progress</code>;</li>
+<li>a ticket <strong>gets a comment from somebody else</strong>. Your own are never announced,
+which is why Jira is asked who the token belongs to;</li>
+<li>a ticket <strong>becomes yours</strong>: <code>PROJ-12 · assigned to you</code>;</li>
+<li>a ticket <strong>turns up in one of your filters</strong>: <code>PROJ-40 · new in ready for review</code>.
+A ticket that is only there for a filter is also announced when it changes
+status or gets a comment, like your own;</li>
+<li>a pull request <strong>starts waiting on you</strong>: <code>Spoon-Knife #61 · review requested</code>;</li>
+<li>a pull request <strong>arrives in a review queue</strong>: <code>Spoon-Knife #62 · ready for review</code>. One you picked yourself is not news to you, and is not announced
+again as waiting on you;</li>
+<li>one of <strong>your</strong> pull requests' <strong>checks fail</strong>, or it is <strong>approved</strong>, or
+<strong>changes are asked for</strong>.</li>
+</ul>
+<p>Everyone else's pull requests are never announced.</p>
+<p>Other edits are deliberately left out: a notification for every re-estimate is
+one nobody reads by Friday. More than three changes at once is one
+notification listing them.</p>
+<p>What was seen is kept with the account, so a change is announced once, on every
+device, and never twice. The first read is the baseline and says nothing, and so is the first read of a tracker or a filter
+you have just added. A tracker that could not be read is not a list of things
+that left it, and it coming back is not a list of arrivals. A filter that could
+not be read starts again from a baseline when it next answers.</p>
+<p><strong>A Fizzy tracker is told at once.</strong> As it is added, given a token or pointed
+at another account, hura cloud puts a webhook on every board in each account
+the token runs (an owner's or an admin's: Fizzy lets nobody else add one),
+named <em>hura</em>, sending every card and comment event. A delivery makes the
+account due, and it is read within seconds rather than at its next turn; what
+changed is still found by reading, never taken from the delivery. The boards
+are looked at again every six hours, for a board added since or a webhook Fizzy
+turned off after failed deliveries, and removing the tracker removes its
+webhooks. The tracker's row on the Trackers page says what was found
+(<code>webhooks on 3 boards</code>), or why there are none: a token that can only read, or
+an account you are only a member of, which is read on the timer as before.
+(On <code>free</code> a webhook does not hasten a read: the account waits for its hourly
+one.)</p>
+<p><strong>So is a Jira site connected through Atlassian.</strong> As it is connected, hura
+cloud registers a webhook on the site with that connection's token, for every
+issue and comment event. Atlassian allows an app five per person and site, and
+a little JQL with no <code>currentUser()</code> and no saved filters, and not an empty
+one, so it asks for every project the connection can see, by name, and the
+service sorts it: a delivery makes the account due when its
+issue is assigned to you or reported by you (or was assigned to you until
+then), or was in the last read of the tracker, a filter's included. Any
+other issue on a tracker with filters is asked about a few seconds later,
+when Jira's search has caught up: every such issue of the tracker's in one
+search, <code>issuekey in (…) AND ((filter) OR (filter) …)</code> with each filter's
+<code>ORDER BY</code> left off, and the account is due if any filter holds one. A filter
+Jira refuses is left out of that and the rest asked again. Jira stops
+sending a webhook thirty days after it was made or renewed, so it is renewed
+every day, and made again if it is gone or the site's projects have changed
+(a project added in between is read on the timer until then); removing
+the tracker removes it. A
+Jira tracker with a pasted API token cannot have one and is read on the
+timer, and so is one connected before hura asked for <code>manage:jira-webhook</code>,
+whose row says to connect it again.</p>
+<p><strong>The desktop</strong> is told over a connection it keeps open to the service while
+its window is, as an OS notification, and reads the sidebar again. It is
+<strong>When my tickets or pull requests change</strong>, under Notifications on the
+<strong>General</strong> page of the settings. Turned off, the sidebar is still read every
+three minutes and on <strong>Read Them Again</strong> in its ⋯ menu, because it is on
+screen; only the notifications stop.</p>
+<p><strong>The phone</strong> is told through the push relay, in the same words, as
+notifications from the hura app, whether or not the app is open. It is
+<strong>Notify When They Change</strong> on the Trackers screen (the Inbox tab's
+<strong>Trackers</strong> button), off until you turn it on, because turning it on asks for
+permission.</p>
+<h2 id="what-a-ticket-becomes">What a ticket becomes<a class="anchor" href="#what-a-ticket-becomes" aria-label="Link to this section">#</a></h2>
+<p>Starting from a row (its start button, or <em>Start in …</em> in its right-click
+menu), from <strong>Start Work</strong> at the end of an open ticket's title, or from the
+command palette's ⌘↩ fills in three things:</p>
+<div class="table"><table><tbody><tr><td>the task</td><td><code>PROJ-123: Add the changelog</code> and the ticket's URL, so the agent's first instruction says why it exists</td></tr><tr><td>the session name</td><td><code>proj-123-add-the-changelog</code>, cut to what a session name may be</td></tr><tr><td>the branch</td><td><code>&lt;branch_prefix&gt;/PROJ-123-add-the-changelog</code>. The key keeps its case, because a tracker's commit hooks and your reviewers both look for <code>PROJ-123</code></td></tr></tbody></table></div>
+<p><code>branch_prefix</code> is the server's, <strong>Branch prefix</strong> on the <strong>New Worktrees</strong> page
+of the settings, because it names every
+session's branch there including the ones started from a terminal. It is the one
+thing the sidebar asks the server for; without an answer the branch uses the
+default <code>hura</code> prefix and a warning says so.</p>
+<p><strong>A ticket does not know which repository it is about.</strong> A Jira issue names a
+project and a work item names an area path; neither is a clone URL, and guessing
+from a name would be wrong in exactly the cases where it matters. So the start
+button asks which project, the selected worktree's first; with one project it
+starts there. <strong>Start Work</strong> starts in the selected worktree's project, and the
+menu beside it picks another.</p>
+<p>The session records which ticket it came from (tracker, key and link) as a
+note about where the work came from, and that is how the row finds it again.
+Nothing writes back through it.</p>
+<h2 id="what-a-pull-request-becomes">What a pull request becomes<a class="anchor" href="#what-a-pull-request-becomes" aria-label="Link to this section">#</a></h2>
+<p>A pull request's start button, <em>Work on It</em> and <em>Review It</em> in its right-click
+menu, and <strong>Work on It</strong> at the end of its title with <em>Review It</em> in the menu
+beside it, all open the create form in a project that is a clone of its
+repository. <em>Review in Background</em> starts the same review without the form
+(see <a href="#a-review-by-an-agent">A review by an agent</a>); the phone has <em>Review It</em>
+and <em>Work on It</em>, and a swipe for each. A project cloned over SSH counts:
+<code>git@github.com:o/r.git</code> is the repository its pull requests call
+<code>https://github.com/o/r</code>. With no such project there is nothing to start in,
+and the start button's tooltip says so.</p>
+<p><strong>Either way the worktree is on the pull request's own branch</strong>, checked out
+from the remote and tracking it, rather than a new branch made from its base.
+The base is the branch it merges into, so the diff pane measures the whole of
+the pull request and not only what the agent adds to it. If the branch has gone
+from the remote by the time the sandbox clones (merged, say), the seeding fails
+and says so rather than making a new branch of that name.</p>
+<div class="table"><table><thead><tr><th></th><th>the task, filled in</th></tr></thead><tbody><tr><td><strong>work on it</strong></td><td>its name, title and link, which branch this is and what it merges into, and that pushing updates the pull request; the instruction is yours to write under it</td></tr><tr><td><strong>review it</strong></td><td>the same, then the instruction: read the changes with <code>git diff origin/&lt;base&gt;...HEAD</code> and the commits with <code>git log origin/&lt;base&gt;..HEAD</code>, run the tests that cover them, and file what is wrong, what is risky and anything smaller as review drafts on their files and lines, then a summary with a verdict; and do not commit, push or comment on the pull request</td></tr></tbody></table></div>
+<p>A review that does not push is asked, not enforced: the session has the same
+policy and credentials as any other, because running the tests usually needs
+them. What goes on the pull request is still yours to say, by publishing the
+drafts from its view.</p>
+<p><strong>A pull request opened from a fork cannot be started on.</strong> Its branch is in
+the fork, which this worktree's clone does not have and could not push to, so
+its row says <em>fork</em> and has no start button.</p>
+<p>The session records which pull request it came from, beside where it records a
+ticket, and that is how its row and its tree mark find it. The create goes to
+the server as a request of its own, <code>create-from-pull</code>, so a server from before
+this answers that it does not know it, and the form says to <code>hurad update</code> it,
+rather than ignoring the pull request and making a new branch with its name.</p>
+<h2 id="what-it-costs">What it costs<a class="anchor" href="#what-it-costs" aria-label="Link to this section">#</a></h2>
+<p>Your hura cloud account holds a token that can read your tickets, encrypted
+with a key of the account's own (see <a href="cloud.html">hura cloud</a>). Neither this
+computer nor the phone keeps one.</p>
+<p>A Jira API token acts as you, so it can do whatever your account can, and the
+window uses that to change tickets when you ask it to. On GitHub and Azure
+DevOps it writes only a comment, a reply, a resolved thread, a review or a
+merge, and only when you press the button; picking from a review queue changes
+the Jira ticket the same way. Nothing else changes anything: the timer only
+reads. Scope those tokens to what you use rather than reusing an
+administrative one: <em>Work Items (read)</em> and <em>Code (read)</em>, or <em>Code (read &amp;
+write)</em> to review and complete from here, and a GitHub token that can read
+issues and write pull requests (and contents, to merge) and nothing more.</p>
+      </article>
+      <p class="edit"><a href="https://github.com/tobiaswadsethdev/hura/blob/main/docs/tickets.md">Edit this page on GitHub</a></p>
+      <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="shortcuts.html"><span>Previous</span>Keyboard shortcuts</a><a class="pager-next" href="account.html"><span>Next</span>Your hura cloud account</a></nav>
+    </main>
+
+    <aside class="docs-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p><ul><li class="toc-2"><a href="#a-row">A row</a></li><li class="toc-2"><a href="#what-is-asked">What is asked</a></li><li class="toc-2"><a href="#filters">Filters</a></li><li class="toc-2"><a href="#a-review-queue">A review queue</a></li><li class="toc-2"><a href="#rest-here-mcp-there">REST here, MCP there</a></li><li class="toc-2"><a href="#changing-a-ticket">Changing a ticket</a></li><li class="toc-2"><a href="#a-link-to-one">A link to one</a></li><li class="toc-2"><a href="#reading-and-reviewing-a-pull-request">Reading and reviewing a pull request</a></li><li class="toc-2"><a href="#a-review-by-an-agent">A review by an agent</a></li><li class="toc-2"><a href="#setting-one-up">Setting one up</a></li><li class="toc-2"><a href="#notifications">Notifications</a></li><li class="toc-2"><a href="#what-a-ticket-becomes">What a ticket becomes</a></li><li class="toc-2"><a href="#what-a-pull-request-becomes">What a pull request becomes</a></li><li class="toc-2"><a href="#what-it-costs">What it costs</a></li></ul>
+    </aside>
+  </div>
+
+  <footer>
+    <span>hura · Apache-2.0</span>
+    <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+    <a href="./">Docs</a>
+    <a href="../privacy.html">Privacy</a>
+  </footer>
+
+  <dialog class="search" aria-label="Search the docs">
+    <div class="search-field">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false">
+      <kbd>esc</kbd>
+    </div>
+    <ul class="search-results" role="listbox"></ul>
+  </dialog>
+</body>
+</html>

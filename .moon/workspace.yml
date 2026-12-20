@@ -21,6 +21,8 @@ projects:
   desktop: 'apps/desktop'
   hurakit: 'apps/ios/HuraKit'
   ios: 'apps/ios'
+  # gethura.app, and the docs rendered into it.
+  site: 'site'
 
 vcs:
   client: 'git'

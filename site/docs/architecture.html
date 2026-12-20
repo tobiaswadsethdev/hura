@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Architecture · hura docs</title>
+  <meta name="description" content="Architecture: the crates, the modules, and three rules worth knowing before changing them">
+  <meta property="og:title" content="Architecture · hura docs">
+  <meta property="og:description" content="Architecture: the crates, the modules, and three rules worth knowing before changing them">
+  <meta property="og:image" content="https://gethura.app/images/desktop-ask.png">
+  <meta name="theme-color" content="#0b1711">
+  <link rel="icon" href="../images/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="../images/icon.png" type="image/png">
+  <link rel="apple-touch-icon" href="../images/apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="docs.css">
+  <script>document.documentElement.classList.add("js")</script>
+  <script src="docs.js" defer></script>
+</head>
+<!-- Written by scripts/build-docs.py from docs/architecture.md. Change that, not this. -->
+<body class="docs">
+  <div class="aurora" aria-hidden="true"><i></i></div>
+  <header class="nav docs-nav">
+    <div class="docs-brand">
+      <button class="menu-button" type="button" aria-controls="docs-side" aria-expanded="false" aria-label="Contents" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand" href="../"><img src="../images/icon.svg" alt="" width="28" height="28">hura</a>
+      <a class="docs-label" href="./">Docs</a>
+    </div>
+    <button class="search-button" type="button" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <span>Search the docs</span><kbd>⌘K</kbd>
+    </button>
+    <nav>
+      <a href="../">Home</a>
+      <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+      <a class="nav-cta" href="../#download">Download</a>
+    </nav>
+  </header>
+
+  <div class="docs-shell">
+    <aside class="docs-side" id="docs-side">
+      <nav aria-label="Documentation">
+<p class="side-group">Getting started</p><ul><li><a href="./">Overview</a></li><li><a href="install.html">Installing hura</a></li><li><a href="server.html">The server</a></li><li><a href="configuration.html">Configuration</a></li></ul>
+<p class="side-group">Using hura</p><ul><li><a href="desktop.html">The desktop app</a></li><li><a href="ios.html">The iPhone app</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="tickets.html">Tickets and pull requests</a></li><li><a href="account.html">Your hura cloud account</a></li><li><a href="notifications.html">Notifications on a phone</a></li><li><a href="worktrees.html">Worktree sessions</a></li></ul>
+<p class="side-group">Sandboxes</p><ul><li><a href="policy.html">Policy</a></li><li><a href="git-hosts.html">Git hosts</a></li><li><a href="toolchains.html">Toolchains</a></li><li><a href="skills.html">Skills</a></li><li><a href="mcp.html">MCP servers</a></li><li><a href="sandbox-image.html">The sandbox image</a></li></ul>
+<p class="side-group">Reference</p><ul><li><a href="relay-api.html">The relay's API</a></li><li><a href="cloud.html">hura cloud</a></li><li><a href="architecture.html" aria-current="page">Architecture</a></li><li><a href="moon.html">moon</a></li></ul>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <article class="prose">
+<h1>Architecture</h1>
+<p>A tour of the code, for anyone about to change some of it: this is the map.</p>
+<h2 id="the-shape-of-it">The shape of it<a class="anchor" href="#the-shape-of-it" aria-label="Link to this section">#</a></h2>
+<div class="code"><pre><code>      +-------------------------+     +---------------------------+
+      |   hurad (the CLI)        |     |  apps/desktop (webview)   |
+      | ls | diff | policy      |     |  projects | tabs | dock   |
+      |    | events | attach   |     +-------------+-------------+
+      +-----------+-------------+                   | tauri commands
+                  |                   +-------------+-------------+
+                  |                   |  hura-client (pinned TLS)  |
+                  |                   +-------------+-------------+
+                  |                                 | https + wss
+                  |                   +-------------+-------------+
+                  |                   |  hurad  (/rpc, /ws)        |
+                  |                   +-------------+-------------+
+                  |                                 |
+                +-+---------------------------------+-+
+                |             hura-core                |   nothing here draws
+                |  ops, sessions, policy, events,     |
+                |  seed, git, files, projects         |
+                +-----------------+-------------------+
+                                  |
+                    +-------------+-------------+
+                    |     Backend (a trait)     |   where a session runs
+                    +-------------+-------------+
+                                  |
+                              Sandboxed      (or Worktree, when the config allows it)
+                                  |
+   SessionStore              sbx-client
+   (~/.config/hura/         (CLI subprocess)
+    sessions.json)                |
+                   Docker Sandboxes daemon (sbx)
+                   and its proxy, on this machine
+                           |
+        +------------------+-------------------+
+        |                  |                   |
+    microVM A          microVM B           microVM C
+   clone+agent        clone+agent         clone+agent
+   +Docker Engine     +Docker Engine      +Docker Engine</code></pre></div>
+<p>The repository is grouped by what ships, and each of the three things that
+ship has its own version and its own releases:</p>
+<div class="table"><table><thead><tr><th></th><th>ships as</th><th>version in</th><th>tagged</th></tr></thead><tbody><tr><td><code>hurad/</code></td><td>the server: <code>install.sh</code>, <code>hurad update</code></td><td><code>Cargo.toml</code> (<code>[workspace.package]</code>)</td><td><code>hurad-vX.Y.Z</code></td></tr><tr><td><code>apps/desktop/</code></td><td>the desktop app: Windows installers, a Mac disk image</td><td><code>apps/desktop/src-tauri/tauri.conf.json</code> and four more</td><td><code>desktop-vX.Y.Z</code></td></tr><tr><td><code>apps/ios/</code></td><td>the iPhone app, through TestFlight</td><td><code>apps/ios/Config/Version.xcconfig</code></td><td><code>ios-vX.Y.Z</code>, and <code>ios-vX.Y.Z+N</code> per upload</td></tr><tr><td><code>services/</code></td><td>hura cloud and the push relay, deployed from <code>main</code></td><td>--</td><td>--</td></tr><tr><td><code>crates/</code></td><td>the libraries the server, hura cloud and the desktop app share</td><td>hurad's</td><td>--</td></tr></tbody></table></div>
+<p>Up to v0.54.0 there was one version for all of it, tagged <code>v...</code>. What a client
+and a server have to agree on is the protocol, <code>hura_proto::VERSION</code>, which
+each checks on connecting; the release numbers are free to drift. The shared
+crates carry hurad's number because <code>hura-core</code> and <code>hura-proto</code> report it, in
+<code>hurad update</code> and in the hello a client reads. CONTRIBUTING.md says how each
+is released.</p>
+<p>Inside that, the crates and an application:</p>
+<div class="table"><table><tbody><tr><td><code>crates/sbx-client</code></td><td>everything the rest of the tool knows about Docker Sandboxes, behind one trait, so a change in the CLI's surface lands in one file. Measured rather than read off its documentation; the module comment says what was measured. Sessions ran on OpenShell before this, through a crate of the same shape</td></tr><tr><td><code>crates/hura-core</code></td><td>everything <code>hura</code> <em>does</em>: sessions, policy, events, seeding. No renderer may appear in it, which is what lets something other than a terminal sit on top</td></tr><tr><td><code>crates/hura-proto</code></td><td>one definition of every message on the wire, so a server and a client cannot drift. Built on <code>hura-core</code>, because the types it carries are the core's own rather than a second set kept in step by hand</td></tr><tr><td><code>hurad/daemon</code></td><td>the whole server side, on Linux, macOS and Windows: the clap CLI, and the server behind TLS, one token check, <code>/rpc</code> and <code>/ws</code>. Async only where it has to be -- everything it calls is blocking and goes to <code>spawn_blocking</code>. <code>crates/hura</code> carried the CLI and a ratatui TUI beside it until v0.4.0, when two front ends onto one set of sessions stopped earning their keep</td></tr><tr><td><code>crates/hura-client</code></td><td>the client half: paired servers, and one certificate-pinned connection to each. Its own crate because the CLI and the desktop application both need it, and a webview cannot pin a certificate for itself</td></tr><tr><td><code>hurad/images</code>, <code>hurad/policies</code>, <code>hurad/toolchains</code></td><td>the sandbox image the server builds, the policy templates it ships and the toolchain definitions, compiled into <code>hura-core</code></td></tr><tr><td><code>services/cloud</code></td><td>the hura cloud service: accounts, devices, the trackers they keep, which the apps read through it, and the paid plan, sold through Stripe and the App Store; on Postgres. See <a href="cloud.html">hura cloud</a></td></tr><tr><td><code>services/cloud/src/relay</code></td><td>the push relay, which holds the APNs key, served by hura cloud under <code>/relay</code>. See <a href="relay-api.html">the relay's API</a></td></tr><tr><td><code>services/relay</code></td><td>the relay's old address: a Cloudflare Worker that forwards to hura cloud, until nothing uses it</td></tr><tr><td><code>apps/desktop</code></td><td>Tauri v2 and React. Deliberately <em>not</em> a workspace member: <code>cargo build --workspace</code> would otherwise need a GUI toolkit installed to check that a session store reconciles</td></tr></tbody></table></div>
+<h2 id="where-things-live">Where things live<a class="anchor" href="#where-things-live" aria-label="Link to this section">#</a></h2>
+<p>The module docs at the top of each file are the real documentation; this is the
+index into them.</p>
+<p>Everything is in <code>hura-core</code> unless the second column says otherwise.</p>
+<div class="table"><table><thead><tr><th>Module</th><th>What it owns</th></tr></thead><tbody><tr><td><code>main.rs</code></td><td><em>(hurad)</em> the clap CLI, and dispatch into <code>ops</code></td></tr><tr><td><code>ops.rs</code></td><td>the operations the CLI and the window both need, so neither reimplements the other. Everything here takes a <code>Backend</code> rather than a runtime client</td></tr><tr><td><code>backend.rs</code></td><td><em>where</em> a session runs, as a trait, so the scripts never name the runtime. <code>backend/sandboxed.rs</code> is the one this tool exists for: making a sandbox, its rules, its secrets, finding hura's among the runtime's. <code>backend/worktree.rs</code> is the other, a plain <code>git worktree</code> on the server with no isolation, for work a Linux VM cannot do; it was removed once, and came back off by default, behind <code>worktrees = true</code> in the config file. See <a href="worktrees.html">Worktree sessions</a></td></tr><tr><td><code>session.rs</code></td><td>what a session <em>is</em>: identity, the derived branch and sandbox names, and the metadata record written inside the sandbox</td></tr><tr><td><code>agent_auth.rs</code></td><td>the Claude accounts the server is signed in to: their tokens, the default, the models each offers, and running <code>claude</code> as one</td></tr><tr><td><code>naming.rs</code></td><td>naming a session from its task: a slug and a title from Claude Haiku, through the <code>claude</code> command as the session's own account, and the slug rules when it does not answer</td></tr><tr><td><code>store.rs</code></td><td>the local cache and its reconciliation against the sandboxes that exist; every write is locked</td></tr><tr><td><code>removed.rs</code></td><td>the names of destroyed sessions, kept until the sandbox behind them has actually gone. Deletion is asynchronous, and a sandbox still listed with its record already dropped is the exact shape of an orphan worth adopting -- so without this a removed session came back on the next refresh, and the name could not be used again</td></tr><tr><td><code>seed.rs</code></td><td>the detached script that clones, cuts the branch, writes the record and starts the agent</td></tr><tr><td><code>status.rs</code></td><td>what the agent is doing, from hooks and from its screen</td></tr><tr><td><code>usage.rs</code></td><td>what a session has spent and how much of the account's rate-limit window is gone, from the copy of Claude Code's status-line payload the image keeps</td></tr><tr><td><code>ports.rs</code></td><td>what is listening inside a sandbox, read by the status poll, for a window or the phone to offer as a preview</td></tr><tr><td><code>effort.rs</code></td><td>the reasoning effort a new sandbox's agent starts at: the server user's own, copied in from Claude Code's settings when the sandbox is made</td></tr><tr><td><code>triage.rs</code></td><td>pinning a worktree to the top, settling it onto a shelf once its work is done, or snoozing it until a time; on the session's record, so every client draws the same list</td></tr><tr><td><code>chat.rs</code></td><td>a chat session: the agent driven through the Agent SDK by <code>hura-agent</code> inside the sandbox. The frames between it, the server and the window, the script that starts it, and the execs that list, open and close conversations. The SDK's own messages are carried whole rather than modelled</td></tr><tr><td><code>policy.rs</code></td><td>the templates, the mid-run widen/tighten, and <code>View</code>: the policy pane as facts, which each renderer words for itself</td></tr><tr><td><code>endpoints.rs</code></td><td>the global allow and block lists applied to every new session</td></tr><tr><td><code>events.rs</code></td><td>the allow/deny feed, merged and kept on disk per session</td></tr><tr><td><code>forge.rs</code></td><td>which git host a session works against, derived from the repo URL</td></tr><tr><td><code>tracker.rs</code></td><td>reading your tickets and pull requests from GitHub, Azure DevOps, Jira and Fizzy over REST, with a token handed in: hura cloud calls it with the account's, and a hura server never does. The parsers are pure and tested against captured answers, because reading somebody else's JSON is the part that is easy to get wrong quietly</td></tr><tr><td><code>image.rs</code></td><td>the sandbox image, with its whole build context embedded in the binary; built by Docker and loaded into the runtime's own store</td></tr><tr><td><code>credentials.rs</code></td><td>the credentials a session can be given, and the sandbox-scoped secret each becomes. hura holds a command or a reference, never a value</td></tr><tr><td><code>toolchain.rs</code></td><td>toolchain definitions, shipped and your own, the image each set is built as, and the registries each one opens</td></tr><tr><td><code>pins.rs</code></td><td>the files a checkout pins its toolchains' versions in, read from the commit a sandbox will clone</td></tr><tr><td><code>skills.rs</code></td><td>packing host skills into a session, and the server-side library a client pushes its own into</td></tr><tr><td><code>mcp.rs</code></td><td>MCP servers on the host, and the endpoints granted for them. <code>mcp/managed.rs</code> is the half <code>hurad</code> runs itself: an image and a port instead of a url, the container's lifecycle, and what Docker says about it</td></tr><tr><td><code>secrets.rs</code></td><td>the values a managed MCP container is given. In one way only: <code>get</code> is <code>pub(crate)</code>, so no request handler can reach a value</td></tr><tr><td><code>integrations.rs</code></td><td>the MCP catalog, the secret names and the skill library as one answer, which every action on that screen returns</td></tr><tr><td><code>repos.rs</code></td><td>the git repositories on the machine <code>hurad</code> runs on -- the only module that reads that host's filesystem</td></tr><tr><td><code>projects.rs</code></td><td>the repositories someone has said they are working on, which is what worktrees are grouped under. A decision, not a discovery: stored rather than derived from the sessions that exist</td></tr><tr><td><code>git.rs</code></td><td>the working copy inside a sandbox as git describes it, and the operations on it. The status parser is pure, because git's output is the part that is easy to get subtly wrong and impossible to notice</td></tr><tr><td><code>files.rs</code></td><td>reading a worktree's files from outside it, one directory at a time. Read-only: the agent owns the working copy. And taking one file out whole, or a folder as a zip, from anywhere in the sandbox, for a window or the phone to save</td></tr><tr><td><code>queue.rs</code></td><td>sessions waiting to start, at a time or once fewer than the limit are running, and messages waiting to be said to a session's agent. On disk, and taken off only once done, so a restart of the server or the machine carries on where it was. What to start and what to say are pure functions over the sessions as seen; the looking is <code>schedule.rs</code>'s</td></tr><tr><td><code>schedule.rs</code></td><td><em>(hurad)</em> acting on the queue every few seconds: starting what is due through the same path a window's create takes, and telling an idle agent its next message. Polls sessions only when something waiting needs to know</td></tr><tr><td><code>comments.rs</code></td><td>review comments on a diff, kept per session until they go to the agent as one message; a pull request's reviewers' comments sent the same way, each once</td></tr><tr><td><code>zip.rs</code></td><td>writing a zip, stored rather than deflated, for a folder taken out of a sandbox</td></tr><tr><td><code>config.rs</code></td><td><code>~/.config/hura/config.toml</code>, and which default wins</td></tr><tr><td><code>settings.rs</code></td><td>the config file's editable defaults, written back from a client as a text edit, so the file's comments survive</td></tr><tr><td><code>plain.rs</code></td><td>failures in words: the system's error messages said as what they mean here, once, for every place that would pass them through</td></tr><tr><td><code>cloud.rs</code></td><td>hura cloud's answers as a client shows them, the account and its devices, here so the desktop's TypeScript is generated from them</td></tr><tr><td><code>doctor.rs</code></td><td>the preflight checks, each carrying its fix</td></tr><tr><td><code>dirs.rs</code></td><td>where config, state and data live on each platform, and the home directory</td></tr><tr><td><code>host.rs</code></td><td>starting programs on this machine the same way everywhere: no console windows on Windows, its own <code>tar</code> and <code>curl</code>, and Git Bash as the POSIX shell there</td></tr><tr><td><code>update.rs</code></td><td>fetching, verifying and replacing the <code>hurad</code> binary itself</td></tr><tr><td><code>ansi.rs</code></td><td>one tokenizer for captured screens, into style types of its own, shared by everything that shows them and the matcher that reads them</td></tr><tr><td><code>pane.rs</code></td><td>the markup the text panes share, so styling stays in one place</td></tr><tr><td><code>attach.rs</code></td><td><em>(hurad)</em> raw mode, and handing this terminal to the agent</td></tr><tr><td><code>lib.rs</code></td><td><em>(hura-client)</em> the servers this machine is paired with, pairing with one, and one request against one. <code>pair</code> is shared: <code>hurad connect</code> and the desktop application's servers screen are both it</td></tr><tr><td><code>history.rs</code></td><td><em>(hura-client)</em> every conversation this machine has seen, kept on it as it passed to the window, and searched: what was said, the tools used and the files touched. A copy rather than an index on the server, so a removed session's conversations outlive its sandbox without <code>hurad</code> storing anything about it</td></tr><tr><td><code>cloud.rs</code></td><td><em>(hura-client)</em> this machine signed in to hura cloud: the session, the account's trackers and the requests read on them, and the stream of what changed</td></tr><tr><td><code>pin.rs</code></td><td><em>(hura-client)</em> judging a server by its certificate's fingerprint and nothing else</td></tr><tr><td><code>http.rs</code></td><td><em>(hura-client)</em> enough HTTP/1.1 to ask an <code>hurad</code> a question</td></tr><tr><td><code>state.rs</code></td><td>where secrets live: keys, tokens, and saved connections</td></tr><tr><td><code>lib.rs</code></td><td><em>(hura-proto)</em> every message on the wire, carrying the core's own types</td></tr><tr><td><code>stream.rs</code></td><td><em>(hura-proto)</em> the multiplexed websocket: the channels, and the frames both ends speak</td></tr><tr><td><code>pairing.rs</code></td><td><em>(hura-proto)</em> the pairing string, <code>hura://host:port/&lt;token&gt;#&lt;fingerprint&gt;</code>, parsed in one place for both ends</td></tr><tr><td><code>push.rs</code></td><td><em>(hura-proto)</em> what a client tells <code>hurad</code> so it can reach a phone through the relay, and what it is told back</td></tr><tr><td><code>ws.rs</code></td><td><em>(hura-client)</em> the streaming half, and the pty a terminal channel needs on this side of it</td></tr><tr><td><code>rpc.rs</code></td><td><em>(hurad)</em> one request in, one outcome out; every arm a call into <code>ops</code></td></tr><tr><td><code>serve.rs</code></td><td><em>(hurad)</em> the routes, the token check, and keeping blocking work off the runtime</td></tr><tr><td><code>stream.rs</code></td><td><em>(hurad)</em> the channels a client subscribes to, the pty behind a terminal, and the connection to a chat session's host through a forward</td></tr><tr><td><code>auth.rs</code>, <code>tls.rs</code></td><td><em>(hurad)</em> one bearer token per client, kept as a SHA-256 hash; and the self-signed certificate a client pins by its fingerprint</td></tr><tr><td><code>push.rs</code></td><td><em>(hurad)</em> notifications on a phone through the relay: <code>push/watch.rs</code> decides what is worth one, <code>push/crypto.rs</code> encrypts its text end to end. See <a href="notifications.html">Notifications on a phone</a></td></tr><tr><td><code>forward.rs</code>, <code>relay.rs</code></td><td><em>(hurad)</em> previews: a port inside a sandbox carried to a client's loopback, through a <code>socat</code> in the sandbox that <code>hurad relay</code> starts</td></tr><tr><td><code>share.rs</code></td><td><em>(hurad)</em> a preview at an address a browser can open, served by <code>hurad</code> over HTTPS, for a phone to hand to Safari</td></tr><tr><td><code>hibernate.rs</code></td><td><em>(hurad)</em> putting settled sessions to sleep once their agent has stopped, and waking them</td></tr><tr><td><code>signin.rs</code></td><td><em>(hurad)</em> signing the server in to Claude for a client: <code>claude setup-token</code> under a pty of its own</td></tr><tr><td><code>restart.rs</code></td><td><em>(hurad)</em> restarting the server because a client asked, by itself rather than through whatever supervises it</td></tr><tr><td><code>access.rs</code></td><td><em>(hurad)</em> on a Mac, what macOS lets <code>hurad</code> do, and <code>hurad grant</code> asking for more</td></tr><tr><td><code>App.tsx</code></td><td><em>(desktop)</em> the workspace: the project tree, the tabs and the dock</td></tr><tr><td><code>charSize.ts</code></td><td><em>(desktop)</em> the font metrics WebKit gets wrong, and the probe that corrects them</td></tr><tr><td><code>panes/</code></td><td><em>(desktop)</em> the terminal, a conversation, a file in Monaco, a file's diff with the review on it, the sandbox's events and policy, its ports and previews, and its facts</td></tr><tr><td><code>chat/</code></td><td><em>(desktop)</em> a transcript folded into things to draw, tool calls as cards, and what the agent is waiting on you for</td></tr><tr><td><code>Search.tsx</code></td><td><em>(desktop)</em> searching the kept conversations, and reading one that exists nowhere else</td></tr><tr><td><code>hura-agent.mjs</code></td><td><em>(the image)</em> the process that runs the Agent SDK inside a chat session's sandbox: conversations, their transcripts, permission requests, and the status and usage files. <code>hurad/images/hura-base/</code></td></tr></tbody></table></div>
+<h2 id="three-rules-worth-knowing-before-you-change-anything">Three rules worth knowing before you change anything<a class="anchor" href="#three-rules-worth-knowing-before-you-change-anything" aria-label="Link to this section">#</a></h2>
+<p><strong>Nothing in <code>hura-core</code> may depend on a renderer.</strong> It is the invariant the crate
+split exists to hold, and it is load-bearing rather than tidy: a core that knows
+about a renderer cannot be linked into a server. It is also easy to breach by
+accident, because reaching for a colour type in a module that builds a pane body
+is the obvious thing to do -- <code>ansi.rs</code> tokenizes into a <code>Style</code> of its own for
+exactly that reason, and raw-mode attaching lives in <code>attach.rs</code> in the binary
+rather than in the core.</p>
+<p>The rule used to be tested by a ratatui TUI and a headless server both linking
+the core. The TUI went in v0.4.0, so what enforces it now is the webview: a
+renderer that cannot link Rust at all, and reaches the core only through
+<code>hura-proto</code>. That is a stricter test than the one it replaced.</p>
+<p><strong>Nothing that paints does I/O.</strong> Every runtime call is a subprocess round trip
+costing hundreds of milliseconds, so none of them happen on a path that draws.
+The window reaches them over <code>/rpc</code>, and <code>hurad</code> runs each on <code>spawn_blocking</code>. A
+feature that needs to ask the runtime something adds an op, not a call in a
+handler that renders.</p>
+<p><strong>The sandbox is the source of truth.</strong> Seeding writes
+<code>/sandbox/.hura/meta.json</code>, so a session describes itself and survives losing the
+local cache. The runtime has no labels, so a sandbox's name is its identity:
+<code>hura-&lt;session&gt;</code>, which says both that it is hura's and which session it is.</p>
+<p>A sandbox stops when the runtime's daemon does, and any exec starts it again. So
+nothing that only <em>looks</em> at a session execs into a stopped one: a refresh reads
+it as idle, and it is started by being opened, when the status poll brings its
+agent back if it had one. See <code>seed::resume_check</code>.</p>
+<p>The local cache is disposable: each session's record lives inside its own
+sandbox, so deleting <code>~/.config/hura/sessions.json</code> and running <code>hurad ls</code>
+re-adopts everything still running. Every write to it is a locked
+read-modify-write, because more than one writer is the normal case -- a window
+reconciling the list every second while <code>hurad new</code> in another terminal walks a
+session from <code>seeding</code> to <code>ready</code>, which on a large repository takes minutes.</p>
+<p><strong>Seeding runs inside the sandbox, detached from the command that asks for it.</strong>
+<code>hurad new</code> writes a script into the sandbox, starts it with <code>setsid</code>, and then
+only <em>watches</em> it: the clone, the work branch, the metadata record and the agent
+all happen in there, and they finish whether or not the tool that started them is
+still running. Killing <code>hurad new</code> with <code>SIGKILL</code> two seconds into a clone leaves a
+session that comes up complete on its own.</p>
+<p>The seeder reports each step into <code>/sandbox/.hura/seed.state</code> and its output to
+<code>seed.log</code>, which is what makes the difference between the three things that used
+to look identical from outside: still cloning, finished while nobody was looking,
+and stopped. The first refresh of any <code>hurad</code> command reads that file for a session
+whose record still says <code>creating</code> or <code>seeding</code> and catches the record up --
+<code>seed-kill: seeding -&gt; ready (seeding finished)</code> -- or marks it failed with the
+reason git gave. A seeder still running is left alone, however long it takes.</p>
+<h2 id="tests">Tests<a class="anchor" href="#tests" aria-label="Link to this section">#</a></h2>
+<p>The suite is hermetic on purpose, so a contributor with no sandbox runtime can
+still change almost anything:</p>
+<ul>
+<li>pane classification runs against real captures in <code>crates/hura-core/tests/panes/</code>,
+included at compile time by <code>status.rs</code>;</li>
+<li>the tracker parsers run against captured answers, and <code>crates/hura-core/tests/tracker.rs</code>
+checks what goes on the wire against a tracker standing on loopback;</li>
+<li>hura cloud's tests need a Postgres (<code>HURA_CLOUD_TEST_DATABASE_URL</code>, see
+<a href="cloud.html">hura cloud</a>), and skip themselves without one.</li>
+</ul>
+<p>What that cannot cover is the runtime's contract, which lives in ignored tests
+in <code>crates/sbx-client/tests/live.rs</code> and needs a signed-in <code>sbx</code> and KVM. They
+create and remove real sandboxes named <code>hura-test-*</code>, one at a time:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">cargo test -p sbx-client -- --ignored --test-threads=1</code></pre></div>
+<p><a href="https://github.com/tobiaswadsethdev/hura/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a> has the rest of the development loop.</p>
+      </article>
+      <p class="edit"><a href="https://github.com/tobiaswadsethdev/hura/blob/main/docs/architecture.md">Edit this page on GitHub</a></p>
+      <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="cloud.html"><span>Previous</span>hura cloud</a><a class="pager-next" href="moon.html"><span>Next</span>moon</a></nav>
+    </main>
+
+    <aside class="docs-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p><ul><li class="toc-2"><a href="#the-shape-of-it">The shape of it</a></li><li class="toc-2"><a href="#where-things-live">Where things live</a></li><li class="toc-2"><a href="#three-rules-worth-knowing-before-you-change-anything">Three rules worth knowing before you change anything</a></li><li class="toc-2"><a href="#tests">Tests</a></li></ul>
+    </aside>
+  </div>
+
+  <footer>
+    <span>hura · Apache-2.0</span>
+    <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+    <a href="./">Docs</a>
+    <a href="../privacy.html">Privacy</a>
+  </footer>
+
+  <dialog class="search" aria-label="Search the docs">
+    <div class="search-field">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false">
+      <kbd>esc</kbd>
+    </div>
+    <ul class="search-results" role="listbox"></ul>
+  </dialog>
+</body>
+</html>

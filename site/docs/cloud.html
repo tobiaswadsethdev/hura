@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>hura cloud · hura docs</title>
+  <meta name="description" content="hura cloud: hura cloud: running the service, deploying it on Coolify, and its API">
+  <meta property="og:title" content="hura cloud · hura docs">
+  <meta property="og:description" content="hura cloud: hura cloud: running the service, deploying it on Coolify, and its API">
+  <meta property="og:image" content="https://gethura.app/images/desktop-ask.png">
+  <meta name="theme-color" content="#0b1711">
+  <link rel="icon" href="../images/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="../images/icon.png" type="image/png">
+  <link rel="apple-touch-icon" href="../images/apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="docs.css">
+  <script>document.documentElement.classList.add("js")</script>
+  <script src="docs.js" defer></script>
+</head>
+<!-- Written by scripts/build-docs.py from docs/cloud.md. Change that, not this. -->
+<body class="docs">
+  <div class="aurora" aria-hidden="true"><i></i></div>
+  <header class="nav docs-nav">
+    <div class="docs-brand">
+      <button class="menu-button" type="button" aria-controls="docs-side" aria-expanded="false" aria-label="Contents" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand" href="../"><img src="../images/icon.svg" alt="" width="28" height="28">hura</a>
+      <a class="docs-label" href="./">Docs</a>
+    </div>
+    <button class="search-button" type="button" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <span>Search the docs</span><kbd>⌘K</kbd>
+    </button>
+    <nav>
+      <a href="../">Home</a>
+      <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+      <a class="nav-cta" href="../#download">Download</a>
+    </nav>
+  </header>
+
+  <div class="docs-shell">
+    <aside class="docs-side" id="docs-side">
+      <nav aria-label="Documentation">
+<p class="side-group">Getting started</p><ul><li><a href="./">Overview</a></li><li><a href="install.html">Installing hura</a></li><li><a href="server.html">The server</a></li><li><a href="configuration.html">Configuration</a></li></ul>
+<p class="side-group">Using hura</p><ul><li><a href="desktop.html">The desktop app</a></li><li><a href="ios.html">The iPhone app</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="tickets.html">Tickets and pull requests</a></li><li><a href="account.html">Your hura cloud account</a></li><li><a href="notifications.html">Notifications on a phone</a></li><li><a href="worktrees.html">Worktree sessions</a></li></ul>
+<p class="side-group">Sandboxes</p><ul><li><a href="policy.html">Policy</a></li><li><a href="git-hosts.html">Git hosts</a></li><li><a href="toolchains.html">Toolchains</a></li><li><a href="skills.html">Skills</a></li><li><a href="mcp.html">MCP servers</a></li><li><a href="sandbox-image.html">The sandbox image</a></li></ul>
+<p class="side-group">Reference</p><ul><li><a href="relay-api.html">The relay's API</a></li><li><a href="cloud.html" aria-current="page">hura cloud</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="moon.html">moon</a></li></ul>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <article class="prose">
+<h1>hura cloud</h1>
+<p>The service behind signing in: accounts, the devices signed in to them, and
+the trackers they keep, read on a timer so a phone hears about a ticket on
+time. Why it exists, and what comes next, is in
+<a href="https://github.com/tobiaswadsethdev/hura/blob/main/docs/plans/hura-cloud.md">plans/hura-cloud.md</a>. Trackers live only here: signed
+out, an app has none, and everything else in hura works as before.</p>
+<p>This page is for running the service. Signing in, the free and Pro plans, and
+what an account keeps are in <a href="account.html">Your hura cloud account</a>.</p>
+<p>It is <code>services/cloud</code>, one binary on Postgres, configured by its
+environment. The hosted one is at <code>https://api.gethura.app</code>; the same image
+runs anywhere else.</p>
+<h2 id="running-it">Running it<a class="anchor" href="#running-it" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>Variable</th><th></th></tr></thead><tbody><tr><td><code>DATABASE_URL</code></td><td>Postgres, required. The schema is brought up to date at every start</td></tr><tr><td><code>LISTEN</code></td><td><code>0.0.0.0:8080</code> unless set. Plain HTTP: TLS is the proxy's in front of it</td></tr><tr><td><code>RESEND_API_KEY</code></td><td>sends sign-in codes through <a href="https://resend.com">Resend</a></td></tr><tr><td><code>MAIL_FROM</code></td><td>who they are from, <code>hura &lt;sign-in@gethura.app&gt;</code> unless set. Its domain has to be verified on the Resend account</td></tr><tr><td><code>MAIL_REPLY_TO</code></td><td>where a reply goes, <code>hura &lt;hello@gethura.app&gt;</code> unless set; <code>none</code> sends it back to <code>MAIL_FROM</code>. The subscription letters invite one</td></tr><tr><td><code>HURA_CLOUD_MASTER_KEY</code></td><td>required: 32 bytes in base64, from <code>openssl rand -base64 32</code>. It wraps each account's key for its trackers' tokens, so <strong>losing it loses every stored token</strong>: keep a copy somewhere safe that is not the database's backups</td></tr><tr><td><code>HURA_CLOUD_APNS_KEY</code></td><td>the APNs key the <a href="#the-push-relay">push relay</a> sends with: the contents of <code>AuthKey_XXXXXXXXXX.p8</code> from the Apple Developer portal, or just the base64 between its lines. Without it the relay takes registrations and events but nothing reaches a phone, and the service says so at start</td></tr><tr><td><code>HURA_CLOUD_APNS_KEY_ID</code>, <code>HURA_CLOUD_APNS_TEAM_ID</code></td><td>that key's ID and its team's: <code>DV9JF5ZU2F</code> and <code>5CLNYT78JN</code> unless set. Pushes go to the app <code>HURA_CLOUD_APPLE_AUDIENCE</code> names</td></tr><tr><td><code>HURA_CLOUD_RELAY</code></td><td>another push relay for tracker notifications to go through, instead of the one in this service. The service sends only there, whatever a phone says</td></tr><tr><td><code>HURA_CLOUD_APPLE_AUDIENCE</code></td><td>the iOS app's bundle ID, which a Sign in with Apple token must be for: <code>dev.tobiaswadseth.hura.ios</code> unless set</td></tr><tr><td><code>HURA_CLOUD_APPLE_SERVICES_ID</code></td><td>the Services ID the desktop signs in with Apple as, through the browser. Its return URL at Apple is <code>{HURA_CLOUD_URL}/v1/oauth/apple/callback</code>, under the iOS app as its primary App ID so an Apple ID is the same account on both. Unset, only the iOS app signs in with Apple</td></tr><tr><td><code>HURA_CLOUD_CLIENT_IP_HEADER</code></td><td>the header the proxy in front puts the client's address in, which rate limits count by: <code>CF-Connecting-IP</code> unless set, for Cloudflare. Set it empty to count by the connection's address, with nothing in front. Only trust it when every request comes through that proxy</td></tr><tr><td><code>STRIPE_SECRET_KEY</code>, <code>STRIPE_WEBHOOK_SECRET</code>, <code>STRIPE_PRICE_ID</code></td><td>taking payments: the API's secret key, the signing secret of a webhook endpoint at <code>{HURA_CLOUD_URL}/v1/webhooks/stripe</code> (sending the <code>customer.subscription.*</code> events), and the subscription's price. Without all three there is nothing to buy</td></tr><tr><td><code>STRIPE_PLAN</code></td><td>the plan the price buys, <code>pro</code> unless set. What each plan has room for is in the <code>plans</code> table</td></tr><tr><td><code>APP_STORE_KEY</code>, <code>APP_STORE_KEY_ID</code>, <code>APP_STORE_ISSUER_ID</code>, <code>APP_STORE_PRODUCT_ID</code></td><td>taking payments in the iOS app, through the App Store: an In-App Purchase key from App Store Connect (the contents of its <code>.p8</code>, or the base64 between its lines), its key ID, the issuer ID shown above the keys, and the auto-renewable subscription the app offers. Without all four the iPhone has nothing to buy. See <a href="#selling-in-the-ios-app">Selling in the iOS app</a></td></tr><tr><td><code>APP_STORE_PLAN</code></td><td>the plan that subscription buys, <code>pro</code> unless set</td></tr><tr><td><code>HURA_CLOUD_URL</code></td><td>where the service is reached from outside, <code>https://api.gethura.app</code> unless set: the address in the callbacks and the webhook it gives GitHub and Atlassian</td></tr><tr><td><code>HURA_CLOUD_MAIL=log</code></td><td>prints codes instead of sending them, for a laptop. Without this or a Resend key the service will not start</td></tr></tbody></table></div>
+<p>On a laptop, with Docker for the database:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">docker run -d --name hura-cloud-pg -e POSTGRES_PASSWORD=hura -p 55432:5432 postgres:17-alpine
+DATABASE_URL=postgres://postgres:hura@localhost:55432/postgres HURA_CLOUD_MAIL=log \
+  HURA_CLOUD_MASTER_KEY=$(openssl rand -base64 32) cargo run -p hura-cloud</code></pre></div>
+<p>Its tests run against the same database, each on one of its own, and skip
+themselves without it:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">HURA_CLOUD_TEST_DATABASE_URL=postgres://postgres:hura@localhost:55432/postgres \
+  cargo test -p hura-cloud</code></pre></div>
+<h2 id="on-coolify">On Coolify<a class="anchor" href="#on-coolify" aria-label="Link to this section">#</a></h2>
+<p>The image is <code>ghcr.io/tobiaswadsethdev/hura-cloud</code>, built from main by
+<code>.github/workflows/cloud.yml</code>: <code>latest</code>, and one tag per commit to go back to.</p>
+<ol>
+<li><strong>A Postgres</strong> resource in the project, with Coolify's scheduled backups to
+S3 turned on. Its internal URL is the <code>DATABASE_URL</code>.</li>
+<li><strong>An application</strong> from that Docker image, on the same network as the
+database: port 8080, domain <code>https://api.gethura.app</code>, health check path
+<code>/healthz</code>. The package is private unless made public on GitHub; a private
+one needs ghcr.io credentials (a token with <code>read:packages</code>) added to
+Coolify.</li>
+<li><strong>Its environment</strong>: <code>DATABASE_URL</code>, <code>RESEND_API_KEY</code>,
+<code>HURA_CLOUD_MASTER_KEY</code> and <code>HURA_CLOUD_APNS_KEY</code> as secrets, and
+<code>STRIPE_SECRET_KEY</code>, <code>STRIPE_WEBHOOK_SECRET</code> and <code>APP_STORE_KEY</code> with them
+once it takes payments.</li>
+<li><strong>Redeploy</strong> to take a new <code>latest</code>, by hand or with Coolify's webhook from
+the workflow.</li>
+</ol>
+<h2 id="selling-in-the-ios-app">Selling in the iOS app<a class="anchor" href="#selling-in-the-ios-app" aria-label="Link to this section">#</a></h2>
+<p>The app sells the plan as an auto-renewable subscription through the App
+Store, beside Stripe for the desktop; an account is on the paid plan while
+either is live. Once, in App Store Connect:</p>
+<ol>
+<li><strong>The Paid Apps agreement</strong>, with banking and tax, under Business.</li>
+<li><strong>The subscription</strong>: under the app, Monetization › Subscriptions, a
+group (<code>hura cloud</code>) and in it an auto-renewable subscription, its
+product ID being <code>APP_STORE_PRODUCT_ID</code> (the app's local StoreKit file
+uses <code>dev.tobiaswadseth.hura.ios.pro.monthly</code>). Give it a price, a
+display name and description, and a review screenshot of the Account tab.</li>
+<li><strong>The key</strong>: Users and Access › Integrations › In-App Purchase, a new
+key. Its <code>.p8</code> downloads once: it is <code>APP_STORE_KEY</code>, with its key ID
+and the issuer ID shown above the list.</li>
+<li><strong>The notifications</strong>: under the app, App Information › App Store Server
+Notifications, version 2, both the production and sandbox URL set to
+<code>{HURA_CLOUD_URL}/v1/webhooks/app-store</code>.</li>
+<li><strong>The app's privacy policy and terms</strong> in its App Store metadata: the
+policy is <a href="https://gethura.app/privacy.html">gethura.app/privacy</a>, the
+terms Apple's standard EULA, both also linked under the offer in the app.</li>
+</ol>
+<p>A sandbox purchase is accepted too, since App Review buys in the sandbox
+with the build it reviews: so a TestFlight tester's purchase puts their
+account on the plan while it lasts. Run from Xcode, the app sells from
+<code>apps/ios/Config/Hura.storekit</code> instead, which Apple's servers do not know:
+the purchase sheet works, and the service refuses to apply what it bought.</p>
+<p><strong>What it mails</strong> (<code>services/cloud/src/letters.rs</code>, in Grove's light palette,
+HTML with a plain-text twin): the sign-in code, "Welcome to hura cloud Pro"
+when a subscription takes an account from <code>free</code> to a paid plan, and "Your
+hura cloud Pro has ended" when it goes back, each once per move whatever the
+number of events behind it, to the account's first address. Receipts are
+Stripe's and Apple's own. An Apple ID that hides its address
+(<code>@privaterelay.appleid.com</code>, or <code>@private.icloud.com</code> as Apple moves them)
+is reached through Apple's relay only once both the sending domain and
+Resend's return-path subdomain are registered as email sources: in the Apple
+Developer portal, Certificates, Identifiers &amp; Profiles › Services › Sign in
+with Apple for Email Communication › Configure, add <code>gethura.app</code> and
+<code>send.gethura.app</code>, and each should show a passing SPF check. There is no API
+for it; mail to an unregistered source bounces.</p>
+<p>Apple keeps the subscription: the service cannot cancel it, so deleting an
+account leaves it renewing until it is cancelled in the iPhone's Settings,
+which both apps say before deleting.</p>
+<h2 id="the-push-relay">The push relay<a class="anchor" href="#the-push-relay" aria-label="Link to this section">#</a></h2>
+<p>The relay (<a href="relay-api.html">The relay's API</a>) is in this service, under <code>/relay</code>:
+<code>https://api.gethura.app/relay</code> is the address the iOS app registers with
+and hands to each <code>hurad</code>. It keeps its own tables (<code>relay_*</code>), its own
+credentials (device secrets and push tokens, not accounts) and its own error
+shape, as it had when it was a Cloudflare Worker; tracker notifications go
+to it in-process. Every five minutes it ends Live Activities whose turn
+finished half an hour ago and clears old rows.</p>
+<p><strong>Moving it off Cloudflare</strong>, once, in this order:</p>
+<ol>
+<li>Deploy this service with <code>HURA_CLOUD_APNS_KEY</code> set and, for now,
+<code>HURA_CLOUD_RELAY=https://hura-relay.twadseth.workers.dev</code>: until the rows
+are copied, the push tokens phones gave this service are known only to
+the Worker, and its own relay would refuse them and mark every route
+broken. Check that it reaches APNs: register a made-up device and send it
+a test, as <a href="https://github.com/tobiaswadsethdev/hura/blob/main/services/relay/README.md"><code>services/relay/README.md</code></a> shows,
+against <code>https://api.gethura.app/relay</code>. A <code>BadDeviceToken</code> answer means it
+works. Delete the test device afterwards.</li>
+<li>Copy the Worker's rows over, so every phone and <code>hurad</code> keeps the
+credentials it holds:
+<code>services/cloud/scripts/relay-from-d1.sh &gt; relay.sql</code>, then
+<code>psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f relay.sql</code>. Running it again
+adds only what is missing.</li>
+<li>Deploy <code>services/relay</code>, now a forwarder, with <code>npm run deploy</code>. From then
+on anything still at <code>hura-relay.twadseth.workers.dev</code> reaches this
+service, and the D1 database is no longer read: run step 2 once more right
+after, for whatever came in between. Then unset <code>HURA_CLOUD_RELAY</code> and
+redeploy, so tracker notifications stay in-process.</li>
+<li>Ship the iOS app built with <code>HURA_RELAY_HOST = api.gethura.app/relay</code>. On
+launch it links again every server whose <code>hurad</code> still sends to the old
+address, which moves that <code>hurad</code> over.</li>
+<li>Once the Worker's logs show nothing for a while, delete it, its D1
+database and <code>services/relay</code>.</li>
+</ol>
+<h2 id="the-api">The API<a class="anchor" href="#the-api" aria-label="Link to this section">#</a></h2>
+<p>JSON in and out. A failure is a status and <code>{"error": "..."}</code>, in words that
+can be shown to a person. Every route under <code>/v1</code> but signing in and
+<code>/v1/token</code> takes <code>Authorization: Bearer &lt;access token&gt;</code>.</p>
+<p><strong>Tokens.</strong> Signing in gives a device a refresh token (<code>hura_rt_…</code>), which it
+keeps until it signs out, and an access token (<code>hura_at_…</code>), which lasts an
+hour. <code>POST /v1/token</code> swaps the first for a new second. A 401 from it means
+the device was signed out, from itself or another; the service keeps only
+hashes of either.</p>
+<div class="table"><table><tbody><tr><td><code>POST /v1/sign-in/email</code> <code>{email}</code></td><td>sends a six-digit code. 204 whether or not the address has an account; 429 if one was sent in the last minute (five an hour at most)</td></tr><tr><td><code>POST /v1/sign-in/email/verify</code> <code>{email, code, device: {name, platform}}</code></td><td><code>{account, device, refresh_token, access_token, expires_in}</code>. Signs in to the address's account, made if it has none. A code lasts ten minutes, is used once, and is spent after five wrong tries</td></tr><tr><td><code>POST /v1/sign-in/apple</code> <code>{identity_token, nonce, device: {name, platform}}</code></td><td>the same answer, for Sign in with Apple in the iOS app. The token's signature is checked against Apple's published keys, and it must be for the app (<code>HURA_CLOUD_APPLE_AUDIENCE</code>), unexpired, and carry the SHA-256 of <code>nonce</code>. It signs in to the account this Apple ID used before, or one whose verified address it shares (never a relayed "hide my email" one), or a new one</td></tr><tr><td><code>POST /v1/sign-in/apple/start</code> <code>{secret, port, device: {name, platform}}</code></td><td><code>{url}</code>: where to send the browser to sign in with Apple, for the desktop. <code>secret</code> is the app's own (kept as its hash); <code>port</code> is where on 127.0.0.1 it waits for the browser to come back. 409 without <code>HURA_CLOUD_APPLE_SERVICES_ID</code></td></tr><tr><td><code>POST /v1/oauth/apple/callback</code></td><td>Apple posts the identity token here (<code>form_post</code>); it is checked as the iOS app's is, but for the Services ID, and the browser sent on to <code>http://127.0.0.1:{port}/apple?code=…</code>, or <code>?error=…</code>. Back on the computer that started, never another: a sign-in link somebody else started signs nobody in for them</td></tr><tr><td><code>POST /v1/sign-in/apple/finish</code> <code>{secret, code}</code></td><td>the same answer as signing in, with <code>email</code> (the Apple ID's verified address, or null), once, within ten minutes of the start</td></tr><tr><td><code>POST /v1/token</code> <code>{refresh_token}</code></td><td><code>{access_token, expires_in}</code></td></tr><tr><td><code>GET /v1/me</code></td><td><code>{account, plan, sign_ins: [{provider, email}], watch}</code>: <code>watch</code> is how the account's trackers are being read (<code>last_read_at</code>, <code>next_read_at</code>, <code>failures</code>, <code>routes</code>), or null before anything has asked them to be. The billing fields are below</td></tr><tr><td>(any)</td><td><strong>429</strong> with <code>Retry-After</code> when an address asks too often: 20 a minute for signing in and <code>/v1/token</code> (bursts of 10), 240 for <code>/v1/tracker</code> (120), 600 for the rest (200). Webhooks and <code>/healthz</code> are not counted</td></tr><tr><td>(adding or changing trackers)</td><td><strong>402</strong> <code>your plan has room for N trackers</code> (or filters) when a change would take the account past its plan's <code>max_trackers</code> or <code>max_filters</code>, counted across all its trackers; connecting through GitHub or Jira says the same on its page. Only growing past a limit is refused: an account already over one can still edit and remove. <code>free</code> has room for 1 tracker and 3 filters, <code>pro</code> has no limits</td></tr><tr><td><code>POST /v1/billing/checkout</code></td><td><code>{url}</code>: Stripe Checkout, to subscribe. 409 when already subscribed, here or through the App Store, or with no Stripe configured</td></tr><tr><td><code>POST /v1/billing/portal</code></td><td><code>{url}</code>: Stripe's customer portal, to change or cancel the subscription and see invoices</td></tr><tr><td><code>GET /billing/done</code></td><td>the page Stripe Checkout returns the browser to, saying to go back to hura</td></tr><tr><td><code>POST /v1/billing/app-store</code> <code>{transaction_id}</code></td><td><code>{plan, app_store}</code>: a subscription bought or restored in the iOS app. The service asks the App Store Server API about the transaction (production, then the sandbox), and keeps it if it was bought for this account (its <code>appAccountToken</code>); 403 if it was bought for another, 400 if Apple does not know it, 409 with no App Store configured. Active or in its grace period puts the account on <code>APP_STORE_PLAN</code>. <code>GET /v1/me</code> says <code>app_store_product</code>, the product to offer, and <code>app_store</code> (<code>status</code>, <code>expires_at</code>, <code>auto_renew</code>, <code>product_id</code>, <code>environment</code>, <code>original_transaction_id</code>)</td></tr><tr><td><code>POST /v1/webhooks/app-store</code></td><td>App Store Server Notifications, version 2. Only read for which subscription a notification is about; for an account that has it, or that it was bought for, Apple is asked again as above, so a notification is never taken at its word</td></tr><tr><td><code>POST /v1/webhooks/stripe</code></td><td>Stripe's <code>customer.subscription.*</code> events, checked against <code>STRIPE_WEBHOOK_SECRET</code>. The account is the subscription's <code>metadata.account</code>, set at checkout; active, trialing or past due puts it on <code>STRIPE_PLAN</code>, otherwise a live App Store subscription keeps it on <code>APP_STORE_PLAN</code>, and anything else puts it on <code>free</code>. An event older than the last applied is ignored. <code>GET /v1/me</code> says <code>can_subscribe</code> and the <code>subscription</code> (<code>status</code>, <code>current_period_end</code>, <code>cancel_at_period_end</code>)</td></tr><tr><td><code>GET /v1/me/export</code></td><td>everything kept about the account, as JSON: the account, its sign-ins, devices, push routes, trackers (filters and connection included) and what was last seen. Tokens are said to be kept and never shown</td></tr><tr><td><code>DELETE /v1/me</code> <code>{confirm: "delete"}</code></td><td>deletes the account now and for good: the webhooks made on Jira and Fizzy are taken off first, then the account and everything under it, every device signed out. Codes still out for its addresses go too. Backups keep it until they rotate out</td></tr><tr><td><code>GET /v1/devices</code></td><td><code>[{id, name, platform, created_at, last_seen_at, current}]</code>, newest first; times in Unix seconds</td></tr><tr><td><code>DELETE /v1/devices/{id}</code></td><td>signs that device out; its tokens stop working at once</td></tr><tr><td><code>POST /v1/sign-out</code></td><td>signs out the device asking</td></tr><tr><td><code>GET /healthz</code></td><td><code>ok</code>, once the database answers</td></tr></tbody></table></div>
+<h3 id="trackers">Trackers<a class="anchor" href="#trackers" aria-label="Link to this section">#</a></h3>
+<p>The same checks on adding one as hura-core makes, a name that is never
+changed, and a token that is stored but never shown. Each change answers
+with the whole list, <code>[{source, token_set}]</code>. A token is encrypted with a key
+of the account's own, which the master key wraps.</p>
+<div class="table"><table><tbody><tr><td><code>GET /v1/trackers</code></td><td>the list</td></tr><tr><td><code>POST /v1/trackers</code> <code>{source, token?}</code></td><td>adds one. 400 if it could not work (a Jira tracker with no site), 409 if the name is taken</td></tr><tr><td><code>PUT /v1/trackers/{name}</code> <code>{source}</code></td><td>changes one, keeping its token. Not its name</td></tr><tr><td><code>PUT /v1/trackers/{name}/token</code> <code>{token}</code></td><td>stores or replaces its token</td></tr><tr><td><code>DELETE /v1/trackers/{name}</code></td><td>takes it away, token and all</td></tr><tr><td><code>POST /v1/tracker</code> <code>{op, ...}</code></td><td>one of hura-core's tracker requests (<code>hura_core::tracker::request</code>), on the account's trackers: how both apps read and change them</td></tr></tbody></table></div>
+<p><code>POST /v1/tracker</code> takes <code>hura_core::tracker::request</code>'s requests, with two
+differences: where a request takes a <code>tracker</code>, it is the name of one of the
+account's, never a tracker with its token, and <code>inbox</code> and <code>pull_check</code> read
+all of them. It answers 200 with <code>{"ok": ...}</code> or <code>{"error": ...}</code>, so a
+tracker that failed reads like any other answer.</p>
+<h3 id="connecting-a-tracker-through-its-own-sign-in">Connecting a tracker through its own sign-in<a class="anchor" href="#connecting-a-tracker-through-its-own-sign-in" aria-label="Link to this section">#</a></h3>
+<p>Instead of pasting a token, a tracker can be connected through GitHub (as a
+GitHub App, with user tokens that act as you, so "assigned to me" is still
+you) or through Atlassian's OAuth for Jira. The service swaps the code for
+tokens, keeps them encrypted on a tracker of the account's (one already there
+for the same account or site is connected in place, keeping its filters), and
+renews them before they run out.</p>
+<div class="table"><table><tbody><tr><td><code>GET /v1/connect</code></td><td><code>{github, jira}</code>: which the service is set up to connect</td></tr><tr><td><code>POST /v1/connect/{provider}</code> <code>{return}</code></td><td><code>{url}</code>, where to send the browser. <code>return</code> is <code>app</code>, to come back on <code>hura://cloud/connected</code>, or <code>browser</code>, to end on a page saying to go back</td></tr><tr><td><code>GET /v1/oauth/{github,jira}/callback</code></td><td>where the providers send the browser back</td></tr><tr><td><code>POST /v1/oauth/confirm</code></td><td>the confirmation page's Connect, or its cancel (see below)</td></tr><tr><td><code>POST /v1/webhooks/github</code></td><td>the GitHub App's webhook: signed with its secret, and every account whose GitHub login is in a delivery is read at the watcher's next pass</td></tr><tr><td><code>POST /v1/webhooks/fizzy/{id}</code></td><td>a webhook the service put on a Fizzy board with the tracker's own token (see <a href="tickets.html#notifications">Tickets and pull requests</a>): <code>X-Webhook-Signature</code> is checked against that webhook's own secret, kept encrypted with the account's key, and its account is read at the watcher's next pass</td></tr><tr><td><code>POST /v1/webhooks/jira</code></td><td>the webhook the service put on each connected Jira site (see <a href="tickets.html#notifications">Tickets and pull requests</a>): the bearer token is a JWT signed with the Jira OAuth app's secret, and an account named by <code>matchedWebhookIds</code> is read at the watcher's next pass when the issue is assigned to or reported by whoever connected, or was in its last read. Any other issue, on a tracker with filters, is queued and asked of Jira a few seconds later, a tracker's together in one search; a match makes the account due. Each pass logs a <code>jira filters:</code> line with what it asked and how long it took, and a site that says to slow down is logged as such</td></tr></tbody></table></div>
+<p>A connected tracker's list entry carries <code>connected</code>, who it is connected as;
+its token cannot be set by hand. A Fizzy tracker's, or a connected Jira tracker's, carries <code>webhooks</code>:
+what the last look at its boards or its site found, in words.</p>
+<p><strong>Nothing is saved before it is confirmed.</strong> Back from the provider, the
+browser is shown a page naming the hura account the connection would join,
+and only its Connect saves it. A connect link started by one account and
+finished by somebody else would otherwise put that person's GitHub or Jira on
+the first account. The page cannot be shown inside another, and its Connect
+carries a state of its own.</p>
+<p><strong>A refresh that fails</strong> for the provider being away (a timeout, a 5xx) keeps
+the tokens, to try at the next read; only a refusal clears them. The Jira
+sites of one consent share its refresh token, which Atlassian changes at
+every use, and are renewed together.</p>
+<p><strong>Setting the apps up.</strong> While either is missing, the service writes
+<code>setup: &lt;url&gt;/setup?token=…</code> to its log at start; the token is fresh at each
+start and is the only way in. The page makes the GitHub App with GitHub's
+manifest flow (one button, and its credentials come straight back), and takes
+the Jira OAuth app's client ID and secret, with the steps for making one in
+Atlassian's console. Both are kept encrypted with the master key. The GitHub
+App is private to whoever makes it until it is made public in its settings.</p>
+<h3 id="notifications">Notifications<a class="anchor" href="#notifications" aria-label="Link to this section">#</a></h3>
+<p>The phone links the service on the push relay as it links an <code>hurad</code>
+(<a href="relay-api.html">The relay's API</a>): a push token from the relay and a key it makes
+for the text, handed over with <code>PUT /v1/push</code>. From then on the account's
+trackers are read every minute or so on <code>pro</code>, every hour on <code>free</code>, by the same comparison the apps make
+for themselves (<code>hura_core::tracker::changes</code>), against what was seen kept per
+account. Each change goes to every device with a route as a <code>tracker_change</code>
+event whose text only the phone can read.</p>
+<div class="table"><table><tbody><tr><td><code>PUT /v1/push</code> <code>{server_id, push_token, push_key}</code></td><td>where to tell this device. The token is tried with the relay first; the token and key are kept encrypted</td></tr><tr><td><code>GET /v1/push</code></td><td><code>{configured, broken}</code>: <code>broken</code> says why the relay stopped taking the token</td></tr><tr><td><code>DELETE /v1/push</code></td><td>stop telling this device</td></tr></tbody></table></div>
+<p>A desktop is told over a connection it keeps open while its window is:</p>
+<div class="table"><table><tbody><tr><td><code>GET /v1/events</code></td><td>server-sent events: a <code>tracker_change</code> event for each read that found something, its data <code>{"changes": [...]}</code> as <code>hura_core::tracker::changes</code> gives them, and a comment every fifteen seconds to keep proxies from closing it</td></tr></tbody></table></div>
+<p>An account with a stream open is read even with no phone linked. The
+streams are the process's own, so for now the service runs as one instance.</p>
+<p>What was seen moves on only once every device has been told, or could not be
+for good. (While one device's relay keeps putting its events off, the
+others may be told again of changes they had, if more arrive meanwhile and
+change what the notification says; the relay's duplicate check is by the
+text.) A relay that is away means the same changes are sent again at the
+next read under the same event IDs, which the relay drops as duplicates. An
+account is read only while it has a working route or an open stream, as often
+as its plan allows (<code>min_read_seconds</code>) plus up to half a minute, and less
+often while none of its trackers answers. "Read at the watcher's next pass"
+above is for a plan that reads at once (<code>instant</code>, <code>pro</code>'s); on <code>free</code> a
+webhook changes nothing and the account waits for its hourly read, and Jira
+is not searched for its filters.</p>
+<h3 id="seen">Seen<a class="anchor" href="#seen" aria-label="Link to this section">#</a></h3>
+<p>Looking at the inbox on one device counts on all of them: what was waiting
+on you then (tickets assigned to you, pull requests asking for your review,
+as <code>tracker/id</code>) is kept for the account, and the account's other phones are
+woken quietly to clear their badge and the tracker notifications they showed
+before then.</p>
+<div class="table"><table><tbody><tr><td><code>GET /v1/seen</code></td><td><code>{items, at}</code>; <code>at</code> in Unix seconds, or null before the inbox has been looked at anywhere</td></tr><tr><td><code>PUT /v1/seen</code> <code>{items}</code></td><td>the inbox was just looked at on this device. When that differs from what was seen, every other device with a push route gets an <code>inbox_seen</code> background push</td></tr></tbody></table></div>
+<p>iOS spaces background pushes out as it sees fit, so a phone may catch up only
+when it is next opened, which asks too.</p>
+<p>What counts is what was waiting on you, and the others are told when that
+changes. Looking again at the same things does not tell them, so a
+notification that arrived on a phone since the last change stays until the
+inbox is looked at on that phone; telling the phones at every look would be a
+background push each time, which iOS would soon stop delivering.</p>
+<p>The service only sends requests over HTTPS to public addresses. A Jira site
+or a self-hosted Fizzy inside the server's own network (<code>https://10.0.0.5</code>,
+<code>localhost</code>) is refused, since otherwise any account could make the server ask
+its neighbours.</p>
+      </article>
+      <p class="edit"><a href="https://github.com/tobiaswadsethdev/hura/blob/main/docs/cloud.md">Edit this page on GitHub</a></p>
+      <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="relay-api.html"><span>Previous</span>The relay's API</a><a class="pager-next" href="architecture.html"><span>Next</span>Architecture</a></nav>
+    </main>
+
+    <aside class="docs-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p><ul><li class="toc-2"><a href="#running-it">Running it</a></li><li class="toc-2"><a href="#on-coolify">On Coolify</a></li><li class="toc-2"><a href="#selling-in-the-ios-app">Selling in the iOS app</a></li><li class="toc-2"><a href="#the-push-relay">The push relay</a></li><li class="toc-2"><a href="#the-api">The API</a></li><li class="toc-3"><a href="#trackers">Trackers</a></li><li class="toc-3"><a href="#connecting-a-tracker-through-its-own-sign-in">Connecting a tracker through its own sign-in</a></li><li class="toc-3"><a href="#notifications">Notifications</a></li><li class="toc-3"><a href="#seen">Seen</a></li></ul>
+    </aside>
+  </div>
+
+  <footer>
+    <span>hura · Apache-2.0</span>
+    <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+    <a href="./">Docs</a>
+    <a href="../privacy.html">Privacy</a>
+  </footer>
+
+  <dialog class="search" aria-label="Search the docs">
+    <div class="search-field">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false">
+      <kbd>esc</kbd>
+    </div>
+    <ul class="search-results" role="listbox"></ul>
+  </dialog>
+</body>
+</html>

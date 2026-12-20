@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Installing hura · hura docs</title>
+  <meta name="description" content="Installing hura: prerequisites, Docker Sandboxes, credentials, hurad itself, and the desktop application on Linux, Windows and macOS">
+  <meta property="og:title" content="Installing hura · hura docs">
+  <meta property="og:description" content="Installing hura: prerequisites, Docker Sandboxes, credentials, hurad itself, and the desktop application on Linux, Windows and macOS">
+  <meta property="og:image" content="https://gethura.app/images/desktop-ask.png">
+  <meta name="theme-color" content="#0b1711">
+  <link rel="icon" href="../images/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="../images/icon.png" type="image/png">
+  <link rel="apple-touch-icon" href="../images/apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="docs.css">
+  <script>document.documentElement.classList.add("js")</script>
+  <script src="docs.js" defer></script>
+</head>
+<!-- Written by scripts/build-docs.py from docs/install.md. Change that, not this. -->
+<body class="docs">
+  <div class="aurora" aria-hidden="true"><i></i></div>
+  <header class="nav docs-nav">
+    <div class="docs-brand">
+      <button class="menu-button" type="button" aria-controls="docs-side" aria-expanded="false" aria-label="Contents" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand" href="../"><img src="../images/icon.svg" alt="" width="28" height="28">hura</a>
+      <a class="docs-label" href="./">Docs</a>
+    </div>
+    <button class="search-button" type="button" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <span>Search the docs</span><kbd>⌘K</kbd>
+    </button>
+    <nav>
+      <a href="../">Home</a>
+      <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+      <a class="nav-cta" href="../#download">Download</a>
+    </nav>
+  </header>
+
+  <div class="docs-shell">
+    <aside class="docs-side" id="docs-side">
+      <nav aria-label="Documentation">
+<p class="side-group">Getting started</p><ul><li><a href="./">Overview</a></li><li><a href="install.html" aria-current="page">Installing hura</a></li><li><a href="server.html">The server</a></li><li><a href="configuration.html">Configuration</a></li></ul>
+<p class="side-group">Using hura</p><ul><li><a href="desktop.html">The desktop app</a></li><li><a href="ios.html">The iPhone app</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="tickets.html">Tickets and pull requests</a></li><li><a href="account.html">Your hura cloud account</a></li><li><a href="notifications.html">Notifications on a phone</a></li><li><a href="worktrees.html">Worktree sessions</a></li></ul>
+<p class="side-group">Sandboxes</p><ul><li><a href="policy.html">Policy</a></li><li><a href="git-hosts.html">Git hosts</a></li><li><a href="toolchains.html">Toolchains</a></li><li><a href="skills.html">Skills</a></li><li><a href="mcp.html">MCP servers</a></li><li><a href="sandbox-image.html">The sandbox image</a></li></ul>
+<p class="side-group">Reference</p><ul><li><a href="relay-api.html">The relay's API</a></li><li><a href="cloud.html">hura cloud</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="moon.html">moon</a></li></ul>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <article class="prose">
+<h1>Installing hura</h1>
+<p>There are two things to install and they do not go in the same place. <strong><code>hurad</code>
+runs where the sandboxes are</strong>, because every session is a microVM: Linux with
+KVM, or Windows 11 with the Windows Hypervisor Platform (<a href="#running-the-server-on-windows">below</a>).
+<strong>The desktop application runs where you are sitting</strong>, which may be the same
+machine or another one. It makes requests of an <code>hurad</code> and needs no sandbox
+runtime, no Docker and no tmux of its own.</p>
+<p><code>hura</code> was a second Linux binary until v0.4.0, carrying this CLI and a terminal
+interface beside it. It folded into <code>hurad</code>: every command it had, <code>hurad</code> has,
+and the window is the interactive surface now. Upgrading from v0.3.1 or earlier
+means running <code>install.sh</code> once. <code>hura update</code> cannot cross the rename, because
+there is no longer an <code>hura</code> for it to replace itself with.</p>
+<p>Most of this page is the first half, on Linux and then <a href="#running-the-server-on-windows">on
+Windows</a>. <a href="#the-desktop-application">The desktop
+application</a> at the end is the second, and is all that
+a machine needs when its server is somewhere else.</p>
+<h2 id="prerequisites">Prerequisites<a class="anchor" href="#prerequisites" aria-label="Link to this section">#</a></h2>
+<p>Linux with systemd, KVM and Docker. Verified on Arch on WSL2, where KVM is
+available through nested virtualization. Windows has <a href="#running-the-server-on-windows">a section of its
+own</a>, and a Mac runs <code>hurad</code> under launchd
+rather than systemd (<a href="server.html#running-it-on-a-mac-under-launchd">The server</a>).</p>
+<div class="table"><table><tbody><tr><td>KVM</td><td><code>/dev/kvm</code> usable by your user. On WSL2 it is there when nested virtualization is, which Windows 11 has on by default</td></tr><tr><td><a href="https://docs.docker.com/ai/sandboxes/">Docker Sandboxes</a></td><td><code>sbx</code> v0.47 or newer, signed in; measured last against v0.54. Each session is one of its sandboxes</td></tr><tr><td>Docker</td><td>server 29.x, reachable by your user. It builds the sandbox image, which the sandbox runtime cannot</td></tr><tr><td>tmux</td><td>on the host, for <code>hurad attach</code></td></tr><tr><td>Rust</td><td>1.89 or newer, only to build <code>hurad</code> yourself (edition 2024, let-chains, <code>File::lock</code>)</td></tr></tbody></table></div>
+<p><code>hurad doctor</code> checks every one of them, plus the sandbox image, the runtime's own
+health, its policy and whether systemd lingering is enabled, and says what to do
+about whatever is missing:</p>
+<div class="code"><pre><code>[  ok  ] version      hurad 0.74.0, newest
+[  ok  ] config       /home/me/.config/hura/config.toml
+[  ok  ] sbx          v0.54.0 (daemon v0.54.0)
+[  ok  ] sbx checks   20 passed
+[  ok  ] sbx policy   deny-all: only what a session's rules allow gets out
+[  ok  ] sbx daemon   sbx-daemon.service
+[  ok  ] docker       server 29.7.2
+[  ok  ] tmux         tmux 3.7c
+[  ok  ] linger       enabled
+[  ok  ] image        hura-sandbox:latest built, claude 2.1.293
+[  ok  ] templates    1 loaded
+
+all checks passed</code></pre></div>
+<h2 id="installing-the-pieces">Installing the pieces<a class="anchor" href="#installing-the-pieces" aria-label="Link to this section">#</a></h2>
+<p><strong>Docker Sandboxes.</strong> Docker's own, under its own licence, and it wants a Docker
+sign-in, which is why hura's installer does not install it for you. Docker
+documents it for Ubuntu, but its release tarball is static, installs without
+root, and runs on Arch as well:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh"># DockerSandboxes-linux-amd64.tar.gz from https://github.com/docker/sbx-releases/releases
+mkdir sbx-dl &amp;&amp; tar -xzf DockerSandboxes-linux-amd64.tar.gz -C sbx-dl
+sbx-dl/docker-sbx/install.sh           # installs to ~/.docker/sbx
+export PATH="$HOME/.docker/sbx/bin:$PATH"</code></pre></div>
+<p><code>hurad</code> finds it there without the <code>PATH</code> change, which matters under systemd,
+where a user service's <code>PATH</code> does not include it. Then sign in and choose the
+policy every session's rules assume:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">sbx login                              # prints a code and a URL to confirm it at
+sbx policy init deny-all               # nothing leaves a sandbox unless a rule says so</code></pre></div>
+<p><code>deny-all</code> is the one to pick. A session's template is a list of allows, which
+only decides something on a runtime that refuses everything else; <code>balanced</code>
+would add a baseline of hosts to every session, and <code>allow-all</code> would make the
+rules decorative. <code>hurad doctor</code> says which is in force.</p>
+<p><strong>Its daemon, as a unit of its own.</strong> The runtime starts its daemon the first
+time anything calls <code>sbx</code>, inside whatever made that call. When that is <code>hurad</code>
+running as a systemd service, the daemon is in <code>hurad</code>'s cgroup, and restarting
+<code>hurad</code> (which <code>hurad update</code> asks you to do) takes the daemon and every sandbox
+with it. So it gets its own unit, <a href="https://github.com/tobiaswadsethdev/hura/blob/main/docs/sbx-daemon.service">sbx-daemon.service</a>:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">cp docs/sbx-daemon.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now sbx-daemon
+sudo loginctl enable-linger $USER      # WSL: or the daemon stops with your shell</code></pre></div>
+<p>Under it the daemon is its own unit's process, in its own cgroup; that was
+measured, not assumed.</p>
+<p><strong>Claude.</strong> Sign the server in from Settings → Claude accounts in the desktop
+app or on the phone: name the account (<code>personal</code>, <code>work</code>), press <strong>Sign in
+with Claude</strong>, sign in on the page that opens with your Pro or Max plan, and
+paste back the code it shows. The server runs <code>claude setup-token</code> for you (so
+<code>claude</code> has to be installed on it) and keeps the token in
+<code>~/.local/state/hura/agent-auth/claude/&lt;name&gt;</code>, readable only by you. Add as
+many accounts as you have. Each is a credential called <code>claude:&lt;name&gt;</code>, picked
+in the create form like any other, and a session given none of Claude's gets
+the default account. Without <code>claude</code> on the server, the same screen takes a
+token from <code>claude setup-token</code> run anywhere else.</p>
+<p><strong>Credentials.</strong> One <code>[credentials.NAME]</code> table in <code>~/.config/hura/config.toml</code>
+per credential the agents need, naming where its value comes from. hura never
+reads the value: a session the credential is ticked for gets a secret of its own
+from the runtime, which runs the command itself, and the sandbox only ever holds
+a placeholder. A file only you can read is the simplest source:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">mkdir -p ~/.config/hura/tokens &amp;&amp; chmod 700 ~/.config/hura/tokens
+umask 077
+cat &gt; ~/.config/hura/tokens/claude          # the token `claude setup-token` printed
+cat &gt; ~/.config/hura/tokens/azure-devops    # an Azure DevOps PAT, if you use one</code></pre></div>
+<div class="code" data-lang="toml"><pre><code class="language-toml">[credentials.claude]
+kind = "claude-code-oauth"
+command = "tr -d '\r\n' &lt; /home/me/.config/hura/tokens/claude"
+
+[credentials.azure-devops]
+kind = "azure-devops-pat"
+command = "tr -d '\r\n' &lt; /home/me/.config/hura/tokens/azure-devops"</code></pre></div>
+<p>Two details in those commands are load-bearing. The path is absolute, because
+the runtime runs the command from a temporary directory of its own, so <code>~</code> and a
+relative path are not guaranteed to mean what they do in your shell. And <code>tr</code>
+strips the newline that <code>cat &gt;</code> leaves at the end of the file, which would
+otherwise end up inside an HTTP header. <code>command</code> can be any shell command that
+prints the value (<code>pass show</code>, <code>op read</code>); <code>ref</code> takes a 1Password or AWS
+Secrets Manager reference instead. <a href="configuration.html">Configuration</a> has the
+kinds, and <a href="git-hosts.html">Git hosts</a> the Azure DevOps details.</p>
+<p><strong><code>hurad</code> itself.</strong> The policy templates and the whole image recipe (Dockerfile,
+status hook, Claude settings) are compiled into the binary, so it needs nothing
+from this tree at runtime. That is what makes a one-line install possible:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">curl -fsSL https://raw.githubusercontent.com/tobiaswadsethdev/hura/main/install.sh | sh</code></pre></div>
+<p>It works out which release fits this machine, downloads it, <strong>checks it against
+the release's published <code>SHA256SUMS</code> and installs nothing if that does not
+match</strong>, puts <code>hurad</code> in <code>~/.local/bin</code>, and finishes by running <code>hurad doctor</code> so
+the prerequisites above are named rather than discovered one at a time.</p>
+<p>It does not remove an <code>hura</code> left over from an earlier install. Deleting a
+binary somebody may still have running is not an installer's decision, but
+nothing updates it any more, and <code>hurad</code> is what to run. Read it first if you
+would rather not pipe a script into a shell: it is <a href="https://github.com/tobiaswadsethdev/hura/blob/main/install.sh">install.sh</a> in
+this repository, and downloading it and running it separately works exactly the
+same.</p>
+<p>Three things it takes, as flags or environment variables:</p>
+<div class="table"><table><tbody><tr><td><code>--bin-dir DIR</code> / <code>HURA_BIN_DIR</code></td><td>where to install; default <code>~/.local/bin</code>, and it says so when that is not on your <code>PATH</code></td></tr><tr><td><code>--version X.Y.Z</code> / <code>HURA_VERSION</code></td><td>a specific release rather than the newest (<code>v0.53.0</code> and <code>hurad-v0.55.0</code> work too)</td></tr><tr><td><code>--from-source</code> / <code>HURA_FROM_SOURCE=1</code></td><td>build with <code>cargo</code> instead of downloading</td></tr></tbody></table></div>
+<p>Piped into <code>sh</code>, the flags go after <code>-s --</code>: <code>curl -fsSL .../install.sh | sh -s -- --bin-dir ~/bin</code>.</p>
+<p>Building it yourself is the other way, and the one to use from a checkout. It
+is also the automatic fallback when no release is built for your architecture:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">cargo install --path hurad/daemon                                  # from a checkout
+cargo install --git https://github.com/tobiaswadsethdev/hura hurad --locked   # without one</code></pre></div>
+<p>Then:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">hurad image pull                       # also happens on the first `hurad new`
+hurad doctor</code></pre></div>
+<p><code>hurad image pull</code> fetches <code>hura-sandbox:latest</code>, built every night and
+published on ghcr.io, and then loads it into the sandbox runtime's own image
+store, which is where a sandbox is made from. <code>hurad image build</code> builds the
+same image here instead, with Docker. <a href="sandbox-image.html">The sandbox image</a> is
+what is in it.</p>
+<p>Start something: <code>hurad new --repo &lt;url&gt; --task "..." --provider claude</code>. For a
+picker and a form instead of flags, that is <a href="#the-desktop-application">the desktop
+application</a>, which is the interactive surface. There
+was a terminal interface here until v0.4.0, and <a href="desktop.html">the desktop app</a> is what
+replaced it.</p>
+<p>The desktop workspace talks to a server rather than to the sandboxes directly,
+so it works whether they are on this machine or another one. It is <a href="#the-desktop-application">its own
+section</a>; <a href="desktop.html">the desktop app</a> is what the window
+does once it is running.</p>
+<h2 id="running-the-server-on-windows">Running the server on Windows<a class="anchor" href="#running-the-server-on-windows" aria-label="Link to this section">#</a></h2>
+<p><code>hurad</code> runs on Windows itself, with no WSL: sandboxes through Docker
+Sandboxes' Windows build, which runs each microVM on the Windows Hypervisor
+Platform, and <a href="worktrees.html#on-windows">worktree sessions</a> under Git Bash and
+psmux for the work that has to happen on Windows. Everything above about policy, credentials and the image applies;
+what differs is how the pieces get there.</p>
+<div class="table"><table><tbody><tr><td>Windows 11, x86-64</td><td>the one Windows that Docker Sandboxes is built for</td></tr><tr><td>Windows Hypervisor Platform</td><td>a Windows feature, off by default: <code>Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform -All</code> in an elevated PowerShell, then restart</td></tr><tr><td><a href="https://docs.docker.com/ai/sandboxes/">Docker Sandboxes</a></td><td><code>winget install Docker.sbx</code>, then <code>sbx login</code> and <code>sbx policy init deny-all</code> as on Linux. It installs per user and starts its own daemon</td></tr><tr><td>Docker Desktop</td><td>to pull and build the sandbox image, which then goes into the runtime's own store</td></tr><tr><td>Git for Windows</td><td>its <code>bash.exe</code> runs a credential's <code>command</code> and the az checks, which are POSIX shell; Claude Code on Windows needs it too</td></tr></tbody></table></div>
+<p>Then <code>hurad</code> itself, from <a href="https://github.com/tobiaswadsethdev/hura/blob/main/install.ps1">install.ps1</a>, which does what
+<code>install.sh</code> does: finds the newest release, <strong>checks it against the
+release's <code>SHA256SUMS</code></strong>, puts <code>hurad.exe</code> in <code>~\.local\bin</code> (where Claude
+Code's installer puts <code>claude.exe</code>), and runs <code>hurad doctor</code>:</p>
+<div class="code" data-lang="powershell"><pre><code class="language-powershell">irm https://raw.githubusercontent.com/tobiaswadsethdev/hura/main/install.ps1 | iex</code></pre></div>
+<p><code>-BinDir</code>, <code>-Version</code> and <code>-FromSource</code> are its flags, or <code>HURA_BIN_DIR</code>,
+<code>HURA_VERSION</code> and <code>HURA_FROM_SOURCE</code> when it is piped into <code>iex</code>, which
+cannot pass any. Then, as on Linux:</p>
+<div class="code" data-lang="powershell"><pre><code class="language-powershell">hurad image pull
+hurad doctor
+hurad serve</code></pre></div>
+<p>Config and the session cache are in <code>%APPDATA%\hura</code>, the server's key and
+tokens in <code>%LOCALAPPDATA%\hura</code> (where the desktop application keeps its
+paired servers too). Run in the background, it is a scheduled task:
+<a href="server.html#running-it-on-windows-under-task-scheduler">The server</a>.</p>
+<p><strong>A credential's <code>command</code> is POSIX shell on Windows too.</strong> The runtime would
+run it with <code>cmd</code>, so <code>hurad</code> writes each one to a script under
+<code>%LOCALAPPDATA%\hura\credential-commands</code> and has the runtime run that with
+Git Bash, which is why Git for Windows is on the list above. Write paths with
+<code>/</code>, and the token file recipe above works as it is:</p>
+<div class="code" data-lang="toml"><pre><code class="language-toml">[credentials.claude]
+kind = "claude-code-oauth"
+command = "tr -d '\r\n' &lt; C:/Users/me/.config/hura/tokens/claude"</code></pre></div>
+<p>A preview publishes its relay on a loopback port. Docker Sandboxes v0.54.0 on
+Windows could not pick one itself, so when it says so <code>hurad</code> picks a free one
+and names it.</p>
+<p><strong>A server in WSL on the same machine</strong> listens on the same port, 17671, and
+WSL's mirrored networking shares ports with Windows, so only one of the two
+can have it. Give the other <code>--port</code>.</p>
+<h2 id="the-desktop-application">The desktop application<a class="anchor" href="#the-desktop-application" aria-label="Link to this section">#</a></h2>
+<p>A window onto an <code>hurad</code>. It holds no sandboxes and starts none itself: it dials
+a server, pins that server's certificate, and asks. So the machine it runs on
+needs none of the prerequisites above, and the server it dials can be this
+machine, a box on the LAN, or the Linux side of the same laptop.</p>
+<p>Whichever platform, the last step is the same: <strong>the window pairs with a server
+from its own screen</strong>, so nothing above has to be installed beside it. Run
+<code>hurad pair desktop --host &lt;the address the window will dial&gt;</code> on the server,
+paste the <code>hura://…</code> line it prints into the window, and that is the install
+finished. <a href="desktop.html#connecting-it-to-a-server">The desktop app</a> is that step in
+full, and <a href="server.html">the server</a> is the case where the two are on different
+machines.</p>
+<h3 id="linux">Linux<a class="anchor" href="#linux" aria-label="Link to this section">#</a></h3>
+<p>Built from the tree. A Tauri bundle links against the webkit2gtk of the
+distribution that built it, so a <code>.deb</code> or an AppImage published here would be a
+promise about GTK versions it could not keep -- which is why the release page
+carries a Windows installer and a Mac disk image and no Linux one.</p>
+<p>The libraries, with their development headers:</p>
+<div class="table"><table><tbody><tr><td>Arch</td><td><code>sudo pacman -S webkit2gtk-4.1 gtk3 libsoup3 base-devel curl file openssl librsvg</code></td></tr><tr><td>Debian, Ubuntu</td><td><code>sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev build-essential curl file libssl-dev librsvg2-dev</code></td></tr><tr><td>Fedora</td><td><code>sudo dnf install webkit2gtk4.1-devel gtk3-devel libsoup3-devel openssl-devel curl file librsvg2-devel</code></td></tr></tbody></table></div>
+<p>Tauri's own <a href="https://v2.tauri.app/start/prerequisites/">prerequisites</a> page is
+the list that is kept current; these are the three that matter -- <code>webkit2gtk-4.1</code>
+is the engine, and the two bugs in <a href="desktop.html#the-font-metrics-webkit-gets-wrong">the desktop app</a>
+are its. Node 22 or newer and the same Rust as the rest of the tree are the
+other two.</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">cd apps/desktop
+npm install
+npm run tauri build      # bundle in src-tauri/target/release/bundle/
+npm run tauri dev        # or run it from the tree, which is what to do while working on it</code></pre></div>
+<p><strong><code>npm run tauri dev</code> rather than the debug binary.</strong> A development build loads
+the frontend from Vite's dev server, and that is what starts it; running
+<code>src-tauri/target/debug/hura-desktop</code> on its own gives a window that says
+<code>Operation was cancelled</code> and reads exactly like a broken frontend.</p>
+<h3 id="windows">Windows<a class="anchor" href="#windows" aria-label="Link to this section">#</a></h3>
+<p>The window, which pairs itself with a server. That server can be <a href="#running-the-server-on-windows">on Windows
+too</a>, or Linux in WSL doing the work with the
+window out on Windows, which is the arrangement the server was first built
+for.</p>
+<p>Download the installer for the release you want from the <a href="https://github.com/tobiaswadsethdev/hura/releases">releases
+page</a> -- either of:</p>
+<div class="code"><pre><code>hura-desktop-vX.Y.Z-x86_64-pc-windows-msvc.msi          # Windows Installer
+hura-desktop-vX.Y.Z-x86_64-pc-windows-msvc-setup.exe    # the same application, NSIS</code></pre></div>
+<p>The desktop application is released on its own, under <code>desktop-vX.Y.Z</code> tags
+with a version of its own, so these are on a release of their own rather than
+beside <code>hurad</code>'s. Both are covered by that release's <code>SHA256SUMS</code>, as
+<code>hurad</code>'s tarballs are by theirs, so an installer can be checked before it is
+run:</p>
+<div class="code" data-lang="powershell"><pre><code class="language-powershell">(Get-FileHash .\hura-desktop-vX.Y.Z-x86_64-pc-windows-msvc.msi -Algorithm SHA256).Hash.ToLower()</code></pre></div>
+<p><strong>A release built without a signing certificate is unsigned</strong>, and SmartScreen
+says so with a full-width warning before it will run one. The checksum above is
+the integrity story either way -- it is the one that does not expire -- and the
+release workflow signs the installers when a certificate is in the repository's
+secrets (<code>WINDOWS_CERTIFICATE</code>, a base64 PFX, and
+<code>WINDOWS_CERTIFICATE_PASSWORD</code>), skipping it when there is none so that a fork
+can still cut a release.</p>
+<p>WebView2 is the only runtime it needs, and Windows 11 ships with it; on Windows
+10 the installer's own prompt or Microsoft's Evergreen bootstrapper supplies it.</p>
+<p>Building it there instead needs Rust, Node 22 or newer, and the MSVC build tools
+(the <em>Desktop development with C++</em> workload), then the same two commands as on
+Linux. CI checks on every change that the desktop crate and the libraries
+under it compile for Windows, and <code>hurad</code> with them.</p>
+<p><strong>The window updates itself, once you say so.</strong> It checks for a newer release
+at launch, on focus after a few hours, and from <em>check</em> on the about screen
+(the wordmark in the corner), and shows a badge when there is one; <em>install &amp;
+restart</em> downloads it, checks it against a signature made when the release was
+built, runs the installer and relaunches. It never does that without being
+clicked -- see <a href="desktop.html#keeping-it-current">the desktop app</a>.</p>
+<p>Windows and the Mac: the Linux window is built from the tree, so there is
+nothing for an updater to fetch.</p>
+<h3 id="macos">macOS<a class="anchor" href="#macos" aria-label="Link to this section">#</a></h3>
+<p>Apple silicon, from the <a href="https://github.com/tobiaswadsethdev/hura/releases">releases
+page</a>:</p>
+<div class="code"><pre><code>hura-desktop-vX.Y.Z-aarch64-apple-darwin.dmg</code></pre></div>
+<p>Open it and drag hura into Applications. It is in the release's <code>SHA256SUMS</code>
+like everything else there:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">shasum -a 256 hura-desktop-vX.Y.Z-aarch64-apple-darwin.dmg</code></pre></div>
+<p><strong>A release built without an Apple Developer ID is not notarised</strong>, and macOS
+will not open a downloaded app that is not without asking: the first launch says
+it cannot check hura, and <em>System Settings → Privacy &amp; Security → Open Anyway</em>
+is the answer, once. The release workflow signs and notarises the app when the
+repository's secrets have a Developer ID certificate (<code>APPLE_CERTIFICATE</code>, a
+base64 <code>.p12</code>, and <code>APPLE_CERTIFICATE_PASSWORD</code>) and an App Store Connect API
+key to notarise with (<code>APPLE_API_KEY_ID</code>, <code>APPLE_API_ISSUER</code>, and the <code>.p8</code>'s
+contents as <code>APPLE_API_KEY</code>), and skips both when they are not there.</p>
+<p>It updates itself as the Windows one does, by replacing the app where you
+installed it; a hura from a release before 0.63.0 has no updater, so take that
+one from the disk image once. Building it from the tree instead is the same <code>npm run tauri build</code> as on Linux, with Xcode's
+command-line tools in place of the GTK libraries.</p>
+<p><strong>If the server is in WSL</strong>, which is the case this was built for, the address
+the window dials depends on how WSL is networked -- mirrored means
+<code>localhost:17671</code> and NAT means an address that changes on every restart. <code>hurad doctor</code> on the Linux side says which is in force and what to dial. See <a href="server.html#the-wsl-case">the WSL
+case</a>.</p>
+<h2 id="updating">Updating<a class="anchor" href="#updating" aria-label="Link to this section">#</a></h2>
+<p><code>hurad update</code> is the install script's three steps performed by the binary that
+is already there: read the release list, verify the download against
+<code>SHA256SUMS</code>, and replace itself.</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">hurad update                 # to the newest release
+hurad update --check         # say what that would do, and do none of it
+hurad update --tag v0.1.0    # to one named release, to get back to one that worked
+hurad update --force         # reinstall the version already running</code></pre></div>
+<p>The replacement is a rename over the running binary, which Linux allows and
+which means a torn download cannot leave half an <code>hurad</code> on your <code>PATH</code>.
+Windows refuses to replace a running <code>.exe</code> but lets it be renamed, so there
+the running <code>hurad.exe</code> moves aside first, to <code>.hurad-vX.Y.Z-old.exe</code>, goes on
+running from there, and is deleted by the next <code>hurad</code> to start once nothing
+runs it. A
+session already running is untouched -- its agent lives in a sandbox, not in
+this binary -- but the sandbox image is versioned separately, so <code>hurad image build</code> after an update is what picks up a change to the image recipe.</p>
+<p><code>hurad doctor</code> reports when a newer release is out, whether or not anything is
+going to act on it:</p>
+<div class="code"><pre><code>[ warn ] version      hurad 0.73.0; 0.74.0 is out
+         fix: hurad update</code></pre></div>
+<h3 id="updating-without-being-asked">Updating without being asked<a class="anchor" href="#updating-without-being-asked" aria-label="Link to this section">#</a></h3>
+<p><code>hurad serve</code> looks for a newer release every six hours, and <strong>downloads one
+without installing it</strong>. The verified binary waits beside the running one as
+<code>.hurad-staged</code> (<code>.hurad-staged.exe</code> on Windows), and the swap happens the
+next time <code>hurad</code> starts -- any start, whether that is a <code>systemctl --user restart hurad</code> or your next <code>hurad ls</code>.</p>
+<p>That split is the point. Replacing a binary is safe; replacing it <em>now</em> is not,
+because a server driving four agents is a server somebody is using. Staging
+costs one API call when there is nothing new, and when there is, the download,
+the checksum and the version check all happen against a file nothing is
+running.</p>
+<p>A server that is already serving is never disturbed by the swap. Linux keeps a
+running program on its old inode through a rename, so the process goes on as
+the version it started as however many times the file underneath it changes;
+what the new one is, is what the next start gets.</p>
+<p>The sandbox images follow on the same six hours: the base image is pulled
+again, the images with toolchains this machine has are built again on a newer
+one, and the ones replaced are removed once nothing uses them. See
+<a href="sandbox-image.html#published-images">the sandbox image</a>.</p>
+<div class="code" data-lang="toml"><pre><code class="language-toml">auto_update = false      # never reach github; `hurad update` still works by hand</code></pre></div>
+<h3 id="updating-from-the-desktop-or-the-phone">Updating from the desktop or the phone<a class="anchor" href="#updating-from-the-desktop-or-the-phone" aria-label="Link to this section">#</a></h3>
+<p>The About screen in the desktop application, and the server's About screen on
+the phone, show which <code>hurad</code> the server runs against the newest release.
+<strong>Update &amp; Restart</strong> has the server download the release, verified as above,
+and then restart onto it. <strong>Restart</strong> alone restarts it, which also applies a
+release it had already downloaded on its own. Both ask before they go.</p>
+<p>The server restarts itself rather than asking systemd, launchd or Task
+Scheduler to. On Linux and the Mac it stops listening and <code>exec</code>s its own
+binary with the arguments it was started with. That keeps the same process,
+so a supervisor never sees it stop, and a server started in a terminal comes
+back in that terminal. On Windows the new server runs as a child the old one
+waits on, as a staged update does there. Sessions keep running, because their
+agents live in sandboxes (or tmux, for worktrees) and not in <code>hurad</code>. What
+drops is every connection, and each window and phone reconnects. A release
+check here works with <code>auto_update = false</code> too, because somebody asked.</p>
+<p>A server from before this answers <code>unsupported</code>, and the screen says to run
+<code>hurad update</code> on it by hand once.</p>
+<p>The staged file is discarded rather than applied if it is not newer than what
+is running -- stale after a manual <code>hurad update</code>, a downgrade, or a truncated
+download that will not run. It never becomes newer, so carrying it around is
+not worth the stat.</p>
+<p>A binary installed with <code>cargo install</code> can still be updated this way, since it
+is replaced where it stands. Going the other way -- back to a build from the
+tree -- is <code>cargo install --path hurad/daemon</code> again.</p>
+      </article>
+      <p class="edit"><a href="https://github.com/tobiaswadsethdev/hura/blob/main/docs/install.md">Edit this page on GitHub</a></p>
+      <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="./"><span>Previous</span>Overview</a><a class="pager-next" href="server.html"><span>Next</span>The server</a></nav>
+    </main>
+
+    <aside class="docs-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p><ul><li class="toc-2"><a href="#prerequisites">Prerequisites</a></li><li class="toc-2"><a href="#installing-the-pieces">Installing the pieces</a></li><li class="toc-2"><a href="#running-the-server-on-windows">Running the server on Windows</a></li><li class="toc-2"><a href="#the-desktop-application">The desktop application</a></li><li class="toc-3"><a href="#linux">Linux</a></li><li class="toc-3"><a href="#windows">Windows</a></li><li class="toc-3"><a href="#macos">macOS</a></li><li class="toc-2"><a href="#updating">Updating</a></li><li class="toc-3"><a href="#updating-without-being-asked">Updating without being asked</a></li><li class="toc-3"><a href="#updating-from-the-desktop-or-the-phone">Updating from the desktop or the phone</a></li></ul>
+    </aside>
+  </div>
+
+  <footer>
+    <span>hura · Apache-2.0</span>
+    <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+    <a href="./">Docs</a>
+    <a href="../privacy.html">Privacy</a>
+  </footer>
+
+  <dialog class="search" aria-label="Search the docs">
+    <div class="search-field">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false">
+      <kbd>esc</kbd>
+    </div>
+    <ul class="search-results" role="listbox"></ul>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The hura relay, version 1 · hura docs</title>
+  <meta name="description" content="The hura relay, version 1: the push relay between hurad and the iOS app: its API, and how notification text is encrypted">
+  <meta property="og:title" content="The hura relay, version 1 · hura docs">
+  <meta property="og:description" content="The hura relay, version 1: the push relay between hurad and the iOS app: its API, and how notification text is encrypted">
+  <meta property="og:image" content="https://gethura.app/images/desktop-ask.png">
+  <meta name="theme-color" content="#0b1711">
+  <link rel="icon" href="../images/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="../images/icon.png" type="image/png">
+  <link rel="apple-touch-icon" href="../images/apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="docs.css">
+  <script>document.documentElement.classList.add("js")</script>
+  <script src="docs.js" defer></script>
+</head>
+<!-- Written by scripts/build-docs.py from docs/relay-api.md. Change that, not this. -->
+<body class="docs">
+  <div class="aurora" aria-hidden="true"><i></i></div>
+  <header class="nav docs-nav">
+    <div class="docs-brand">
+      <button class="menu-button" type="button" aria-controls="docs-side" aria-expanded="false" aria-label="Contents" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand" href="../"><img src="../images/icon.svg" alt="" width="28" height="28">hura</a>
+      <a class="docs-label" href="./">Docs</a>
+    </div>
+    <button class="search-button" type="button" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <span>Search the docs</span><kbd>⌘K</kbd>
+    </button>
+    <nav>
+      <a href="../">Home</a>
+      <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+      <a class="nav-cta" href="../#download">Download</a>
+    </nav>
+  </header>
+
+  <div class="docs-shell">
+    <aside class="docs-side" id="docs-side">
+      <nav aria-label="Documentation">
+<p class="side-group">Getting started</p><ul><li><a href="./">Overview</a></li><li><a href="install.html">Installing hura</a></li><li><a href="server.html">The server</a></li><li><a href="configuration.html">Configuration</a></li></ul>
+<p class="side-group">Using hura</p><ul><li><a href="desktop.html">The desktop app</a></li><li><a href="ios.html">The iPhone app</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="tickets.html">Tickets and pull requests</a></li><li><a href="account.html">Your hura cloud account</a></li><li><a href="notifications.html">Notifications on a phone</a></li><li><a href="worktrees.html">Worktree sessions</a></li></ul>
+<p class="side-group">Sandboxes</p><ul><li><a href="policy.html">Policy</a></li><li><a href="git-hosts.html">Git hosts</a></li><li><a href="toolchains.html">Toolchains</a></li><li><a href="skills.html">Skills</a></li><li><a href="mcp.html">MCP servers</a></li><li><a href="sandbox-image.html">The sandbox image</a></li></ul>
+<p class="side-group">Reference</p><ul><li><a href="relay-api.html" aria-current="page">The relay's API</a></li><li><a href="cloud.html">hura cloud</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="moon.html">moon</a></li></ul>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <article class="prose">
+<h1>The hura relay, version 1</h1>
+<p>The relay is how <code>hurad</code> reaches a phone. It is part of hura cloud, in
+<a href="https://github.com/tobiaswadsethdev/hura/tree/main/services/cloud/src/relay"><code>services/cloud/src/relay</code></a>, served at <code>https://api.gethura.app/relay</code>:
+every path below is under that. It holds the APNs key, and is the only thing
+that talks to Apple. (It was a Cloudflare Worker until December 2026; the
+Worker's address, <code>hura-relay.twadseth.workers.dev</code>, forwards to it while
+anything still uses it. See <a href="cloud.html#the-push-relay">hura cloud</a>.)</p>
+<p>The hura iOS app registers the phone with the relay and links each server it
+has paired to the phone. Each <code>hurad</code> then sends events to the relay with a
+push token that can do nothing else.</p>
+<div class="code"><pre><code>app ──register device, link server──► relay ◄──events (push token)── hurad
+                                        │
+                                        └──► APNs ──► iPhone (hura app)</code></pre></div>
+<p><a href="notifications.html">Notifications on a phone</a> covers the <code>hurad</code> side: when it
+notifies, and how a route is set up over the paired connection.</p>
+<h2 id="principles">Principles<a class="anchor" href="#principles" aria-label="Link to this section">#</a></h2>
+<ul>
+<li><strong><code>hurad</code> never holds the APNs key, and the relay never holds a pairing
+token.</strong> A push token can make one phone show a notification and nothing
+more.</li>
+<li><strong>The relay decides how loud a notification is.</strong> <code>hurad</code> sends a <code>kind</code>,
+and the relay maps it to an APNs category and interruption level. A leaked
+push token therefore can't send arbitrary payloads or break through Focus.</li>
+<li><strong>The relay stores only SHA-256 hashes of secrets</strong>, and never logs them.</li>
+<li><strong>The server ID in a notification comes from the link</strong>, not from the
+request, so one server can't pass itself off as another.</li>
+<li><strong>Notification text can be end-to-end encrypted</strong>, so that the relay and
+Apple see only the kind (see <a href="#encrypted-text">Encrypted text</a>).</li>
+</ul>
+<h2 id="conventions">Conventions<a class="anchor" href="#conventions" aria-label="Link to this section">#</a></h2>
+<ul>
+<li>JSON bodies, <code>Content-Type: application/json</code>, at most 16 KiB.</li>
+<li><code>Authorization: Bearer &lt;secret&gt;</code> where a route needs a credential.</li>
+<li>Errors are <code>{"error": {"code": "…", "message": "…"}}</code> with the HTTP status
+below. The codes are <code>bad_request</code>, <code>unauthorized</code>, <code>not_found</code>,
+<code>rate_limited</code>, <code>apns_error</code> and <code>internal</code>.</li>
+<li>Rate-limited responses carry <code>Retry-After</code>, in seconds.</li>
+</ul>
+<div class="table"><table><thead><tr><th>Credential</th><th>Format</th><th>Issued by</th><th>Used for</th></tr></thead><tbody><tr><td>Device secret</td><td><code>hud_</code> + 43 base64url chars</td><td><code>POST /v1/devices</code></td><td>the app managing its device and links</td></tr><tr><td>Push token</td><td><code>hup_</code> + 43 base64url chars</td><td><code>POST /v1/servers</code></td><td>one <code>hurad</code> sending events for one link</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th>ID</th><th>Format</th><th>Chosen by</th></tr></thead><tbody><tr><td>Device</td><td><code>d_</code> + 16 base32 characters</td><td>the relay</td></tr><tr><td>Link</td><td><code>l_</code> + 16 base32 characters</td><td>the relay</td></tr><tr><td>Server</td><td><code>h_</code> + 16 base32 characters</td><td>the app, when it pairs a server (an <code>hurad</code> has no ID of its own)</td></tr></tbody></table></div>
+<p>Base32 here is lowercase RFC 4648: <code>a</code>–<code>z</code> and <code>2</code>–<code>7</code>.</p>
+<h2 id="device-routes-used-by-the-app">Device routes (used by the app)<a class="anchor" href="#device-routes-used-by-the-app" aria-label="Link to this section">#</a></h2>
+<h3 id="post-v1devices"><code>POST /v1/devices</code><a class="anchor" href="#post-v1devices" aria-label="Link to this section">#</a></h3>
+<p>Registers an iPhone. Needs no credential; limited to 10 registrations per
+source address per hour.</p>
+<div class="code" data-lang="json"><pre><code class="language-json">→ {"apns_token": "&lt;hex device token&gt;", "environment": "production"}
+← 201 {"device_id": "d_…", "device_secret": "hud_…"}</code></pre></div>
+<p><code>environment</code> is <code>sandbox</code> for builds run from Xcode, and <code>production</code> for
+TestFlight and App Store builds. <code>apns_token</code> is 64–200 hex characters.</p>
+<h3 id="put-v1devicesdevice_id"><code>PUT /v1/devices/{device_id}</code><a class="anchor" href="#put-v1devicesdevice_id" aria-label="Link to this section">#</a></h3>
+<p>The app calls this whenever iOS hands it a new device token. It also
+re-enables a device that APNs had reported as unregistered.</p>
+<div class="code" data-lang="json"><pre><code class="language-json">→ {"apns_token": "…", "environment": "production"}
+← 200 {"device_id": "d_…"}</code></pre></div>
+<h3 id="delete-v1devicesdevice_id"><code>DELETE /v1/devices/{device_id}</code><a class="anchor" href="#delete-v1devicesdevice_id" aria-label="Link to this section">#</a></h3>
+<p>Removes the device and every link to it. <code>204</code>.</p>
+<h3 id="post-v1devicesdevice_idtest"><code>POST /v1/devices/{device_id}/test</code><a class="anchor" href="#post-v1devicesdevice_idtest" aria-label="Link to this section">#</a></h3>
+<p>Sends a test notification straight to the device, and reports what APNs said:</p>
+<div class="code" data-lang="json"><pre><code class="language-json">← 200 {"sent": true, "apns_status": 200, "apns_id": "…"}
+← 200 {"sent": false, "apns_status": 400, "apns_reason": "BadDeviceToken"}</code></pre></div>
+<h3 id="post-v1servers"><code>POST /v1/servers</code><a class="anchor" href="#post-v1servers" aria-label="Link to this section">#</a></h3>
+<p>Links a server to the device. The app then hands the push token to that
+<code>hurad</code> with <code>push-configure</code>. A device can have at most 50 links.</p>
+<div class="code" data-lang="json"><pre><code class="language-json">→ {"server_id": "h_…", "label": "studio"}
+← 201 {"link_id": "l_…", "push_token": "hup_…"}</code></pre></div>
+<h3 id="get-v1servers"><code>GET /v1/servers</code><a class="anchor" href="#get-v1servers" aria-label="Link to this section">#</a></h3>
+<div class="code" data-lang="json"><pre><code class="language-json">← 200 {"links": [{"link_id": "l_…", "server_id": "h_…", "label": "studio",
+                  "created_at": "2026-10-30T21:00:00.000Z", "last_event_at": null}]}</code></pre></div>
+<h3 id="patch-v1serverslink_id"><code>PATCH /v1/servers/{link_id}</code><a class="anchor" href="#patch-v1serverslink_id" aria-label="Link to this section">#</a></h3>
+<div class="code" data-lang="json"><pre><code class="language-json">→ {"label": "Mac"}</code></pre></div>
+<p>Renames the link, when the server is renamed on the phone. The label is the
+title of a notification the phone could not decrypt. <code>204</code>; <code>404</code> for a link
+that is not this device's.</p>
+<h3 id="delete-v1serverslink_id"><code>DELETE /v1/servers/{link_id}</code><a class="anchor" href="#delete-v1serverslink_id" aria-label="Link to this section">#</a></h3>
+<p>Deletes the link; its push token stops working at once. <code>204</code>.</p>
+<h2 id="server-routes-used-by-hurad">Server routes (used by <code>hurad</code>)<a class="anchor" href="#server-routes-used-by-hurad" aria-label="Link to this section">#</a></h2>
+<h3 id="get-v1link"><code>GET /v1/link</code><a class="anchor" href="#get-v1link" aria-label="Link to this section">#</a></h3>
+<p>Checks a push token. <code>push-configure</code> calls this before it keeps a token.</p>
+<div class="code" data-lang="json"><pre><code class="language-json">← 200 {"link_id": "l_…", "label": "studio", "device_enabled": true}</code></pre></div>
+<h3 id="post-v1events"><code>POST /v1/events</code><a class="anchor" href="#post-v1events" aria-label="Link to this section">#</a></h3>
+<p>Sends one notification to the linked device. Limited to 30 events per link
+per minute.</p>
+<div class="code" data-lang="json"><pre><code class="language-json">→ {
+    "event_id": "h_4pgsopgu-42",
+    "kind": "claude_permission",
+    "title": "Fix the tests",
+    "subtitle": "studio",
+    "body": "Bash: npm test",
+    "session": "fix-tests",
+    "ask_id": "toolu_01abc"
+  }
+← 200 {"sent": true}
+← 200 {"sent": false, "reason": "duplicate"}
+← 200 {"sent": false, "reason": "device_unregistered"}</code></pre></div>
+<div class="table"><table><thead><tr><th>Field</th><th>Notes</th></tr></thead><tbody><tr><td><code>event_id</code></td><td>unique per server, at most 100 of <code>A–Z a–z 0–9 _ . : -</code>. A repeat within 24 hours is acknowledged as <code>duplicate</code> and not sent again, so a server can retry safely</td></tr><tr><td><code>kind</code></td><td>from the table below; anything else is <code>400</code></td></tr><tr><td><code>title</code></td><td>at most 100 characters; longer is cut</td></tr><tr><td><code>subtitle</code></td><td>optional, at most 100 characters; longer is cut</td></tr><tr><td><code>body</code></td><td>at most 500 characters; longer is cut</td></tr><tr><td><code>session</code></td><td>optional: the session's name, which the app opens when the notification is tapped. At most 64 of <code>a–z 0–9 -</code></td></tr><tr><td><code>ask_id</code></td><td><code>claude_permission</code> only, and required for it: the request the notification answers, at most 100 of <code>A–Z a–z 0–9 _ -</code>. Refused on any other kind</td></tr><tr><td><code>encrypted</code></td><td>sent instead of <code>title</code>, <code>subtitle</code> and <code>body</code>: the text, encrypted end to end, as base64url, at most 3000 characters. Sending it together with any of those three is <code>400</code></td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th><code>kind</code></th><th>Category</th><th>Interruption level</th><th>Generic body</th></tr></thead><tbody><tr><td><code>claude_needs_input</code></td><td><code>CLAUDE_INPUT</code></td><td><code>active</code></td><td>Claude needs your input</td></tr><tr><td><code>claude_permission</code></td><td><code>CLAUDE_PERMISSION</code></td><td><code>active</code></td><td>Claude needs your permission</td></tr><tr><td><code>claude_turn_finished</code></td><td><code>CLAUDE_TURN</code></td><td><code>active</code></td><td>Claude finished a turn</td></tr><tr><td><code>claude_failed</code></td><td><code>CLAUDE_FAILED</code></td><td><code>time-sensitive</code></td><td>A session failed</td></tr><tr><td><code>tracker_change</code></td><td><code>TRACKER_CHANGE</code></td><td><code>active</code></td><td>Something changed on your trackers</td></tr><tr><td><code>inbox_seen</code></td><td>—</td><td>—</td><td>— (a background push: nothing is shown)</td></tr><tr><td><code>test</code></td><td><code>TEST</code></td><td><code>active</code></td><td>Test notification</td></tr><tr><td><code>session_activity</code></td><td>—</td><td>—</td><td>— (a Live Activity push: see <a href="#live-activities">Live Activities</a>)</td></tr></tbody></table></div>
+<p><code>tracker_change</code> is sent by hura cloud rather than an <code>hurad</code> (see
+<a href="cloud.html">hura cloud</a>): the phone links the service as it links a server, and
+the service reads the account's trackers and says what changed. Its text is
+always encrypted, and carries two more fields beside <code>title</code> and <code>body</code>:
+<code>tracker</code> and <code>id</code>, the ticket or pull request it is about, which the app
+opens when the notification is tapped.</p>
+<p><code>inbox_seen</code> is hura cloud's too, sent to a phone when the inbox was looked
+at on another of the account's devices. It is a background push
+(<code>apns-push-type: background</code>, priority 5) whose payload is only
+<code>{"aps": {"content-available": 1}, "hura": {kind, server_id, link_id}}</code>: the
+app wakes, asks the service what was seen, and clears the tracker
+notifications it showed before then. It carries no text, and an event of this
+kind with any is <code>400</code>.</p>
+<p>The generic body is what an encrypted notification shows when the phone can't
+decrypt it, with the link's label as the title.</p>
+<p>How <code>hurad</code> treats the answers:</p>
+<div class="table"><table><thead><tr><th>Response</th><th>Meaning</th><th><code>hurad</code></th></tr></thead><tbody><tr><td><code>200</code></td><td>handled: sent, a duplicate, or the device is gone</td><td>done</td></tr><tr><td><code>400</code></td><td>malformed event</td><td>drops it</td></tr><tr><td><code>401</code></td><td>push token revoked or unknown</td><td>stops using the route until it is configured again</td></tr><tr><td><code>429</code></td><td>rate limited</td><td>retries after <code>Retry-After</code></td></tr><tr><td><code>502</code></td><td>APNs is unavailable or overloaded</td><td>retries with backoff</td></tr><tr><td>other <code>5xx</code>, network errors</td><td>relay trouble</td><td>retries with backoff</td></tr></tbody></table></div>
+<p>When APNs reports the device token as <code>Unregistered</code>, <code>BadDeviceToken</code> or
+<code>DeviceTokenNotForTopic</code>, the relay disables the device until the app updates it with <code>PUT</code>. Until then it
+answers events with <code>device_unregistered</code>.</p>
+<h2 id="the-apns-payload">The APNs payload<a class="anchor" href="#the-apns-payload" aria-label="Link to this section">#</a></h2>
+<div class="code" data-lang="json"><pre><code class="language-json">{
+  "aps": {
+    "alert": {"title": "Fix the tests", "subtitle": "studio", "body": "Bash: npm test"},
+    "sound": "default",
+    "category": "CLAUDE_PERMISSION",
+    "thread-id": "h_…:fix-tests",
+    "interruption-level": "active"
+  },
+  "hura": {"kind": "claude_permission", "server_id": "h_…", "link_id": "l_…",
+           "session": "fix-tests", "ask_id": "toolu_01abc"}
+}</code></pre></div>
+<p>For an encrypted event, <code>alert</code> holds the generic text, <code>aps</code> adds
+<code>"mutable-content": 1</code> so the app's notification service extension can
+replace it, and <code>hura</code> adds <code>"enc": "&lt;the encrypted field&gt;"</code>.</p>
+<p>Headers: <code>apns-push-type: alert</code> and <code>apns-priority: 10</code>. <code>apns-topic</code> is the
+app's bundle ID, <code>dev.tobiaswadseth.hura.ios</code>, and <code>apns-expiration</code> is six
+hours ahead. The JWT is ES256 with the key ID and team ID from the relay's
+configuration, and is reused for 50 minutes.</p>
+<h2 id="encrypted-text">Encrypted text<a class="anchor" href="#encrypted-text" aria-label="Link to this section">#</a></h2>
+<p>With a <code>push_key</code> on its route (32 bytes, base64url without padding), <code>hurad</code>
+sends the text only as ciphertext:</p>
+<ol>
+<li><p>Clip <code>title</code> and <code>subtitle</code> to 100 code points and <code>body</code> to 500. A
+clipped string ends with <code>…</code>.</p></li>
+<li><p>Serialize <code>{"title":…,"subtitle":…,"body":…}</code> as JSON, leaving out an
+empty <code>subtitle</code>.</p></li>
+<li><p>Encrypt with AES-256-GCM, using the 32-byte key, a fresh random 12-byte
+nonce for every attempt, and this additional data (fields separated by
+<code>\n</code>, absent ones empty):</p>
+<div class="code"><pre><code>hura-push-v1\n&lt;server_id&gt;\n&lt;kind&gt;\n&lt;session&gt;\n&lt;ask_id&gt;</code></pre></div></li>
+<li><p>Send <code>encrypted</code> = base64url without padding of nonce ‖ ciphertext ‖ tag.
+If that is longer than 3000 characters, halve the body's limit and encrypt
+again.</p></li>
+</ol>
+<p>The additional data ties the ciphertext to its server, kind, session and
+request. The relay therefore can't move one notification's text onto
+another's, or point an Allow at a different request from the one whose text
+the phone shows. The phone rebuilds the additional data from the <code>hura</code>
+fields of the payload.</p>
+<p><code>hurad/daemon/src/push/push-crypto.json</code> is the test vector: <code>hurad</code>'s tests
+and the app's read the same file, so the two ends cannot drift apart.</p>
+<h2 id="live-activities">Live Activities<a class="anchor" href="#live-activities" aria-label="Link to this section">#</a></h2>
+<p>A session can also show on the phone's Lock Screen and in the Dynamic Island
+as a Live Activity: working, waiting on a permission (with Allow and Deny),
+waiting on input, done. <code>hurad</code> sends a <code>session_activity</code> event whenever a
+session moves from one of those to another, and the relay turns it into an
+ActivityKit push: one that starts an activity, updates it or ends it. Which of
+the three is the relay's choice, from the tokens the app has given it.</p>
+<h3 id="the-tokens">The tokens<a class="anchor" href="#the-tokens" aria-label="Link to this section">#</a></h3>
+<p>Live Activity pushes don't go to the device token. ActivityKit hands the app
+two other kinds, and the app passes both on to the relay.</p>
+<h4 id="put-v1devicesdevice_idactivity-token"><code>PUT /v1/devices/{device_id}/activity-token</code><a class="anchor" href="#put-v1devicesdevice_idactivity-token" aria-label="Link to this section">#</a></h4>
+<p>The device's push-to-start token, which lets the relay start an activity on
+the phone when nothing is showing yet (iOS 17.2 and later). The app sends it
+whenever ActivityKit hands out a new one.</p>
+<div class="code" data-lang="json"><pre><code class="language-json">→ {"token": "&lt;hex&gt;", "style": "agents"}
+← 204</code></pre></div>
+<p><code>style</code> is optional. With <code>"agents"</code> the device shows one activity for all of
+its sessions, T3 Code's (see <a href="#one-activity-for-every-session">One activity for every
+session</a>); without it, one per session, which
+is what an app from before it gets.</p>
+<p><code>DELETE</code> on the same path forgets it, after which nothing new is started. <code>204</code>.</p>
+<h4 id="put-v1serverslink_idactivitiessession"><code>PUT /v1/servers/{link_id}/activities/{session}</code><a class="anchor" href="#put-v1serverslink_idactivitiessession" aria-label="Link to this section">#</a></h4>
+<p>The update token of the activity showing <code>session</code> from the server on
+<code>link_id</code>. The app sends it once the activity exists, whether the app started it
+or a push did, and again whenever it changes.</p>
+<div class="code" data-lang="json"><pre><code class="language-json">→ {"token": "&lt;hex&gt;"}
+← 204</code></pre></div>
+<p><code>DELETE</code> on the same path forgets it, when the activity has ended or been
+dismissed on the phone. With the activity's token as the body, <code>{"token": "&lt;hex&gt;"}</code>, only while that is still the session's: an older activity of the
+session going away leaves a newer one's token be. <code>204</code> whether or not there
+was one; <code>404</code> for a link that is not this device's.</p>
+<p>Both tokens are 64–200 hex characters, and go to APNs in the device's
+environment.</p>
+<h3 id="the-event">The event<a class="anchor" href="#the-event" aria-label="Link to this section">#</a></h3>
+<p><code>POST /v1/events</code>, with these fields:</p>
+<div class="code" data-lang="json"><pre><code class="language-json">→ {
+    "event_id": "h_4pgsopgu-43",
+    "kind": "session_activity",
+    "session": "fix-tests",
+    "phase": "permission",
+    "at": 1763300000,
+    "ask_id": "toolu_01abc",
+    "encrypted": "…"
+  }
+← 200 {"sent": true, "activity": "update"}
+← 200 {"sent": false, "reason": "no_activity"}</code></pre></div>
+<div class="table"><table><thead><tr><th>Field</th><th>Notes</th></tr></thead><tbody><tr><td><code>session</code></td><td>required</td></tr><tr><td><code>phase</code></td><td>required: <code>working</code>, <code>permission</code>, <code>input</code>, <code>done</code>, <code>failed</code> or <code>ended</code></td></tr><tr><td><code>at</code></td><td>optional: when the session moved into the phase, in Unix seconds. It becomes the push's <code>timestamp</code>, which iOS uses to drop an update older than the one it shows, so a retried event can't undo a newer one. Defaults to now; a time in the future is taken as now</td></tr><tr><td><code>since</code></td><td>optional: when the turn began, in Unix seconds, which the phone counts from: a wait and the work after it are one turn on its clock. A time in the future is taken as now</td></tr><tr><td><code>ask_id</code></td><td>required with <code>permission</code>, refused with any other phase: the request Allow and Deny answer</td></tr><tr><td><code>title</code>, <code>subtitle</code>, <code>body</code> or <code>encrypted</code></td><td>as for any event. The text is encrypted as in <a href="#encrypted-text">Encrypted text</a>, with <code>session_activity</code> as the kind</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th><code>phase</code></th><th>What the session is doing</th></tr></thead><tbody><tr><td><code>working</code></td><td>Claude is working on a turn</td></tr><tr><td><code>permission</code></td><td>waiting on a permission request, which Allow and Deny answer</td></tr><tr><td><code>input</code></td><td>waiting on anything else: a question, a plan, a terminal's prompt</td></tr><tr><td><code>done</code></td><td>the turn finished</td></tr><tr><td><code>failed</code></td><td>the session failed</td></tr><tr><td><code>ended</code></td><td>the session is gone (deleted, or stopped)</td></tr></tbody></table></div>
+<p>What the relay does:</p>
+<div class="table"><table><thead><tr><th>The relay has</th><th><code>working</code>, <code>permission</code>, <code>input</code></th><th><code>done</code>, <code>failed</code></th><th><code>ended</code></th></tr></thead><tbody><tr><td>an update token for the session</td><td>updates the activity</td><td>updates it to show the turn done</td><td>ends it and removes it at once</td></tr><tr><td>none, but a push-to-start token</td><td>starts an activity</td><td>nothing (<code>no_activity</code>)</td><td>nothing (<code>no_activity</code>)</td></tr><tr><td>neither</td><td>nothing (<code>no_activity</code>)</td><td>nothing (<code>no_activity</code>)</td><td>nothing (<code>no_activity</code>)</td></tr></tbody></table></div>
+<p>A session keeps one activity from turn to turn: the next turn carries on in the
+finished one's, rather than putting the session on the Lock Screen twice. When
+30 minutes go by with no turn after a finished one, the relay ends its activity
+and takes it away. ActivityKit ends an activity after eight hours, so a turn
+that begins seven hours or more after its activity started gets a new one, the
+old one taken away first. Ending an activity forgets its update token.
+<code>activity</code> in the answer is <code>start</code>, <code>update</code> or <code>end</code>.</p>
+<p>A started activity has no update token until the phone gives one, which it
+does when the app next runs: at once if iOS wakes it for that, otherwise when
+it is opened. Until then the relay never starts another activity for the
+session, which would show it twice. It keeps the latest event instead,
+answering <code>{"sent": false, "reason": "activity_starting"}</code>, and sends that
+event to the activity as soon as its token arrives: an update, or an end if
+the session ended meanwhile. An activity still without a token after eight
+hours, when ActivityKit would have ended it anyway, is taken never to have
+started, and the next event starts a new one.</p>
+<p>When APNs says an update token is gone (<code>BadDeviceToken</code>, <code>Unregistered</code>,
+<code>DeviceTokenNotForTopic</code>, <code>ExpiredToken</code>), the relay forgets it and, for a phase that can start one,
+starts a new activity instead. A push-to-start token that APNs refuses the same
+way is forgotten. Neither disables the device: they are only those tokens,
+not the phone's.</p>
+<p>The 30-per-minute limit and the 24-hour idempotency are the same as for every
+other event, and counted together with them.</p>
+<h3 id="the-activitykit-payload">The ActivityKit payload<a class="anchor" href="#the-activitykit-payload" aria-label="Link to this section">#</a></h3>
+<div class="code" data-lang="json"><pre><code class="language-json">{
+  "aps": {
+    "timestamp": 1763300000,
+    "event": "update",
+    "content-state": {"phase": "permission", "at": 1763300000,
+                      "ask_id": "toolu_01abc", "enc": "…"}
+  }
+}</code></pre></div>
+<p><code>content-state</code> has <code>phase</code> and <code>at</code>, then <code>since</code> and <code>ask_id</code> when there are, and the
+text: <code>enc</code> for an encrypted event, <code>title</code>, <code>subtitle</code> and <code>body</code> for a
+plaintext one. Absent fields are left out.</p>
+<ul>
+<li><strong><code>start</code></strong> adds <code>"attributes-type": "SessionActivityAttributes"</code>,
+<code>"attributes": {"server_id": "h_…", "link_id": "l_…", "session": "fix-tests"}</code>,
+and an <code>alert</code> (APNs requires one to start an activity): the link's label as
+the title and a generic body, <code>Claude is working</code>, <code>Claude needs your permission</code> or <code>Claude needs your input</code>. It has no sound.</li>
+<li><strong><code>end</code></strong> adds <code>dismissal-date</code>: now, since an activity only ends to go.</li>
+</ul>
+<p>Headers: <code>apns-push-type: liveactivity</code>, <code>apns-topic: &lt;bundle ID&gt;.push-type.liveactivity</code>,
+<code>apns-priority: 10</code> and <code>apns-expiration</code> an hour ahead.</p>
+<p>The phone decrypts <code>enc</code> in the widget that draws the activity, with the key
+stored for <code>server_id</code> and the additional data
+<code>hura-push-v1\n&lt;server_id&gt;\nsession_activity\n&lt;session&gt;\n&lt;ask_id&gt;</code>, taking the
+server and session from <code>attributes</code>.</p>
+<h3 id="one-activity-for-every-session">One activity for every session<a class="anchor" href="#one-activity-for-every-session" aria-label="Link to this section">#</a></h3>
+<p>A device whose push-to-start token came with <code>"style": "agents"</code> shows one
+Live Activity for every session on every server it is linked to, as T3 Code's
+does, rather than one each. Its events are the same <code>session_activity</code> ones;
+the relay keeps each session's latest as a row of the device's, and sends the
+activity all of them each time one changes:</p>
+<ul>
+<li>A session's row is set by each event, unless the row already has a later
+<code>at</code> (a retry overtaken by a newer event), and taken out by <code>ended</code>.</li>
+<li>A row whose turn finished (<code>done</code> or <code>failed</code>) stays half an hour, and then
+goes; the activity ends when no rows are left.</li>
+<li>An activity is started, from the push-to-start token, by an event in
+<code>working</code>, <code>permission</code> or <code>input</code> when none shows; one older than seven
+hours is ended and started again, as a session's is.</li>
+</ul>
+<h4 id="put-v1devicesdevice_idagents-activity"><code>PUT /v1/devices/{device_id}/agents-activity</code><a class="anchor" href="#put-v1devicesdevice_idagents-activity" aria-label="Link to this section">#</a></h4>
+<p>The update token of the device's activity, once it exists, and whenever it
+changes. An activity a push started has been waiting for it: what it should
+show now goes to it at once.</p>
+<div class="code" data-lang="json"><pre><code class="language-json">→ {"token": "&lt;hex&gt;"}
+← 204</code></pre></div>
+<p><code>DELETE</code> on the same path forgets it, when the activity has ended or been
+dismissed. With <code>{"token": "&lt;hex&gt;"}</code>, only while that is still the device's.
+<code>204</code>.</p>
+<h4 id="the-payload">The payload<a class="anchor" href="#the-payload" aria-label="Link to this section">#</a></h4>
+<p><code>attributes-type</code> is <code>AgentsActivityAttributes</code>, with <code>{"kind": "agents"}</code> as
+its <code>attributes</code>. The <code>content-state</code>:</p>
+<div class="code" data-lang="json"><pre><code class="language-json">{
+  "active": 2,
+  "waiting": 1,
+  "failed": 0,
+  "rows": [
+    {"server_id": "h_…", "session": "docs", "phase": "permission", "at": 1763300000,
+     "ask_id": "toolu_01abc", "enc": "…"},
+    {"server_id": "h_…", "session": "fix-tests", "phase": "working", "at": 1763299900,
+     "since": 1763299000, "title": "Fix the tests", "subtitle": "studio", "body": "Claude is working"}
+  ]
+}</code></pre></div>
+<p><code>active</code> counts the sessions working or waiting, <code>waiting</code> those waiting on a
+permission or input, and <code>failed</code> those that failed, all of them. <code>rows</code> are in
+T3 Code's order (waiting first, then failed, working and done, the newest first
+within each), as many as fit in 3,800 bytes. Each row is a session's event as a
+session's own activity carries it, with <code>server_id</code> to say whose key opens its
+<code>enc</code>. The push's <code>timestamp</code> is the relay's clock.</p>
+<h2 id="get-v1health"><code>GET /v1/health</code><a class="anchor" href="#get-v1health" aria-label="Link to this section">#</a></h2>
+<p><code>200 {"ok": true, "version": "…"}</code>. Needs no credential.</p>
+      </article>
+      <p class="edit"><a href="https://github.com/tobiaswadsethdev/hura/blob/main/docs/relay-api.md">Edit this page on GitHub</a></p>
+      <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="sandbox-image.html"><span>Previous</span>The sandbox image</a><a class="pager-next" href="cloud.html"><span>Next</span>hura cloud</a></nav>
+    </main>
+
+    <aside class="docs-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p><ul><li class="toc-2"><a href="#principles">Principles</a></li><li class="toc-2"><a href="#conventions">Conventions</a></li><li class="toc-2"><a href="#device-routes-used-by-the-app">Device routes (used by the app)</a></li><li class="toc-3"><a href="#post-v1devices"><code>POST /v1/devices</code></a></li><li class="toc-3"><a href="#put-v1devicesdevice_id"><code>PUT /v1/devices/{device_id}</code></a></li><li class="toc-3"><a href="#delete-v1devicesdevice_id"><code>DELETE /v1/devices/{device_id}</code></a></li><li class="toc-3"><a href="#post-v1devicesdevice_idtest"><code>POST /v1/devices/{device_id}/test</code></a></li><li class="toc-3"><a href="#post-v1servers"><code>POST /v1/servers</code></a></li><li class="toc-3"><a href="#get-v1servers"><code>GET /v1/servers</code></a></li><li class="toc-3"><a href="#patch-v1serverslink_id"><code>PATCH /v1/servers/{link_id}</code></a></li><li class="toc-3"><a href="#delete-v1serverslink_id"><code>DELETE /v1/servers/{link_id}</code></a></li><li class="toc-2"><a href="#server-routes-used-by-hurad">Server routes (used by <code>hurad</code>)</a></li><li class="toc-3"><a href="#get-v1link"><code>GET /v1/link</code></a></li><li class="toc-3"><a href="#post-v1events"><code>POST /v1/events</code></a></li><li class="toc-2"><a href="#the-apns-payload">The APNs payload</a></li><li class="toc-2"><a href="#encrypted-text">Encrypted text</a></li><li class="toc-2"><a href="#live-activities">Live Activities</a></li><li class="toc-3"><a href="#the-tokens">The tokens</a></li><li class="toc-3"><a href="#the-event">The event</a></li><li class="toc-3"><a href="#the-activitykit-payload">The ActivityKit payload</a></li><li class="toc-3"><a href="#one-activity-for-every-session">One activity for every session</a></li><li class="toc-2"><a href="#get-v1health"><code>GET /v1/health</code></a></li></ul>
+    </aside>
+  </div>
+
+  <footer>
+    <span>hura · Apache-2.0</span>
+    <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+    <a href="./">Docs</a>
+    <a href="../privacy.html">Privacy</a>
+  </footer>
+
+  <dialog class="search" aria-label="Search the docs">
+    <div class="search-field">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false">
+      <kbd>esc</kbd>
+    </div>
+    <ul class="search-results" role="listbox"></ul>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Git hosts · hura docs</title>
+  <meta name="description" content="Git hosts: GitHub and Azure DevOps, and how pushing keeps the token off your host">
+  <meta property="og:title" content="Git hosts · hura docs">
+  <meta property="og:description" content="Git hosts: GitHub and Azure DevOps, and how pushing keeps the token off your host">
+  <meta property="og:image" content="https://gethura.app/images/desktop-ask.png">
+  <meta name="theme-color" content="#0b1711">
+  <link rel="icon" href="../images/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="../images/icon.png" type="image/png">
+  <link rel="apple-touch-icon" href="../images/apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="docs.css">
+  <script>document.documentElement.classList.add("js")</script>
+  <script src="docs.js" defer></script>
+</head>
+<!-- Written by scripts/build-docs.py from docs/git-hosts.md. Change that, not this. -->
+<body class="docs">
+  <div class="aurora" aria-hidden="true"><i></i></div>
+  <header class="nav docs-nav">
+    <div class="docs-brand">
+      <button class="menu-button" type="button" aria-controls="docs-side" aria-expanded="false" aria-label="Contents" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand" href="../"><img src="../images/icon.svg" alt="" width="28" height="28">hura</a>
+      <a class="docs-label" href="./">Docs</a>
+    </div>
+    <button class="search-button" type="button" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <span>Search the docs</span><kbd>⌘K</kbd>
+    </button>
+    <nav>
+      <a href="../">Home</a>
+      <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+      <a class="nav-cta" href="../#download">Download</a>
+    </nav>
+  </header>
+
+  <div class="docs-shell">
+    <aside class="docs-side" id="docs-side">
+      <nav aria-label="Documentation">
+<p class="side-group">Getting started</p><ul><li><a href="./">Overview</a></li><li><a href="install.html">Installing hura</a></li><li><a href="server.html">The server</a></li><li><a href="configuration.html">Configuration</a></li></ul>
+<p class="side-group">Using hura</p><ul><li><a href="desktop.html">The desktop app</a></li><li><a href="ios.html">The iPhone app</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="tickets.html">Tickets and pull requests</a></li><li><a href="account.html">Your hura cloud account</a></li><li><a href="notifications.html">Notifications on a phone</a></li><li><a href="worktrees.html">Worktree sessions</a></li></ul>
+<p class="side-group">Sandboxes</p><ul><li><a href="policy.html">Policy</a></li><li><a href="git-hosts.html" aria-current="page">Git hosts</a></li><li><a href="toolchains.html">Toolchains</a></li><li><a href="skills.html">Skills</a></li><li><a href="mcp.html">MCP servers</a></li><li><a href="sandbox-image.html">The sandbox image</a></li></ul>
+<p class="side-group">Reference</p><ul><li><a href="relay-api.html">The relay's API</a></li><li><a href="cloud.html">hura cloud</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="moon.html">moon</a></li></ul>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <article class="prose">
+<h1>Git hosts</h1>
+<p>GitHub and Azure DevOps, detected from the repo URL rather than configured.
+GitHub is github.com and GitHub Enterprise Cloud with data residency, where an
+enterprise has a host of its own under <code>ghe.com</code> (see
+<a href="#github-enterprise-cloud-ghecom">below</a>).
+Cloning, and pushing the work branch (the agent's own <code>git push</code>, or the push
+button in the window's git pane), happen <em>inside</em> the sandbox, so the host
+never holds the credential:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">hurad new --repo 'https://dev.azure.com/org/project/_git/repo' \
+        --task "..." --provider azure-devops --provider claude</code></pre></div>
+<p><code>--provider</code> names a <code>[credentials.NAME]</code> table in the config file, and the
+sandbox never sees the value behind it. The session gets a random placeholder in
+<code>AZURE_DEVOPS_PAT</code>, or in <code>GITHUB_TOKEN</code> and <code>HURA_GITHUB_BASIC</code>, and the
+sandbox runtime's proxy writes the real token over it in requests to that
+forge's hosts (<code>dev.azure.com</code>; <code>api.github.com</code> and <code>github.com</code>) and to
+nothing else. The clone writes the header into the repository's
+<code>http.extraHeader</code>, so a later <code>git push</code> needs no special casing; what is
+written there is the placeholder, which means nothing outside that sandbox.</p>
+<div class="code" data-lang="toml"><pre><code class="language-toml">[credentials.azure-devops]
+kind = "azure-devops-pat"                 # Code (Read &amp; Write)
+command = "tr -d '\r\n' &lt; /home/me/.config/hura/tokens/azure-devops"
+
+[credentials.github]
+kind = "github"
+command = "tr -d '\r\n' &lt; /home/me/.config/hura/tokens/github"</code></pre></div>
+<p>git sends HTTP Basic to both forges: <code>Authorization: Basic $AZURE_DEVOPS_PAT</code>
+on Azure DevOps and <code>Authorization: Basic $HURA_GITHUB_BASIC</code> on GitHub. A
+token is a Basic <em>password</em>, so what the runtime stores is the encoded
+credential: <code>base64(":" + PAT)</code> for Azure DevOps, and
+<code>base64("x-access-token:" + token)</code> for GitHub. A <code>command</code> prints the token as
+it is and hura wraps it to store the encoded form. Sent as a bearer token
+instead, an Azure DevOps PAT gets a redirect to a sign-in page rather than a
+401, and GitHub's git endpoints answer 401, which git reports as "could not
+read Username".</p>
+<p>GitHub's REST API, which <code>gh</code> talks to, takes the same token as a bearer
+instead, so a GitHub credential is two secrets behind two placeholders:
+<code>GITHUB_TOKEN</code>, the token as it is, for <code>api.github.com</code>, and
+<code>HURA_GITHUB_BASIC</code>, the encoded form, for <code>github.com</code>. <code>GH_TOKEN</code>, which <code>gh</code>
+reads first, holds the same placeholder as <code>GITHUB_TOKEN</code>; the sandbox runtime
+otherwise sets it to one of its own with nothing behind it, and <code>gh</code> runs
+unauthenticated. A <code>ref</code> names one
+stored value and cannot be wrapped, so from a <code>ref</code> a GitHub credential is the
+API's alone: <code>gh</code> works and a public repository clones, but nothing can be
+pushed, and <code>hurad doctor</code> warns about it. Give it a <code>command</code> instead, such as
+<code>op read 'op://Private/github/token'</code>. For Azure DevOps a <code>ref</code> has to name a
+secret already holding the encoded form.
+<a href="configuration.html#credentials">Configuration</a> has the rest of how
+credentials are configured.</p>
+<h2 id="github-enterprise-cloud-ghecom">GitHub Enterprise Cloud (GHE.com)<a class="anchor" href="#github-enterprise-cloud-ghecom" aria-label="Link to this section">#</a></h2>
+<p>An enterprise on GitHub Enterprise Cloud with data residency has its own host,
+<code>NAME.ghe.com</code>, and any repository URL on one is GitHub's: git there has
+github.com's paths, and the API is a host of its own, <code>api.NAME.ghe.com</code>, as
+<code>api.github.com</code> is github.com's. A github.com token is not one for it, so the
+credential names the host:</p>
+<div class="code" data-lang="toml"><pre><code class="language-toml">[credentials.work-github]
+kind = "github"
+host = "contoso.ghe.com"
+command = "gh auth token --hostname contoso.ghe.com"</code></pre></div>
+<p>A session given it has the same variables, with the secrets sent to that host
+instead: <code>HURA_GITHUB_BASIC</code> to <code>contoso.ghe.com</code> for git, and <code>GITHUB_TOKEN</code>
+to <code>api.contoso.ghe.com</code> for <code>gh</code>. <code>GH_TOKEN</code> holds the API's placeholder,
+which <code>gh</code> reads for any <code>ghe.com</code> host, and <code>GH_HOST</code> names the host: without
+it <code>gh</code> takes the clone's remote for an unknown host and refuses to work there
+(measured). The create form ticks the credential whose host is the
+repository's, so a github.com one and a GHE.com one can sit side by side; a
+session can have one of them. One for another host than the repository's is
+sent nowhere the repository is, and the create says so.</p>
+<p><strong>No shipped template opens a GHE.com host.</strong> The templates are the same for
+everyone, and an enterprise's host is its own; a policy of your own opens it
+(<a href="policy.html#a-github-enterprise-cloud-host">Policy</a>). A create under a
+policy that does not is warned about by name, and so is the clone it then
+fails; <code>hurad doctor</code> names the policies that open each such credential's host,
+or says that none does.</p>
+<p>The SSH form there has the enterprise's name as its user
+(<code>contoso@contoso.ghe.com:owner/repo</code>), and is refused like every SSH remote.
+A GitHub Enterprise <em>Server</em> cannot be told from its URL and is not yet a git
+host here: a sandbox session clones from one without a credential. Worktree
+sessions use your own <code>git</code> and <code>gh</code>, and reach either.</p>
+<p><strong>An Azure DevOps PAT is scoped to one organisation.</strong> One minted for one org
+gets a 401 from another (measured), so mint one per org, give each its own
+<code>[credentials.NAME]</code> table, and tick the right one per session. A session takes
+one credential of each kind, so one session reaches one organisation.</p>
+<p>Pull requests are the agent's to open (<code>gh</code> on GitHub, an MCP server or the
+REST API on Azure DevOps, both of which the <code>feature-work</code> policy grants: the
+git paths, <code>_apis</code> on <code>dev.azure.com</code>, and <code>api.github.com</code>; on a GHE.com host,
+your policy's rules for it), or yours, from
+the host's own web UI. <code>readonly-explore</code> reaches neither <code>git-receive-pack</code> nor
+<code>_apis</code>, so a session under it can read a repository and provably cannot push
+to it.</p>
+<p>The image the agent runs in, and the settings baked into it, are
+<a href="sandbox-image.html">the sandbox image</a>.</p>
+      </article>
+      <p class="edit"><a href="https://github.com/tobiaswadsethdev/hura/blob/main/docs/git-hosts.md">Edit this page on GitHub</a></p>
+      <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="policy.html"><span>Previous</span>Policy</a><a class="pager-next" href="toolchains.html"><span>Next</span>Toolchains</a></nav>
+    </main>
+
+    <aside class="docs-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p><ul><li class="toc-2"><a href="#github-enterprise-cloud-ghecom">GitHub Enterprise Cloud (GHE.com)</a></li></ul>
+    </aside>
+  </div>
+
+  <footer>
+    <span>hura · Apache-2.0</span>
+    <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+    <a href="./">Docs</a>
+    <a href="../privacy.html">Privacy</a>
+  </footer>
+
+  <dialog class="search" aria-label="Search the docs">
+    <div class="search-field">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false">
+      <kbd>esc</kbd>
+    </div>
+    <ul class="search-results" role="listbox"></ul>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The server · hura docs</title>
+  <meta name="description" content="The server: running hurad, pairing a client on another machine, and what a token is worth">
+  <meta property="og:title" content="The server · hura docs">
+  <meta property="og:description" content="The server: running hurad, pairing a client on another machine, and what a token is worth">
+  <meta property="og:image" content="https://gethura.app/images/desktop-ask.png">
+  <meta name="theme-color" content="#0b1711">
+  <link rel="icon" href="../images/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="../images/icon.png" type="image/png">
+  <link rel="apple-touch-icon" href="../images/apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="docs.css">
+  <script>document.documentElement.classList.add("js")</script>
+  <script src="docs.js" defer></script>
+</head>
+<!-- Written by scripts/build-docs.py from docs/server.md. Change that, not this. -->
+<body class="docs">
+  <div class="aurora" aria-hidden="true"><i></i></div>
+  <header class="nav docs-nav">
+    <div class="docs-brand">
+      <button class="menu-button" type="button" aria-controls="docs-side" aria-expanded="false" aria-label="Contents" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand" href="../"><img src="../images/icon.svg" alt="" width="28" height="28">hura</a>
+      <a class="docs-label" href="./">Docs</a>
+    </div>
+    <button class="search-button" type="button" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <span>Search the docs</span><kbd>⌘K</kbd>
+    </button>
+    <nav>
+      <a href="../">Home</a>
+      <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+      <a class="nav-cta" href="../#download">Download</a>
+    </nav>
+  </header>
+
+  <div class="docs-shell">
+    <aside class="docs-side" id="docs-side">
+      <nav aria-label="Documentation">
+<p class="side-group">Getting started</p><ul><li><a href="./">Overview</a></li><li><a href="install.html">Installing hura</a></li><li><a href="server.html" aria-current="page">The server</a></li><li><a href="configuration.html">Configuration</a></li></ul>
+<p class="side-group">Using hura</p><ul><li><a href="desktop.html">The desktop app</a></li><li><a href="ios.html">The iPhone app</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="tickets.html">Tickets and pull requests</a></li><li><a href="account.html">Your hura cloud account</a></li><li><a href="notifications.html">Notifications on a phone</a></li><li><a href="worktrees.html">Worktree sessions</a></li></ul>
+<p class="side-group">Sandboxes</p><ul><li><a href="policy.html">Policy</a></li><li><a href="git-hosts.html">Git hosts</a></li><li><a href="toolchains.html">Toolchains</a></li><li><a href="skills.html">Skills</a></li><li><a href="mcp.html">MCP servers</a></li><li><a href="sandbox-image.html">The sandbox image</a></li></ul>
+<p class="side-group">Reference</p><ul><li><a href="relay-api.html">The relay's API</a></li><li><a href="cloud.html">hura cloud</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="moon.html">moon</a></li></ul>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <article class="prose">
+<h1>The server</h1>
+<p><code>hurad</code> drives the sandboxes on the machine it runs on, and serving is what lets
+something else drive them: another machine on the network, a cloud box, or --
+the case this was built for -- a Linux server inside WSL with the window out on
+Windows. One binary does both, which is why <code>hurad</code> with no subcommand listens.
+It runs <a href="install.html#running-the-server-on-windows">on Windows itself</a> as well.</p>
+<p>The sessions are the same sessions. One sandbox runtime, one cache, one set of
+sandboxes, whether the thing asking is a terminal on that machine or a client
+somewhere else.</p>
+<div class="code"><pre><code>   Windows                          WSL / a VM / a box on the LAN
+   +-----------+                    +--------------------------------------+
+   |  hura     |  TLS, one token    |  hurad  -&gt;  Docker Sandboxes daemon  |
+   |  (client) | -----------------&gt; |             -&gt; sandboxes (microVMs)  |
+   +-----------+                    +--------------------------------------+</code></pre></div>
+<h2 id="pairing">Pairing<a class="anchor" href="#pairing" aria-label="Link to this section">#</a></h2>
+<p>On the server:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">hurad pair desktop            # one string, shown once
+hurad serve                   # or run it under systemd; see below</code></pre></div>
+<p><code>pair</code> prints a single line:</p>
+<div class="code"><pre><code>hura://box.lan:17671/8f3c...e21a#d8faa48b...e140</code></pre></div>
+<p>That is the address, a token, and the fingerprint of the certificate the server
+will present. On a terminal it also prints the same line as a QR code above it,
+for the <a href="ios.html#pairing-with-a-server">iPhone app</a> to scan. <code>--no-qr</code> leaves the code
+out, and so does output that is not a terminal, so a script piping <code>pair</code>
+gets the line alone. On the client:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">hurad connect 'hura://box.lan:17671/8f3c...e21a#d8faa48b...e140' --name work
+hurad --server=work ls</code></pre></div>
+<p><code>--server</code> alone is enough when only one server is paired. The name has to be
+attached with <code>=</code>, because a detached value could not be told apart from the
+subcommand: <code>hurad --server ls</code> is <code>ls</code> on the one paired server, not a server
+called <code>ls</code>. From the
+command line the reading commands work over a connection (<code>ls</code>, <code>diff</code>,
+<code>events</code>, <code>policy</code> without <code>--widen</code> or <code>--tighten</code>, and <code>watch</code>, which only
+does); the ones that change a session, or need this terminal, do not yet.</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">hurad remotes                  # what this machine is paired with
+hurad remotes --forget work    # stop being
+hurad tokens                  # what the server accepts
+hurad revoke desktop          # stop accepting one, immediately</code></pre></div>
+<p>Both directions take effect at once: a token minted while the server is running
+works on the next request, and a revoked one stops working on the next request.
+Neither needs a restart.</p>
+<h2 id="what-works-over-a-connection">What works over a connection<a class="anchor" href="#what-works-over-a-connection" aria-label="Link to this section">#</a></h2>
+<p>Nearly everything, now. Listing and reconciling sessions; creating one; the
+policy and the event feed; the working copy's files; git, including staging,
+commit, push, pull and fetch; the diff and the review comments that go back to
+the agent; and the agent's terminal and any shells beside it, streamed.</p>
+<p>One thing is still the local machine's. <strong>Attaching</strong> with <code>hurad attach</code> hands
+<em>this</em> terminal to the agent, which is a thing about the process you are
+sitting in rather than a request; the desktop application's terminal is the
+remote equivalent and it works over the connection.</p>
+<p>Reading is <code>/rpc</code>, one request and one answer. The three things a client wants
+<em>told</em> (the agent's screen, the sandbox's policy decisions as they are made, and
+the terminal) are a websocket on <code>/ws</code>, multiplexed by channel, because polling
+them would be a handshake per session per second to hear that nothing had
+changed.</p>
+<h2 id="two-machines">Two machines<a class="anchor" href="#two-machines" aria-label="Link to this section">#</a></h2>
+<p>The server needs to listen somewhere the client can reach, and the pairing
+string needs to name that address.</p>
+<p>On the server:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh"># Listen on the network rather than on loopback. `--bind 0.0.0.0` is every
+# interface; a single address is better where there is a choice.
+hurad serve --bind 0.0.0.0
+
+# In another shell: mint a token, and name the address the *client* should dial.
+hurad pair laptop --host box.lan</code></pre></div>
+<p>On the client, paste the string it printed:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">hurad connect 'hura://box.lan:17671/8f3c...#d8fa...' --name work
+hurad --server=work ls</code></pre></div>
+<p><strong><code>--host</code> is the flag that matters, and leaving it out is the usual failure.</strong>
+The pairing string carries an address, and without <code>--host</code> that address is the
+machine's own <code>/etc/hostname</code> (<code>hostname</code> on a Mac) -- which is frequently not a name the client can
+resolve, and on a Debian-family box resolves <em>on the server itself</em> to
+<code>127.0.1.1</code> while <code>hurad serve</code> is bound to <code>127.0.0.1</code>. The result is a client
+told that nothing is listening, by a server that is running perfectly well, on
+the same machine. Pass the address you want the client to dial:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">hurad pair laptop --host 127.0.0.1     # same machine
+hurad pair laptop --host box.lan       # over the network by name
+hurad pair laptop --host 10.0.0.7      # ... or by address</code></pre></div>
+<p>The port is 17671 on both. Where something else has it, <code>--port</code> on <code>hurad serve</code> moves the server and <code>--port</code> on <code>hurad pair</code> puts the same port in the
+string.</p>
+<p><strong>The certificate's names do not matter to the client.</strong> The client judges a server
+by the fingerprint in the pairing string and by nothing else -- <code>verify_server_cert</code>
+ignores the name it was given -- so there is no "certificate is not valid for
+this host" to run into, whatever address you dial. That is the point of pinning:
+a self-signed certificate has no authority to appeal to, and a name check
+against one proves nothing anyway.</p>
+<p><code>--san</code> is therefore for <em>other</em> clients: <code>curl</code>, a browser, anything that does
+check names against a certificate. It is repeatable:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">hurad serve --bind 0.0.0.0 --san hura.internal</code></pre></div>
+<p>Two things to know if you do use it. The certificate is generated once and then
+reused whatever the SANs say, so a <code>--san</code> added after the first start does not
+appear in it. And <code>hurad pair</code> generates the certificate too, with the defaults
+only -- so pairing before the first <code>serve --san</code> locks the extra name out.
+Delete <code>~/.local/state/hura/cert.pem</code> and <code>key.pem</code> and start again, which means
+pairing again: the fingerprint every client holds has changed.</p>
+<p>Two more things that are not hura's to fix but look exactly like it:</p>
+<ul>
+<li><strong>The port has to be open.</strong> 17671/tcp on the server's firewall.</li>
+<li><strong>Both ends need the same protocol version.</strong> <code>GET /version</code> answers without a
+token, so a client says "this server speaks 2, I speak 1" rather than failing
+in the middle of a request. <code>hurad doctor</code> on the client checks every paired
+server, which is where a moved address, a revoked token or a version skew
+shows up.</li>
+</ul>
+<p>The desktop application reads the same paired servers as the CLI: pair once with
+<code>hurad connect</code> and the window lists that server without being told again. It can
+also <em>be</em> the thing that pairs -- paste the string into its servers screen,
+which runs the same checks and writes the same file. That is what a Windows
+client does, having no <code>hurad</code> to run:
+<a href="desktop.html#connecting-it-to-a-server">The desktop app</a>.</p>
+<h2 id="the-wsl-case">The WSL case<a class="anchor" href="#the-wsl-case" aria-label="Link to this section">#</a></h2>
+<p>A server in WSL and a client on Windows is two networking arrangements that look
+identical from inside the Linux side, and getting it wrong looks exactly like a
+firewall problem:</p>
+<ul>
+<li><strong>mirrored</strong> -- WSL shares the Windows network stack, and the client uses
+<code>localhost:17671</code>.</li>
+<li><strong>NAT</strong>, the default -- the client uses the address of the WSL VM, <em>which
+changes every time WSL restarts</em>. Every restart then needs pairing again.</li>
+</ul>
+<p>Only the window goes on the Windows side -- there is no <code>hurad</code> there, and the
+pairing is done from the window itself. <a href="install.html#windows">Installing hura</a> is the
+installer.</p>
+<p><code>hurad doctor</code>, on the Linux side, says which one is in force and what to dial:</p>
+<div class="code"><pre><code>[  ok  ] wsl          mirrored networking: a client on Windows uses localhost:17671</code></pre></div>
+<p>Mirrored is worth turning on for this, in <code>%USERPROFILE%\.wslconfig</code>:</p>
+<div class="code" data-lang="ini"><pre><code class="language-ini">[wsl2]
+networkingMode=mirrored</code></pre></div>
+<p><code>hurad doctor</code> also checks every paired server, which is where an address that has
+moved or a token that was revoked shows up:</p>
+<div class="code"><pre><code>[ FAIL ] servers      work: could not reach the server at box.lan:17671: nothing is listening there; is hurad running?
+         fix: check it is running, and that `box.lan:17671` is the address this
+              machine should dial. `hurad remotes --forget work` drops it</code></pre></div>
+<h2 id="shared-previews">Shared previews<a class="anchor" href="#shared-previews" aria-label="Link to this section">#</a></h2>
+<p>A client's preview of a port in a sandbox is normally its own: the desktop
+and the phone each listen on their own loopback and tunnel what arrives there
+over the paired connection (<a href="desktop.html#previews">The desktop app</a>). That needs the
+client running, and iOS stops an app's listeners soon after it leaves the
+screen, so a page the phone handed to Safari stopped answering.</p>
+<p>So the phone asks for a <strong>shared</strong> preview instead (<code>SharePreview</code> on <code>/rpc</code>).
+The server gives the port a listener of its own, on the address <code>hurad serve</code>
+listens on and at a port it picks, and answers with that port and a token.
+The phone opens <code>https://&lt;server&gt;:&lt;port&gt;/?hura_preview=&lt;token&gt;</code> in Safari:</p>
+<ul>
+<li><strong>The token becomes a cookie.</strong> The first request swaps it for a <code>Secure</code>,
+<code>HttpOnly</code> cookie and sends the browser on without it; a request with
+neither is refused. Tokens are 32 random bytes, made for the share.</li>
+<li><strong>It is this server's certificate,</strong> the self-signed one the clients pin.
+Safari can't pin, so it warns once per preview and has to be told to go
+on. That was chosen over plain HTTP, which would put the page and the token
+on the network in the clear.</li>
+<li><strong>The page sees localhost.</strong> Requests reach the service with <code>Host</code> (and
+<code>Origin</code>) saying <code>localhost:&lt;port&gt;</code>, which dev servers such as Vite insist
+on, and a redirect back to <code>http://localhost:&lt;port&gt;/...</code> arrives as a path.
+Websockets pass through, so a dev server's reload works.</li>
+<li><strong>It ends when unused.</strong> After 30 minutes with no request it is stopped;
+asking again makes a new one, with a new token. Stopping the port's forward
+or the process behind it stops its shares too.</li>
+</ul>
+<p>A share is reachable wherever the server's address is, so <code>--bind</code> decides who
+can reach the listener, as it does for <code>/rpc</code>; the token decides who gets in.
+An older server doesn't know the request, and the phone falls back to its own
+preview in the in-app browser.</p>
+<h2 id="queued-and-scheduled-sessions">Queued and scheduled sessions<a class="anchor" href="#queued-and-scheduled-sessions" aria-label="Link to this section">#</a></h2>
+<p>A session can start later instead of now: at a time, or once fewer than
+<code>queue_limit</code> sessions (2 unless the config file says otherwise) are creating,
+seeding or running. Starting a worktree from an app offers <strong>Now</strong>, <strong>When one
+is free</strong> and <strong>At a time</strong>; from the terminal it is a flag:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">hurad new --task "Upgrade the dependencies" --at 02:00   # the next 02:00 here
+hurad new --task "Fix the flaky test" --queue             # when there is room
+hurad queue                  # what is waiting
+hurad queue start 3          # start #3 now, whatever the limit says
+hurad queue rm 3             # take it off</code></pre></div>
+<p><code>--at</code> takes <code>02:00</code>, <code>2026-11-20 14:30</code>, or <code>+90m</code>, <code>+2h</code>, <code>+1d</code>. A session
+scheduled for a time starts then whether or not the queue has room; one that is
+waiting on someone (a permission request, a question) does not count as
+running.</p>
+<p>Messages can wait too. <code>hurad queue say &lt;session&gt; --at 08:00 "Rebase on main and rerun the tests"</code> -- or <strong>Send Later…</strong> under a chat's <strong>+</strong> -- is said to the
+session's agent at that time, or when its turn ends if it is busy then. Without a
+time it is said as soon as the agent has finished what it is doing. Several
+for one session are said one at a time, in the order they were written.</p>
+<p>All of it is kept in <code>~/.config/hura/queue.json</code> and acted on by <code>hurad serve</code>,
+so it happens with nothing connected, and carries on after the server or the
+machine restarts: something that was being started when the server stopped is
+started again unless its session had already been made. Both apps list the
+queue in the project tree, and a chat shows what is waiting to be said to it.</p>
+<p><strong>Repeating work</strong> is the apps' alone: a worktree started <strong>On a schedule</strong>, or
+a message sent later with a repeat, comes round again every day, every weekday,
+once a week on the same day, or every hour. The server keeps the rule
+and its own clock, so it goes on with nothing connected; an app shows the time
+on its own clock ("Every weekday at 09:00"). The apps offer it only to a server
+new enough to say its clock, and <code>hurad new</code> and <code>hurad queue say</code> have no flag
+for it.</p>
+<h2 id="pinned-settled-snoozed-and-grouped">Pinned, settled, snoozed and grouped<a class="anchor" href="#pinned-settled-snoozed-and-grouped" aria-label="Link to this section">#</a></h2>
+<p>How the list is arranged -- a worktree pinned to the top, settled onto the
+shelf at the bottom, snoozed until a time, or put in one of its project's
+groups -- is kept on the server, on the session's record in <code>sessions.json</code>
+and the project's in <code>projects.json</code>, the way the order of the list is. So the
+desktop and the phone draw the same list, and settling something on one
+settles it on the other. Each app moves what it used to keep for itself onto
+the server the first time it connects to one that keeps it. Whether a group is
+folded is still each window's own.</p>
+<p><strong>A settled session goes to sleep.</strong> Once its agent is neither working nor
+waiting on you, and nothing has its terminal, chat or a preview open, for
+three minutes, <code>hurad serve</code> stops its sandbox (<code>sbx stop</code>), or ends a
+worktree session's agent and shells. Everything on disk stays: the work, the
+branch, the conversation. Nothing polls it while it sleeps, so it costs no
+memory, no CPU and no execs. Opening its terminal or chat wakes it -- the
+sandbox is started again, and the agent continues its last
+conversation -- and it goes back to sleep three minutes after it is closed
+again, still settled. Unsettling or pinning it wakes it for good.</p>
+<h2 id="what-this-costs">What this costs<a class="anchor" href="#what-this-costs" aria-label="Link to this section">#</a></h2>
+<p><strong>An authenticated client can create sandboxes, which are microVMs, on the
+server's host, which makes a token equivalent to a login to that machine.</strong>
+That is not a qualification, it is the shape of the thing: the point of the
+server is to start sandboxes, and starting sandboxes is a privileged act. Treat
+a pairing string the way you would treat an SSH private key.</p>
+<p>It goes one step further than sandboxes, in two ways worth naming. A client
+may start, restart and stop the <strong>managed MCP containers</strong> this server runs, and store the secrets
+they are given -- names and values in, names only ever out; see
+<a href="mcp.html">MCP servers</a>. And a client can sign this server in to <strong>Claude accounts</strong>,
+whose tokens it then keeps and every session it starts may run on; see
+<a href="install.html#installing-the-pieces">Installing hura</a>. Neither is a hole in the
+token: both are things the token authorises, which is why a pairing string is
+a login. Tickets are not among them: trackers are read by <a href="cloud.html">hura
+cloud</a>, and a server holds no tracker and no tracker's token
+(<a href="tickets.html">Tickets and pull requests</a>).</p>
+<p><code>hurad</code> therefore listens on <code>127.0.0.1</code> unless told otherwise, and says so when
+told otherwise:</p>
+<div class="code"><pre><code>listening on https://0.0.0.0:17671 -- reachable from the network. An
+authenticated client can create containers on this host, so treat a token as a
+login to it</code></pre></div>
+<p>Two things follow from that being the deal:</p>
+<ul>
+<li><strong>Tokens are named and revocable.</strong> One per client, so losing a laptop costs
+that laptop's access and nothing else. They are 32 bytes from the OS, kept as
+a SHA-256 hash, and compared in constant time -- the file on the server holds
+nothing that can be presented as a credential.</li>
+<li><strong>The certificate is pinned, not trusted.</strong> There is no authority to appeal
+to, so the client checks the server's certificate against the fingerprint in
+the pairing string and accepts nothing else. That covers the <em>first</em>
+connection as well as later ones, which ordinary trust-on-first-use does not.
+If the server is rebuilt and generates a new certificate, the client refuses
+and says both fingerprints; pair again.</li>
+</ul>
+<p>Keys, tokens and saved connections live in <code>$XDG_STATE_HOME/hura</code> (usually
+<code>~/.local/state/hura</code>), owner-readable only -- not in <code>~/.config/hura</code> beside the
+session cache, because config directories are the ones people sync between
+machines.</p>
+<h2 id="running-it-under-systemd">Running it under systemd<a class="anchor" href="#running-it-under-systemd" aria-label="Link to this section">#</a></h2>
+<p>A user service, ordered after the sandbox runtime's daemon, which has a unit
+of its own (<a href="install.html#installing-the-pieces">Installing hura</a> is that one):</p>
+<div class="code" data-lang="ini"><pre><code class="language-ini"># ~/.config/systemd/user/hurad.service
+[Unit]
+Description=hura server
+After=sbx-daemon.service
+Wants=sbx-daemon.service
+
+[Service]
+ExecStart=%h/.local/bin/hurad serve
+Restart=on-failure
+
+[Install]
+WantedBy=default.target</code></pre></div>
+<div class="code" data-lang="sh"><pre><code class="language-sh">systemctl --user enable --now hurad
+loginctl enable-linger "$USER"    # so it survives logging out</code></pre></div>
+<p>The daemon has to be that unit rather than something <code>hurad</code> starts. The
+runtime starts its daemon on the first <code>sbx</code> call, in the caller's cgroup, so a
+daemon <code>hurad</code> started would be part of <code>hurad</code>'s service, and <code>systemctl --user restart hurad</code> (which <code>hurad update</code> asks for) would stop it and every sandbox
+with it. <code>hurad doctor</code> warns when <code>sbx-daemon.service</code> is not active.</p>
+<p><code>hurad</code> does not fail to start when the sandbox runtime is down: a server you
+cannot reach is a server that cannot tell you why. It says so (<code>the sandbox runtime did not answer at startup</code>) and carries on.</p>
+<h2 id="running-it-on-a-mac-under-launchd">Running it on a Mac, under launchd<a class="anchor" href="#running-it-on-a-mac-under-launchd" aria-label="Link to this section">#</a></h2>
+<p>A Mac runs <code>hurad</code> for <a href="worktrees.html">worktree sessions</a> beside its sandboxes.
+A LaunchAgent starts it at login, starts it again if it stops, and is what a
+restart is asked of:</p>
+<div class="code" data-lang="xml"><pre><code class="language-xml">&lt;!-- ~/Library/LaunchAgents/dev.hura.hurad.plist --&gt;
+&lt;?xml version="1.0" encoding="UTF-8"?&gt;
+&lt;!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"&gt;
+&lt;plist version="1.0"&gt;
+&lt;dict&gt;
+  &lt;key&gt;Label&lt;/key&gt;&lt;string&gt;dev.hura.hurad&lt;/string&gt;
+  &lt;key&gt;ProgramArguments&lt;/key&gt;
+  &lt;array&gt;
+    &lt;string&gt;/Users/YOU/.local/bin/hurad&lt;/string&gt;
+    &lt;string&gt;serve&lt;/string&gt;
+  &lt;/array&gt;
+  &lt;key&gt;RunAtLoad&lt;/key&gt;&lt;true/&gt;
+  &lt;key&gt;KeepAlive&lt;/key&gt;&lt;true/&gt;
+  &lt;key&gt;StandardOutPath&lt;/key&gt;&lt;string&gt;/Users/YOU/Library/Logs/hurad.log&lt;/string&gt;
+  &lt;key&gt;StandardErrorPath&lt;/key&gt;&lt;string&gt;/Users/YOU/Library/Logs/hurad.log&lt;/string&gt;
+&lt;/dict&gt;
+&lt;/plist&gt;</code></pre></div>
+<div class="code" data-lang="sh"><pre><code class="language-sh">launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.hura.hurad.plist
+launchctl kickstart -k gui/$(id -u)/dev.hura.hurad    # restart it
+launchctl bootout gui/$(id -u)/dev.hura.hurad         # stop it for good</code></pre></div>
+<p>A release <code>hurad serve</code> downloads is applied at its next start, so a
+<code>kickstart -k</code> is also how an update takes effect -- or <strong>Restart</strong> on the
+About screen of the desktop or the phone, which restarts the server in place
+(<a href="install.html#updating-from-the-desktop-or-the-phone">Installing hura</a>). Releases are built for
+Apple silicon; <code>install.sh</code> and <code>hurad update</code> pick that build on one.</p>
+<h3 id="permissions-granted-once">Permissions, granted once<a class="anchor" href="#permissions-granted-once" aria-label="Link to this section">#</a></h3>
+<p>Every agent on a Mac runs under <code>hurad</code> -- it starts the tmux servers, and
+claude and its shells run in them -- so <code>hurad</code> is what macOS asks before one
+reads Downloads, Desktop or Documents, records the screen or clicks in another
+app. Nobody is at a window to answer for a LaunchAgent, and the command that
+asked waits for good. Grant them ahead of time:</p>
+<div class="code" data-lang="sh"><pre><code class="language-sh">hurad grant      # Screen Recording's and Accessibility's prompts, and the panes for the rest
+hurad doctor     # which are granted, and whether they will outlive an update</code></pre></div>
+<p>Full Disk Access has no prompt: add <code>~/.local/bin/hurad</code> to it in System
+Settings &gt; Privacy &amp; Security, which <code>hurad grant</code> opens. It covers every
+folder macOS guards, so no folder prompt can hold up a session. A session
+started before a grant may need starting again to be given it.</p>
+<p>macOS keeps a grant against the binary's signature. Releases are signed with
+a Developer ID, so a grant holds from one update to the next; a binary built
+from the tree is ad-hoc signed, a stranger to macOS after every build, and
+<code>hurad doctor</code> says so.</p>
+<p><strong>An entry from before hurad 0.63.0 has to be made again.</strong> Earlier releases
+were ad-hoc signed, so an entry made for one names that build alone, and
+switching it on again does nothing for a newer hurad. Select hurad in the
+list, remove it with <strong>-</strong>, and add <code>~/.local/bin/hurad</code> again; an entry made
+now holds through updates. <code>tccutil</code> cannot reset an entry for a program that
+is not an app, so this is done by hand, once.</p>
+<h2 id="running-it-on-windows-under-task-scheduler">Running it on Windows, under Task Scheduler<a class="anchor" href="#running-it-on-windows-under-task-scheduler" aria-label="Link to this section">#</a></h2>
+<p>A task that starts <code>hurad serve</code> when you log on, as you, and starts it again
+if it stops. As you and in your logon session, rather than "whether the user is
+logged on or not", because that mode has no password to open what Windows
+keeps for you: the sandbox runtime's sign-in and Git's credentials among it.</p>
+<div class="code" data-lang="powershell"><pre><code class="language-powershell">$action = New-ScheduledTaskAction -Execute "$HOME\.local\bin\hurad.exe" -Argument serve
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -AllowStartIfOnBatteries `
+  -DontStopIfGoingOnBatteries -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
+Register-ScheduledTask -TaskName hurad -Action $action -Trigger $trigger -Settings $settings
+Start-ScheduledTask hurad</code></pre></div>
+<div class="code" data-lang="powershell"><pre><code class="language-powershell">Stop-ScheduledTask hurad; Start-ScheduledTask hurad    # restart it
+Unregister-ScheduledTask hurad                          # stop it for good</code></pre></div>
+<p>The task runs <code>hurad.exe</code> itself, with nothing in between. Task Scheduler
+gives a console program a console window, and the usual ways of hiding one
+(<code>conhost --headless</code>, a hidden <code>cmd</code>, a script) put a process between the
+task and the server; stopping the task then ends only that process, and the
+server went on holding its port. Instead <code>hurad serve</code> notices that the
+console it was given has nobody else on it, lets go of it, and writes what it
+would have printed to <code>%LOCALAPPDATA%\hura\hurad.log</code>. A window shows for the
+moment that takes. Run from a terminal, it prints there as usual.</p>
+<p>A release <code>hurad serve</code> downloads is applied at its next start, so a restart
+is also how an update takes effect.</p>
+      </article>
+      <p class="edit"><a href="https://github.com/tobiaswadsethdev/hura/blob/main/docs/server.md">Edit this page on GitHub</a></p>
+      <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="install.html"><span>Previous</span>Installing hura</a><a class="pager-next" href="configuration.html"><span>Next</span>Configuration</a></nav>
+    </main>
+
+    <aside class="docs-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p><ul><li class="toc-2"><a href="#pairing">Pairing</a></li><li class="toc-2"><a href="#what-works-over-a-connection">What works over a connection</a></li><li class="toc-2"><a href="#two-machines">Two machines</a></li><li class="toc-2"><a href="#the-wsl-case">The WSL case</a></li><li class="toc-2"><a href="#shared-previews">Shared previews</a></li><li class="toc-2"><a href="#queued-and-scheduled-sessions">Queued and scheduled sessions</a></li><li class="toc-2"><a href="#pinned-settled-snoozed-and-grouped">Pinned, settled, snoozed and grouped</a></li><li class="toc-2"><a href="#what-this-costs">What this costs</a></li><li class="toc-2"><a href="#running-it-under-systemd">Running it under systemd</a></li><li class="toc-2"><a href="#running-it-on-a-mac-under-launchd">Running it on a Mac, under launchd</a></li><li class="toc-3"><a href="#permissions-granted-once">Permissions, granted once</a></li><li class="toc-2"><a href="#running-it-on-windows-under-task-scheduler">Running it on Windows, under Task Scheduler</a></li></ul>
+    </aside>
+  </div>
+
+  <footer>
+    <span>hura · Apache-2.0</span>
+    <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+    <a href="./">Docs</a>
+    <a href="../privacy.html">Privacy</a>
+  </footer>
+
+  <dialog class="search" aria-label="Search the docs">
+    <div class="search-field">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false">
+      <kbd>esc</kbd>
+    </div>
+    <ul class="search-results" role="listbox"></ul>
+  </dialog>
+</body>
+</html>

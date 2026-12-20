@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Notifications on a phone · hura docs</title>
+  <meta name="description" content="Notifications on a phone: being told on a phone when a session waits on you, and answering it from there">
+  <meta property="og:title" content="Notifications on a phone · hura docs">
+  <meta property="og:description" content="Notifications on a phone: being told on a phone when a session waits on you, and answering it from there">
+  <meta property="og:image" content="https://gethura.app/images/desktop-ask.png">
+  <meta name="theme-color" content="#0b1711">
+  <link rel="icon" href="../images/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="../images/icon.png" type="image/png">
+  <link rel="apple-touch-icon" href="../images/apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="docs.css">
+  <script>document.documentElement.classList.add("js")</script>
+  <script src="docs.js" defer></script>
+</head>
+<!-- Written by scripts/build-docs.py from docs/notifications.md. Change that, not this. -->
+<body class="docs">
+  <div class="aurora" aria-hidden="true"><i></i></div>
+  <header class="nav docs-nav">
+    <div class="docs-brand">
+      <button class="menu-button" type="button" aria-controls="docs-side" aria-expanded="false" aria-label="Contents" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand" href="../"><img src="../images/icon.svg" alt="" width="28" height="28">hura</a>
+      <a class="docs-label" href="./">Docs</a>
+    </div>
+    <button class="search-button" type="button" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <span>Search the docs</span><kbd>⌘K</kbd>
+    </button>
+    <nav>
+      <a href="../">Home</a>
+      <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+      <a class="nav-cta" href="../#download">Download</a>
+    </nav>
+  </header>
+
+  <div class="docs-shell">
+    <aside class="docs-side" id="docs-side">
+      <nav aria-label="Documentation">
+<p class="side-group">Getting started</p><ul><li><a href="./">Overview</a></li><li><a href="install.html">Installing hura</a></li><li><a href="server.html">The server</a></li><li><a href="configuration.html">Configuration</a></li></ul>
+<p class="side-group">Using hura</p><ul><li><a href="desktop.html">The desktop app</a></li><li><a href="ios.html">The iPhone app</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="tickets.html">Tickets and pull requests</a></li><li><a href="account.html">Your hura cloud account</a></li><li><a href="notifications.html" aria-current="page">Notifications on a phone</a></li><li><a href="worktrees.html">Worktree sessions</a></li></ul>
+<p class="side-group">Sandboxes</p><ul><li><a href="policy.html">Policy</a></li><li><a href="git-hosts.html">Git hosts</a></li><li><a href="toolchains.html">Toolchains</a></li><li><a href="skills.html">Skills</a></li><li><a href="mcp.html">MCP servers</a></li><li><a href="sandbox-image.html">The sandbox image</a></li></ul>
+<p class="side-group">Reference</p><ul><li><a href="relay-api.html">The relay's API</a></li><li><a href="cloud.html">hura cloud</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="moon.html">moon</a></li></ul>
+      </nav>
+    </aside>
+
+    <main class="docs-main">
+      <article class="prose">
+<h1>Notifications on a phone</h1>
+<p>The desktop application tells you when a session starts waiting on you, but
+only while it is open. To tell you on a phone, <code>hurad</code> watches the sessions
+itself and sends notifications to the <strong>hura iOS app</strong> through the <strong>hura
+relay</strong>. The relay is part of hura cloud (<a href="https://github.com/tobiaswadsethdev/hura/tree/main/services/cloud/src/relay"><code>services/cloud/src/relay</code></a>),
+at <code>https://api.gethura.app/relay</code>, and holds the APNs key. Its API is in
+<a href="relay-api.html">the relay's API</a>.</p>
+<div class="code"><pre><code>   iPhone (hura app)                                the hurad machine
+   +---------------+  push-configure (paired TLS)   +-----------------+
+   |  registers    | -----------------------------&gt; |  hurad          |
+   |  with the     |                                |   watches every |
+   |  relay, links |   &lt;---- APNs &lt;---- relay &lt;---- |   session       |
+   |  the server   |                                +-----------------+
+   +---------------+</code></pre></div>
+<p><strong>The relay holds the APNs key, and <code>hurad</code> doesn't.</strong> What <code>hurad</code> holds is
+one push token per paired client. The token can make that client's phone show
+a notification, and that is all it can do. The relay stores only a hash of it.</p>
+<h2 id="what-notifies">What notifies<a class="anchor" href="#what-notifies" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>What happened</th><th>Kind</th><th>Body</th></tr></thead><tbody><tr><td>A chat session asks for permission</td><td><code>claude_permission</code>, with Allow and Deny</td><td>what it asks, e.g. <code>Bash: npm test</code></td></tr><tr><td>Any other wait: a terminal session's prompt, or a question or plan in a chat session</td><td><code>claude_needs_input</code></td><td>a question in its own words (<code>Which database should we use?</code>), <code>Claude has a plan for you to review</code>, <code>Claude is asking to use Bash</code>, or Claude Code's own sentence</td></tr><tr><td>A turn finishes: running or waiting, then idle</td><td><code>claude_turn_finished</code></td><td><code>Claude finished and is waiting for you</code></td></tr><tr><td>A session fails</td><td><code>claude_failed</code></td><td><code>The session failed</code></td></tr></tbody></table></div>
+<p>The title is the session's name, and the subtitle is its project -- or, for a
+session filed under none, this machine's hostname. The phone puts its own name
+for the server in front, as <code>Mac · scope-creep</code>, because the server does not
+know what the phone calls it.
+<code>claude_permission</code> follows the <code>claude_needs_input</code> preference, because to a
+person they are the same thing.</p>
+<p>A tool's name is for a program, so it is not what a notification says when
+there is anything better: <code>AskUserQuestion</code> is the question itself (the first,
+with how many more there are), or <code>Claude has a question for you</code> from an
+image too old to say it; <code>ExitPlanMode</code> is <code>Claude has a plan for you to review</code>; and an MCP server's tool is said as <code>create_issue (github)</code> rather
+than <code>mcp__github__create_issue</code>.</p>
+<p>Notifications are sent <strong>on the transition, not on the state</strong>, as in the
+desktop application. A session that has been waiting for an hour doesn't
+notify every few seconds. Nor does starting <code>hurad</code>, or turning push on, while
+sessions are already waiting; but a session created a moment ago that is
+already waiting does notify.</p>
+<p>The watcher looks every five seconds, with the same per-session poll the
+status channel uses. It runs only while at least one route is configured, so
+a server with no push set up pays nothing for it.</p>
+<h2 id="answering-from-the-notification">Answering from the notification<a class="anchor" href="#answering-from-the-notification" aria-label="Link to this section">#</a></h2>
+<p>A chat session's host knows which request it is waiting on, and writes it into
+the status file, together with a line saying what the request does. A
+<code>claude_permission</code> notification carries that request's id as <code>ask_id</code>, and
+the app sends it back with the answer:</p>
+<div class="code" data-lang="json"><pre><code class="language-json">→ {"op": "answer", "name": "fix-tests", "id": "toolu_01…",
+   "decision": {"allow": true}}
+← {"ok": {"reply": "told", "message": "allowed"}}</code></pre></div>
+<p>The answer goes to that request and no other. Once the request has been
+answered, from the window or from another phone, a second answer is refused.
+So an Allow tapped late can't approve whatever came next. Questions
+(<code>AskUserQuestion</code>) and plans (<code>ExitPlanMode</code>) need a choice that a button
+can't carry, so they are sent as <code>claude_needs_input</code> without an id. So is a
+terminal session's prompt, which is on its screen and has no id.</p>
+<p>When one request is answered and the next arrives straight after, the next
+gets a notification of its own, even though the session never stopped
+waiting.</p>
+<h2 id="live-activities">Live Activities<a class="anchor" href="#live-activities" aria-label="Link to this section">#</a></h2>
+<p>What the sessions are doing also shows on the phone's Lock Screen and in the
+Dynamic Island as a Live Activity, through the same route. It is <strong>one
+activity for every session</strong> on every server the phone is linked to: a
+heading that counts them (<code>1 working · 1 needs you</code>), and under it a row per
+session, drawn as the app's list draws one, its state as a dot in its colour,
+its title and project, and the state's word. The ones waiting on you come
+first, then failed, working and done.</p>
+<p>The same activity shows on <strong>CarPlay's dashboard</strong> (iOS 26) and in the
+<strong>Apple Watch's Smart Stack</strong>, smaller: the counts, and the session that
+matters most (the first waiting on you, or else failed, or working) in two
+lines. It has no buttons there; a permission is answered on the phone.</p>
+<p>The watcher sends a <code>session_activity</code> event whenever what a session is
+doing changes:</p>
+<div class="table"><table><thead><tr><th>Phase</th><th>When</th><th>Body</th></tr></thead><tbody><tr><td><code>working</code></td><td>a turn starts, or carries on after an answer</td><td><code>Claude is working</code></td></tr><tr><td><code>permission</code></td><td>it waits on a permission request, which Allow and Deny on the activity answer</td><td>what it asks, as for <code>claude_permission</code></td></tr><tr><td><code>input</code></td><td>it waits on anything else</td><td>as for <code>claude_needs_input</code></td></tr><tr><td><code>done</code></td><td>the turn finishes</td><td><code>Claude finished and is waiting for you</code></td></tr><tr><td><code>failed</code></td><td>the session fails</td><td><code>The session failed</code></td></tr><tr><td><code>ended</code></td><td>the session is deleted or stopped mid-turn</td><td><code>The session ended</code></td></tr></tbody></table></div>
+<p>As with notifications, these are sent on the change, not on the state, and
+not on the first look; a <code>done</code> or an <code>ended</code> is only sent after a turn the
+activity showed. The text is encrypted like a notification's, and each event
+carries <code>at</code>, when the change was seen, so the phone ignores a retry that
+arrives after something newer, and <code>since</code>, when the turn began, which the
+activity's clock counts from as the app's does. A newer event for a session also replaces one
+still queued for it. The relay keeps each session's latest as a row of the
+phone's activity and decides whether that starts it, updates it or ends it:
+a finished or failed session's row stays half an hour, and the activity ends
+when no rows are left. See <a href="relay-api.html#one-activity-for-every-session">the relay's API</a>.</p>
+<p>The <code>session_activity</code> preference switches them off for a phone without
+touching its notifications.</p>
+<p>Allow and Deny on an activity are the notification's, for the row waiting on
+a permission: the app sends the same <code>answer</code> with the <code>ask_id</code> the row
+carries, Allow only once the phone is unlocked. The activity shows the session
+working again straight away, and the next look says what came after.</p>
+<h2 id="setting-it-up">Setting it up<a class="anchor" href="#setting-it-up" aria-label="Link to this section">#</a></h2>
+<p>You set it up from the hura app, once this server is paired with it: the
+<strong>Notifications</strong> section of the server's <strong>Settings</strong> screen, which has a
+switch for the server, one for each kind (<em>Claude needs input or permission</em>,
+<em>Claude finished a turn</em>, <em>A session failed</em>, <em>Live Activities</em>), and <strong>Send
+Test Notification</strong>. Turning it on, the app:</p>
+<ol>
+<li>registers the phone with the relay (<code>POST /v1/devices</code>);</li>
+<li>links this server to the phone (<code>POST /v1/servers</code>), and gets a push token
+back;</li>
+<li>hands the push token to <code>hurad</code> over the paired connection.</li>
+</ol>
+<p>Step 3 is one request on <code>/rpc</code>:</p>
+<div class="code" data-lang="json"><pre><code class="language-json">→ {"op": "push-configure",
+   "relay_url": "https://api.gethura.app/relay",
+   "push_token": "hup_…",
+   "push_key": "&lt;32 bytes, base64url without padding&gt;",
+   "server_id": "h_aaaabbbbccccdddd",
+   "prefs": {"claude_turn_finished": false}}
+← {"ok": {"reply": "push", "configured": true, "label": "studio",
+          "encrypted": true, "prefs": {…}, "queued": 0, …}}</code></pre></div>
+<p><strong><code>server_id</code> is the <code>h_…</code> id the app linked this server under.</strong> An <code>hurad</code>
+has no id of its own, so the app chooses one when it pairs. The id is part of
+what an encrypted notification is bound to, so it must be the one the relay
+puts in the payload.</p>
+<p><code>hurad</code> checks the token with the relay (<code>GET /v1/link</code>) before keeping it. A
+rejected token is a failure, and nothing is stored.</p>
+<div class="table"><table><thead><tr><th>Request</th><th>Answer</th></tr></thead><tbody><tr><td><code>push-configure</code></td><td>the route, as below. Configuring again replaces it and drops anything queued for the old one</td></tr><tr><td><code>push-status</code></td><td><code>configured: false</code> when this connection has no route</td></tr><tr><td><code>push-remove</code></td><td>the route is gone</td></tr><tr><td><code>push-test</code></td><td>a test notification, queued like a real one</td></tr></tbody></table></div>
+<p><code>prefs</code> takes <code>claude_needs_input</code>, <code>claude_turn_finished</code>, <code>claude_failed</code>
+and <code>session_activity</code>, each on unless it says <code>false</code>.</p>
+<p>Every one answers with <code>PushView</code>: <code>configured</code>, <code>relay_url</code>, <code>label</code>,
+<code>prefs</code>, <code>encrypted</code>, <code>broken</code>, <code>last_success_at</code>, <code>last_error</code> and <code>queued</code>.
+There's never a token in it.</p>
+<h2 id="one-route-per-paired-client">One route per paired client<a class="anchor" href="#one-route-per-paired-client" aria-label="Link to this section">#</a></h2>
+<p>A route belongs to the token the request came with, not to the server. Each
+paired client configures its own. <strong><code>hurad revoke</code> removes the route too,
+within one look of the watcher (five seconds).</strong> A phone that may no longer
+drive this server is no longer told what its sessions are doing either.
+Pairing again under the same name mints a new token, which has no route until
+it configures one.</p>
+<h2 id="encrypted-text">Encrypted text<a class="anchor" href="#encrypted-text" aria-label="Link to this section">#</a></h2>
+<p>With a <code>push_key</code>, the title, subtitle and body leave <code>hurad</code> only as
+ciphertext. The relay and Apple see the kind and show generic text, such as
+<code>Claude needs your permission</code>. The app's notification service extension
+decrypts the real text on the phone. The ciphertext is bound to the server,
+the kind, the session and the request, so the relay can't move one
+notification's text onto another's. For a permission request, that means it
+can't point an Allow at a different request from the one the phone showed.
+<a href="relay-api.html#encrypted-text">The relay's API</a> has the exact scheme, and
+<code>hurad/daemon/src/push/push-crypto.json</code> is a test vector that both <code>hurad</code>
+and the app are checked against.</p>
+<h2 id="delivery">Delivery<a class="anchor" href="#delivery" aria-label="Link to this section">#</a></h2>
+<p>Notifications are queued on disk and retried, so an outage of the relay or
+the network delays them rather than losing them. They are kept for up to six
+hours, the same expiry the relay gives APNs. Every retry carries the same
+<code>event_id</code>, which the relay treats as a duplicate, so retrying after a lost
+answer never buzzes the phone twice. The relay's answers are handled as its
+API says:</p>
+<div class="table"><table><thead><tr><th>The relay answers</th><th><code>hurad</code></th></tr></thead><tbody><tr><td><code>200</code></td><td>done: sent, a duplicate, or a phone that is gone</td></tr><tr><td><code>400</code></td><td>drops it, and says why in <code>last_error</code></td></tr><tr><td><code>401</code></td><td>marks the route <code>broken</code> and stops sending on it until the app configures it again</td></tr><tr><td><code>429</code></td><td>waits as long as <code>Retry-After</code> says</td></tr><tr><td><code>5xx</code>, no answer</td><td>backs off, from two seconds up to five minutes</td></tr></tbody></table></div>
+<h2 id="files">Files<a class="anchor" href="#files" aria-label="Link to this section">#</a></h2>
+<p>Both are in <code>~/.local/state/hura/</code>, readable only by their owner:</p>
+<ul>
+<li><code>push.json</code>: the routes, including each push token and key;</li>
+<li><code>push-queue.json</code>: what is still to be delivered.</li>
+</ul>
+      </article>
+      <p class="edit"><a href="https://github.com/tobiaswadsethdev/hura/blob/main/docs/notifications.md">Edit this page on GitHub</a></p>
+      <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="account.html"><span>Previous</span>Your hura cloud account</a><a class="pager-next" href="worktrees.html"><span>Next</span>Worktree sessions</a></nav>
+    </main>
+
+    <aside class="docs-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p><ul><li class="toc-2"><a href="#what-notifies">What notifies</a></li><li class="toc-2"><a href="#answering-from-the-notification">Answering from the notification</a></li><li class="toc-2"><a href="#live-activities">Live Activities</a></li><li class="toc-2"><a href="#setting-it-up">Setting it up</a></li><li class="toc-2"><a href="#one-route-per-paired-client">One route per paired client</a></li><li class="toc-2"><a href="#encrypted-text">Encrypted text</a></li><li class="toc-2"><a href="#delivery">Delivery</a></li><li class="toc-2"><a href="#files">Files</a></li></ul>
+    </aside>
+  </div>
+
+  <footer>
+    <span>hura · Apache-2.0</span>
+    <a href="https://github.com/tobiaswadsethdev/hura">GitHub</a>
+    <a href="./">Docs</a>
+    <a href="../privacy.html">Privacy</a>
+  </footer>
+
+  <dialog class="search" aria-label="Search the docs">
+    <div class="search-field">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false">
+      <kbd>esc</kbd>
+    </div>
+    <ul class="search-results" role="listbox"></ul>
+  </dialog>
+</body>
+</html>
