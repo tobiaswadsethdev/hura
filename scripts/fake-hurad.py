@@ -1159,7 +1159,7 @@ def pull_file(f):
 # How the account pays, by FAKE_PLAN: `free` (the App Store's product on
 # offer), `app_store`, `grace` (Apple retrying the card), `ending` (not
 # renewing) or `stripe`. Unset, free with nothing on offer.
-def me():
+def whoami():
     plan = os.environ.get("FAKE_PLAN")
     account = {"account": "0b9f7a52-1c1e-4c1a-9a51-6a2f8c3d0e11", "plan": "free",
                "sign_ins": [{"provider": "email", "email": "tobias@example.com"}]}
@@ -1178,7 +1178,7 @@ def cloud(method, path, body):
     if path == "/v1/sign-in/email": return {}
     if path in ("/v1/sign-in/email/verify", "/v1/token"):
         return {"account": "acct_1", "device": "dev_1", "refresh_token": "refresh", "access_token": "access", "expires_in": 3600}
-    if path == "/v1/me": return me()
+    if path == "/v1/me": return whoami()
     if path == "/v1/devices": return [
         {"id": "dev_1", "name": "iPhone 17 Pro", "platform": "ios", "created_at": now - 86400 * 30, "last_seen_at": now, "current": True},
         {"id": "dev_2", "name": "Tobias's MacBook Pro", "platform": "macos", "created_at": now - 86400 * 60, "last_seen_at": now - 3600, "current": False}]
