@@ -24,6 +24,13 @@ pub struct Me {
     /// The account's subscription as Stripe last said, once it has had one:
     /// `{id, status, current_period_end, cancel_at_period_end}`.
     subscription: Option<serde_json::Value>,
+    /// The subscription the iPhone offers through the App Store, when this
+    /// service takes payments there.
+    app_store_product: Option<String>,
+    /// The account's App Store subscription as Apple last said, once it has
+    /// had one: `{original_transaction_id, product_id, status, expires_at,
+    /// auto_renew, environment}`.
+    app_store: Option<serde_json::Value>,
 }
 
 /// Reading the account's trackers on a timer: what to look at when a
@@ -48,11 +55,14 @@ pub struct SignIn {
 
 /// `GET /v1/me`: the account and its ways in.
 pub async fn me(State(state): State<Shared>, signed: Signed) -> Result<Json<Me>> {
-    let (plan, subscription): (String, Option<serde_json::Value>) =
-        sqlx::query_as("select plan, subscription from accounts where id = $1")
-            .bind(signed.account)
-            .fetch_one(&state.db)
-            .await?;
+    let (plan, subscription, app_store): (
+        String,
+        Option<serde_json::Value>,
+        Option<serde_json::Value>,
+    ) = sqlx::query_as("select plan, subscription, app_store from accounts where id = $1")
+        .bind(signed.account)
+        .fetch_one(&state.db)
+        .await?;
     let sign_ins = sqlx::query_as(
         "select provider, email from sign_ins where account_id = $1 order by created_at",
     )
@@ -77,6 +87,8 @@ pub async fn me(State(state): State<Shared>, signed: Signed) -> Result<Json<Me>>
         watch,
         can_subscribe: state.stripe.is_some(),
         subscription,
+        app_store_product: state.app_store.as_ref().map(|s| s.product.clone()),
+        app_store,
     }))
 }
 

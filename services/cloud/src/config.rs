@@ -6,7 +6,8 @@
 //!   proxy's in front of it.
 //! - `RESEND_API_KEY`: sends sign-in codes through Resend, from `MAIL_FROM`
 //!   (`hura <sign-in@gethura.app>` unless set), whose domain has to be
-//!   verified on that Resend account.
+//!   verified on that Resend account; replies go to `MAIL_REPLY_TO`
+//!   (`hura <hello@gethura.app>` unless set, `none` for back to `MAIL_FROM`).
 //! - `HURA_CLOUD_MASTER_KEY`: 32 bytes in base64 (`openssl rand -base64 32`),
 //!   which wraps each account's key for its trackers' tokens. Required. Lost,
 //!   every stored tracker token is lost with it: keep a copy beside the
@@ -36,6 +37,8 @@
 //! - `HURA_CLOUD_URL`: where the service is reached from outside,
 //!   `https://api.gethura.app` unless set: the address in the callbacks and
 //!   the webhook it gives GitHub and Atlassian.
+//! - `STRIPE_*` and `APP_STORE_*`: taking payments, read by
+//!   [`crate::billing`] and [`crate::app_store`].
 //! - `HURA_CLOUD_MAIL=log`: prints codes instead, for running it on a laptop.
 //!   One of the two is required, so a deployment missing its key fails to
 //!   start rather than signing nobody in.
@@ -61,6 +64,7 @@ pub struct Config {
 }
 
 pub const DEFAULT_FROM: &str = "hura <sign-in@gethura.app>";
+pub const DEFAULT_REPLY_TO: &str = "hura <hello@gethura.app>";
 
 impl Config {
     pub fn from_env() -> Result<Config, String> {
@@ -72,7 +76,16 @@ impl Config {
             .map_err(|e| format!("LISTEN: {e}"))?;
         let mail = match (var("RESEND_API_KEY"), var("HURA_CLOUD_MAIL").as_deref()) {
             (Some(key), _) => {
-                Mailer::resend(key, var("MAIL_FROM").unwrap_or_else(|| DEFAULT_FROM.into()))
+                let reply_to = match var("MAIL_REPLY_TO").as_deref() {
+                    Some("none") => None,
+                    Some(to) => Some(to.to_string()),
+                    None => Some(DEFAULT_REPLY_TO.into()),
+                };
+                Mailer::resend(
+                    key,
+                    var("MAIL_FROM").unwrap_or_else(|| DEFAULT_FROM.into()),
+                    reply_to,
+                )
             }
             (None, Some("log")) => Mailer::Log,
             _ => {

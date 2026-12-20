@@ -18,6 +18,10 @@ pub struct Account {
     /// The account's subscription, once it has had one.
     #[serde(default)]
     pub subscription: Option<Subscription>,
+    /// The account's subscription through the App Store, bought on an
+    /// iPhone, once it has had one.
+    #[serde(default)]
+    pub app_store: Option<AppStoreSubscription>,
 }
 
 /// A subscription to a paid plan, as Stripe last said.
@@ -36,6 +40,25 @@ pub struct Subscription {
     /// Cancelled, running until `current_period_end`.
     #[serde(default)]
     pub cancel_at_period_end: bool,
+}
+
+/// A subscription to a paid plan through the App Store, as Apple last said.
+#[cfg_attr(
+    feature = "ts",
+    derive(ts_rs::TS),
+    ts(export, rename = "CloudAppStoreSubscription")
+)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppStoreSubscription {
+    /// `active`, `grace_period` (the card being retried, still paid for),
+    /// `billing_retry`, `expired` or `revoked`.
+    pub status: String,
+    /// When it renews or, not renewing, ends: Unix seconds.
+    #[serde(default)]
+    pub expires_at: Option<i64>,
+    /// Whether it renews at `expires_at`.
+    #[serde(default)]
+    pub auto_renew: bool,
 }
 
 /// One way into the account.

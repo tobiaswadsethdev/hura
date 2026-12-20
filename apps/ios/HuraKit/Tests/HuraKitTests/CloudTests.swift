@@ -93,6 +93,22 @@ struct CloudTests {
         #expect(cloud.stored == nil)
     }
 
+    @Test func anAppStoreSubscriptionIsReadAndAPurchaseHandedOver() async throws {
+        let service = Service()
+        let (cloud, _) = try await signedInCloud(service)
+        service.on("GET /v1/me", 200, #"{"account":"acc","plan":"pro","sign_ins":[],"app_store_product":"pro.monthly","app_store":{"original_transaction_id":"1","product_id":"pro.monthly","status":"grace_period","expires_at":1900000000,"auto_renew":true,"environment":"Sandbox"},"subscription":null}"#)
+        let me = try await cloud.account()
+        #expect(me.appStoreProduct == "pro.monthly")
+        #expect(me.appStore?.isLive == true)
+        #expect(me.appStore?.expiresAt == Date(timeIntervalSince1970: 1_900_000_000))
+        #expect(me.subscription == nil)
+
+        service.on("POST /v1/billing/app-store", 200, #"{"plan":"pro"}"#)
+        try await cloud.claimAppStore(transactionID: 2_000_000_002)
+        let claim = try #require(service.requests("POST /v1/billing/app-store").first)
+        #expect(service.body(claim)?["transaction_id"]?.string == "2000000002")
+    }
+
     @Test func deletingTheAccountSignsThisPhoneOut() async throws {
         let service = Service()
         let (cloud, store) = try await signedInCloud(service)

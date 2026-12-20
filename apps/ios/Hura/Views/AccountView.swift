@@ -1,5 +1,6 @@
 import AuthenticationServices
 import HuraKit
+import StoreKit
 import SwiftUI
 
 /// The Account tab: signing in to hura cloud when signed out, and the
@@ -69,7 +70,7 @@ private struct SignInForm: View {
                 if account.codeSentTo != nil {
                     Text("The code works for ten minutes, once.")
                 } else {
-                    Text("Your trackers and their filters, kept in one place, the same on every device you sign in on, and read all day so you hear about a change on time. Servers and sessions work without an account.")
+                    Text("Your trackers and their filters, kept in one place, the same on every device you sign in on, and read for you so you hear when something changes: hourly on the free plan, every minute on Pro. Servers and sessions work without an account.")
                 }
             }
             if account.codeSentTo == nil {
@@ -150,6 +151,7 @@ private struct SignedIn: View {
                 .padding(.vertical, 2)
                 .accessibilityElement(children: .combine)
             }
+            PlanSection()
             Section("Devices") {
                 ForEach(account.devices) { d in
                     DeviceRow(device: d)
@@ -190,13 +192,99 @@ private struct SignedIn: View {
                 Task { await account.deleteAccount(trackers: trackers) }
             }
         } message: {
-            Text("This deletes the account, its trackers and their tokens, and signs out every device. It can't be undone.")
+            if account.account?.appStore?.isLive == true {
+                Text("This deletes the account, its trackers and their tokens, and signs out every device. It can't be undone.\n\nYour App Store subscription is Apple's to cancel: cancel it in Settings first, or it goes on renewing.")
+            } else {
+                Text("This deletes the account, its trackers and their tokens, and signs out every device. It can't be undone.")
+            }
         }
         .alert("Sign out of hura cloud?", isPresented: $confirmSignOut) {
             Button("Cancel", role: .cancel) {}
             Button("Sign Out", role: .destructive) { Task { await account.signOut(trackers: trackers) } }
         } message: {
             Text("This iPhone stops showing your trackers until you sign in again.")
+        }
+    }
+}
+
+/// The plan: hura cloud Pro to buy through the App Store, or the
+/// subscription that pays for it, managed where it was bought.
+private struct PlanSection: View {
+    @Environment(AccountModel.self) private var account
+    @Environment(StoreModel.self) private var store
+    @State private var managing = false
+
+    var body: some View {
+        Group {
+            if let me = account.account {
+                if let apple = me.appStore, apple.isLive {
+                    subscribed(apple)
+                } else if me.subscription?.isLive == true {
+                    Section {
+                        LabeledContent("Plan", value: me.plan.capitalized)
+                    } footer: {
+                        Text("Paid for outside the App Store. Change or cancel it in hura on your computer.")
+                    }
+                } else if me.appStoreProduct != nil, let product = store.product {
+                    offer(product)
+                }
+            }
+        }
+        .task(id: account.account?.appStoreProduct) { await store.load(account.account?.appStoreProduct) }
+        // Signed in, or back: what was bought while signed out or offline.
+        .task(id: account.account?.account) {
+            if account.account != nil { await store.handOverUnfinished() }
+        }
+        .manageSubscriptionsSheet(isPresented: $managing)
+    }
+
+    private func subscribed(_ apple: CloudAccount.AppStoreSubscription) -> some View {
+        Section {
+            if let end = apple.expiresAt {
+                LabeledContent(apple.autoRenew ? "Renews" : "Ends", value: end.formatted(date: .abbreviated, time: .omitted))
+            }
+            Button("Manage Subscription") { managing = true }
+        } header: {
+            Text("hura cloud \(account.account?.plan.capitalized ?? "Pro")")
+        } footer: {
+            if apple.status == "grace_period" {
+                Text("The App Store couldn't take the last payment. Update your payment method in Settings to keep your plan.")
+                    .foregroundStyle(Color.bad)
+            }
+        }
+    }
+
+    private func offer(_ product: Product) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(product.displayName).font(.headline).foregroundStyle(.ink)
+                if !product.description.isEmpty {
+                    Text(product.description).font(.subheadline).foregroundStyle(.dim)
+                }
+            }
+            .padding(.vertical, 2)
+            Button {
+                Task { await store.buy() }
+            } label: {
+                if let period = product.subscription?.subscriptionPeriod {
+                    Text("Subscribe for \(product.displayPrice) a \(period.words)")
+                } else {
+                    Text("Subscribe for \(product.displayPrice)")
+                }
+            }
+            .disabled(store.busy || !AppStore.canMakePayments)
+            Button("Restore Purchases") { Task { await store.restore() } }
+                .disabled(store.busy)
+            if store.busy {
+                WaitingRow()
+            }
+            if let error = store.error {
+                Text(error).foregroundStyle(Color.bad).font(.callout)
+            }
+        } header: {
+            Text("Upgrade")
+        } footer: {
+            Text("Pro reads your trackers every minute, and at once when GitHub or Jira says something changed, with no limit on trackers or filters. Free reads one tracker, with up to three filters, once an hour.\n\nPaid through your Apple Account. Renews automatically until you cancel it in Settings, at least a day before it renews. [Terms of Use](https://www.apple.com/legal/internet-services/itunes/dev/stdeula/) · [Privacy Policy](https://gethura.app/privacy.html)")
         }
     }
 }

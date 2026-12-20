@@ -1,8 +1,11 @@
-//! Sending the sign-in code.
+//! Sending what [`crate::letters`] writes: the sign-in code, and a word
+//! when the plan changes.
 
 use std::time::Duration;
 
 use serde_json::json;
+
+use crate::letters::Letter;
 
 /// Where a code goes.
 pub enum Mailer {
@@ -10,39 +13,59 @@ pub enum Mailer {
     Resend {
         key: String,
         from: String,
+        /// Where a reply goes, rather than back to `from`.
+        reply_to: Option<String>,
         agent: ureq::Agent,
     },
     /// Printed, for running the service on a laptop. Never chosen unless
     /// asked for by name: see [`crate::config`].
     Log,
-    /// Kept, for the tests to read.
+    /// Kept, for the tests to read: to whom, and what.
     #[cfg(test)]
-    Kept(std::sync::Mutex<Vec<(String, String)>>),
+    Kept(std::sync::Mutex<Vec<(String, Letter)>>),
 }
 
 impl Mailer {
-    pub fn resend(key: String, from: String) -> Self {
+    pub fn resend(key: String, from: String, reply_to: Option<String>) -> Self {
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(15)))
             .build()
             .into();
-        Mailer::Resend { key, from, agent }
+        Mailer::Resend {
+            key,
+            from,
+            reply_to,
+            agent,
+        }
     }
 
     pub async fn send_code(&self, to: &str, code: &str) -> Result<(), String> {
+        if let Mailer::Log = self {
+            eprintln!("sign-in code for {to}: {code}");
+            return Ok(());
+        }
+        self.send(to, crate::letters::sign_in_code(code)).await
+    }
+
+    pub async fn send(&self, to: &str, letter: Letter) -> Result<(), String> {
         match self {
-            Mailer::Resend { key, from, agent } => {
-                let body = json!({
+            Mailer::Resend {
+                key,
+                from,
+                reply_to,
+                agent,
+            } => {
+                let mut body = json!({
                     "from": from,
                     "to": [to],
-                    "subject": format!("{code} is your hura sign-in code"),
-                    "text": format!(
-                        "Your code for signing in to hura is {code}.\n\n\
-                         It works for ten minutes, once. If you did not ask to sign in, \
-                         nobody can without this code, and you can ignore this email.\n"
-                    ),
-                })
-                .to_string();
+                    "subject": letter.subject,
+                    "text": letter.text,
+                    "html": letter.html,
+                });
+                if let Some(reply_to) = reply_to {
+                    body["reply_to"] = json!(reply_to);
+                }
+                let body = body.to_string();
                 let (agent, key) = (agent.clone(), key.clone());
                 tokio::task::spawn_blocking(move || {
                     agent
@@ -57,14 +80,12 @@ impl Mailer {
                 .map_err(|e| e.to_string())?
             }
             Mailer::Log => {
-                eprintln!("sign-in code for {to}: {code}");
+                eprintln!("mail to {to}: {}", letter.subject);
                 Ok(())
             }
             #[cfg(test)]
             Mailer::Kept(kept) => {
-                kept.lock()
-                    .unwrap()
-                    .push((to.to_string(), code.to_string()));
+                kept.lock().unwrap().push((to.to_string(), letter));
                 Ok(())
             }
         }

@@ -186,6 +186,12 @@ schemes:
     build:
       targets:
         Hura: all
+    # The App Store's products, served by Xcode when run from it, to try
+    # buying without App Store Connect. A purchase made against it is not
+    # one Apple's servers know, so hura cloud refuses to apply it; use a
+    # sandbox account to try the whole way through.
+    run:
+      storeKitConfiguration: Config/Hura.storekit
     test:
       targets:
         - HuraTests

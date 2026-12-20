@@ -1156,12 +1156,29 @@ def pull_file(f):
     added = f.get("change") == "added"
     return {"path": path, "original": "" if added else "\n".join(lines) + "\n", "modified": "\n".join(after) + "\n",
             "original_label": f.get("old_path") or path, "modified_label": path, "binary": False}
+# How the account pays, by FAKE_PLAN: `free` (the App Store's product on
+# offer), `app_store`, `grace` (Apple retrying the card), `ending` (not
+# renewing) or `stripe`. Unset, free with nothing on offer.
+def me():
+    plan = os.environ.get("FAKE_PLAN")
+    account = {"account": "0b9f7a52-1c1e-4c1a-9a51-6a2f8c3d0e11", "plan": "free",
+               "sign_ins": [{"provider": "email", "email": "tobias@example.com"}]}
+    if plan:
+        account["app_store_product"] = "dev.tobiaswadseth.hura.ios.pro.monthly"
+    if plan in ("app_store", "grace", "ending"):
+        account["plan"] = "pro"
+        account["app_store"] = {"original_transaction_id": "2000000001", "product_id": account["app_store_product"],
+                                "status": "grace_period" if plan == "grace" else "active",
+                                "expires_at": now + 86400 * 23, "auto_renew": plan != "ending", "environment": "Sandbox"}
+    if plan == "stripe":
+        account["plan"] = "pro"
+        account["subscription"] = {"status": "active", "current_period_end": now + 86400 * 23, "cancel_at_period_end": False}
+    return account
 def cloud(method, path, body):
     if path == "/v1/sign-in/email": return {}
     if path in ("/v1/sign-in/email/verify", "/v1/token"):
         return {"account": "acct_1", "device": "dev_1", "refresh_token": "refresh", "access_token": "access", "expires_in": 3600}
-    if path == "/v1/me": return {"provider": "email", "email": "tobias@example.com", "account": "acct_1", "plan": "free",
-                                 "sign_ins": [{"provider": "email", "email": "tobias@example.com"}]}
+    if path == "/v1/me": return me()
     if path == "/v1/devices": return [
         {"id": "dev_1", "name": "iPhone 17 Pro", "platform": "ios", "created_at": now - 86400 * 30, "last_seen_at": now, "current": True},
         {"id": "dev_2", "name": "Tobias's MacBook Pro", "platform": "macos", "created_at": now - 86400 * 60, "last_seen_at": now - 3600, "current": False}]

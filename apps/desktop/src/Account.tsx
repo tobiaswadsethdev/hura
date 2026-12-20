@@ -270,12 +270,19 @@ function SignedIn({
           <span className="value">{planText(account)}</span>
         </label>
       )}
-      {account?.can_subscribe && (
+      {account && appStoreLive(account) && !live(account) ? (
+        <div className="setting-actions">
+          <span className="hint">
+            Bought on an iPhone: change or cancel it there, in Settings, under your Apple Account's
+            subscriptions.
+          </span>
+        </div>
+      ) : account?.can_subscribe && (
         <div className="setting-actions">
           <span className="hint">
             {live(account)
               ? "Change your plan or card, cancel, or see your invoices, at Stripe."
-              : "Subscribe at Stripe, in your browser. Your plan changes as soon as Stripe confirms it."}
+              : "Pro reads your trackers every minute, and at once when GitHub or Jira says something changed, with no limit on trackers or filters. Free reads one tracker, with up to three filters, once an hour. Subscribe at Stripe, in your browser."}
           </span>
           <button
             className={live(account) ? "quiet" : "go"}
@@ -341,6 +348,9 @@ function SignedIn({
           <span className="hint">
             This deletes the account, its trackers and their tokens, and signs out every device, for
             good. It cannot be undone.
+            {account &&
+              appStoreLive(account) &&
+              " Your App Store subscription is Apple's to cancel: do that on your iPhone first, or it goes on renewing."}
           </span>
           <button className="quiet" disabled={busy !== null} onClick={() => setDeleting(false)}>
             Keep It
@@ -396,9 +406,23 @@ function live(account: CloudAccount): boolean {
   return status === "active" || status === "trialing" || status === "past_due";
 }
 
+/// Whether the account pays through the App Store, bought on an iPhone (or
+/// Apple is still retrying the card, with the plan kept on).
+function appStoreLive(account: CloudAccount): boolean {
+  const status = account.app_store?.status;
+  return status === "active" || status === "grace_period";
+}
+
 /// The plan, and what is next for its subscription.
 function planText(account: CloudAccount): string {
   const plan = account.plan.charAt(0).toUpperCase() + account.plan.slice(1);
+  const apple = account.app_store;
+  if (apple && appStoreLive(account) && !live(account)) {
+    if (apple.status === "grace_period") return `${plan} · the App Store could not take the last payment`;
+    const end = apple.expires_at ? new Date(Number(apple.expires_at) * 1000).toLocaleDateString() : null;
+    if (!end) return `${plan} · through the App Store`;
+    return `${plan} · through the App Store, ${apple.auto_renew ? "renews" : "ends"} ${end}`;
+  }
   const sub = account.subscription;
   if (!sub || !live(account)) return plan;
   if (sub.status === "past_due") return `${plan} · the last payment failed: update your card`;

@@ -17,6 +17,7 @@ use axum::routing::{delete, get, post, put};
 use sqlx::PgPool;
 
 mod account;
+pub mod app_store;
 pub mod apple;
 mod apple_web;
 mod auth;
@@ -29,6 +30,7 @@ mod fizzy_hooks;
 pub mod integrations;
 pub mod jira_filters;
 mod jira_hooks;
+pub mod letters;
 mod live;
 pub mod mail;
 mod oauth;
@@ -63,6 +65,8 @@ pub struct State {
     pub limits: rate::Limits,
     /// Taking payments, when it is configured.
     pub stripe: Option<billing::Stripe>,
+    /// Taking payments through the App Store, from the iPhone.
+    pub app_store: Option<app_store::AppStore>,
     /// Requests to GitHub and Atlassian on the service's own behalf.
     pub web: web::Web,
     /// Where the service is reached, for the addresses it hands out.
@@ -134,8 +138,10 @@ pub fn app(state: Shared) -> Router {
         .route("/v1/oauth/confirm", post(oauth::confirm))
         .route("/v1/billing/checkout", post(billing::checkout))
         .route("/v1/billing/portal", post(billing::portal))
+        .route("/v1/billing/app-store", post(app_store::claim))
         .route("/billing/done", get(billing::done))
         .route("/v1/webhooks/stripe", post(billing::webhook))
+        .route("/v1/webhooks/app-store", post(app_store::notified))
         .route("/v1/webhooks/github", post(webhooks::github))
         .route("/v1/webhooks/fizzy/{id}", post(webhooks::fizzy))
         .route("/v1/webhooks/jira", post(webhooks::jira))

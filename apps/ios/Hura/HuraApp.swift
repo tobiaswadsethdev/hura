@@ -7,6 +7,7 @@ struct HuraApp: App {
     private var model: AppModel { delegate.model }
     @State private var lock = AppLock()
     @State private var account = AccountModel()
+    @State private var store = StoreModel()
     private var trackers: TrackersModel { delegate.trackers }
     @State private var tab = 0
     @State private var pendingPairURL: String?
@@ -84,12 +85,14 @@ struct HuraApp: App {
             .environment(lock)
             .environment(trackers)
             .environment(account)
+            .environment(store)
             .task {
                 // Launch: scenePhase may already be .active, so onChange
                 // wouldn't fire.
                 appearance.apply()
                 model.resumeAll()
                 trackers.resume()
+                store.listen(account: account)
                 await lock.unlock()
                 #if DEBUG
                 await pairFromLaunchArguments()

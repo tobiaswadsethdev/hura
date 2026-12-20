@@ -1,6 +1,7 @@
 //! What an account's plan has room for: how many trackers, and how many
-//! filters across them. Null in `plans` is no limit, which is what `free`
-//! has until there is a plan to pay for.
+//! filters across them. Null in `plans` is no limit. `free` has one tracker
+//! and three filters, `pro` no limits. (How often each is read, and whether
+//! a webhook reads it at once, is [`crate::watch`]'s.)
 //!
 //! **Checked around a change**, inside its transaction: the account's use
 //! before and after, and the change refused only when it grows past the
@@ -19,26 +20,34 @@ pub struct Usage {
     filters: i64,
     max_trackers: Option<i32>,
     max_filters: Option<i32>,
+    /// On `free`, whose refusal says where more room is.
+    free: bool,
 }
 
 pub async fn usage(db: &mut PgConnection, account: Uuid) -> Result<Usage> {
-    let (trackers, filters, max_trackers, max_filters): (i64, i64, Option<i32>, Option<i32>) =
-        sqlx::query_as(
-            "select (select count(*) from trackers where account_id = $1),
+    let (trackers, filters, max_trackers, max_filters, free): (
+        i64,
+        i64,
+        Option<i32>,
+        Option<i32>,
+        bool,
+    ) = sqlx::query_as(
+        "select (select count(*) from trackers where account_id = $1),
                     (select coalesce(sum(jsonb_array_length(
                         coalesce(source->'jql_filters', '[]'::jsonb))), 0)::bigint
                      from trackers where account_id = $1),
-                    p.max_trackers, p.max_filters
+                    p.max_trackers, p.max_filters, a.plan = 'free'
              from accounts a join plans p on p.id = a.plan where a.id = $1",
-        )
-        .bind(account)
-        .fetch_one(&mut *db)
-        .await?;
+    )
+    .bind(account)
+    .fetch_one(&mut *db)
+    .await?;
     Ok(Usage {
         trackers,
         filters,
         max_trackers,
         max_filters,
+        free,
     })
 }
 
@@ -46,17 +55,22 @@ pub async fn usage(db: &mut PgConnection, account: Uuid) -> Result<Usage> {
 pub fn allowed(before: &Usage, after: &Usage) -> Result<()> {
     let over =
         |now: i64, was: i64, max: Option<i32>| max.filter(|&m| now > was && now > i64::from(m));
-    if let Some(max) = over(after.trackers, before.trackers, after.max_trackers) {
-        return Err(Error::new(
+    let refused = |max: i32, what: &str| {
+        let room = format!("room for {max} {what}{}", plural(max));
+        Error::new(
             StatusCode::PAYMENT_REQUIRED,
-            format!("your plan has room for {max} tracker{}", plural(max)),
-        ));
+            if after.free {
+                format!("the free plan has {room}; Pro has no limit, from your account's page")
+            } else {
+                format!("your plan has {room}")
+            },
+        )
+    };
+    if let Some(max) = over(after.trackers, before.trackers, after.max_trackers) {
+        return Err(refused(max, "tracker"));
     }
     if let Some(max) = over(after.filters, before.filters, after.max_filters) {
-        return Err(Error::new(
-            StatusCode::PAYMENT_REQUIRED,
-            format!("your plan has room for {max} filter{}", plural(max)),
-        ));
+        return Err(refused(max, "filter"));
     }
     Ok(())
 }
@@ -75,6 +89,7 @@ mod tests {
             filters,
             max_trackers: Some(2),
             max_filters: Some(3),
+            free: false,
         }
     }
 
@@ -91,6 +106,22 @@ mod tests {
             max_filters: None,
             ..usage(0, 0)
         };
+        let free = Usage {
+            free: true,
+            ..usage(2, 0)
+        };
+        assert_eq!(
+            allowed(
+                &free,
+                &Usage {
+                    trackers: 3,
+                    ..free
+                }
+            )
+            .unwrap_err()
+            .message(),
+            "the free plan has room for 2 trackers; Pro has no limit, from your account's page"
+        );
         assert!(
             allowed(
                 &none,
