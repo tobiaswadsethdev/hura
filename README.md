@@ -81,8 +81,10 @@ one:
   What each session has spent, and how much of the account's rate-limit window
   is gone, come from the agent's own status line.
 - **A toolchain when the task needs one.** `--toolchain dotnet` runs the session
-  on an image variant carrying the SDK, and opens nuget for reading in that
-  session. The create form ticks it from what the repository contains.
+  on an image carrying the SDK the repository pins, and opens nuget for reading
+  in that session. The create form ticks it from what the repository contains.
+  .NET, node, Rust and Playwright's libraries ship with hura; anything else is a
+  short TOML file of your own in `~/.config/hura/toolchains`.
 - **The parts of your setup that matter, carried in.** Skills are copied into
   each sandbox -- pushed from the machine you are sitting at, so editing one
   reaches the next session even when the sessions are somewhere else. MCP
@@ -161,7 +163,8 @@ install there. Both are [docs/install.md](docs/install.md#the-desktop-applicatio
 `hurad doctor` is the one to run when something looks wrong. It checks the
 sandbox runtime and its daemon, its global policy, Docker, tmux, lingering, the
 image and the Claude Code version in it, plus the credentials, skills and MCP
-servers your config names and the toolchain variants you have built:
+servers your config names, your own toolchain definitions, and the images
+with toolchains you have built:
 
 ```
 [  ok  ] sbx          v0.47.0 (daemon v0.47.0)
@@ -180,9 +183,9 @@ servers your config names and the toolchain variants you have built:
 hurad doctor                                    # check the sandbox runtime, docker, tmux, image
 hurad grant                                     # on a Mac: ask for the permissions agents need, once
 hurad image pull                                # fetch the published sandbox image (automatic on first use)
-hurad image pull --toolchain dotnet,node        # ... plus toolchains, as their own image variant
-hurad image refresh                             # every image here to its newest build (hurad serve does it every 6 h)
-hurad image build --toolchain dotnet,rust       # build one here instead, from this binary's Dockerfiles
+hurad image refresh                             # the base to its newest build, toolchains rebuilt on it (hurad serve does it every 6 h)
+hurad image build                               # build the base here instead, from this binary's Dockerfile
+hurad image build --toolchain dotnet,rust       # build the image with toolchains ahead of the first session wanting it
 hurad new --repo <url> --task "what to do"      # sandbox + clone + branch + agent
 hurad ls                                        # sessions, reconciled with their sandboxes
 hurad attach <name>                             # attach to the agent; Ctrl-b d to detach
@@ -190,7 +193,7 @@ hurad diff <name>                               # what the agent has changed so 
 hurad policy <name>                             # the rules on a session's sandbox
 hurad events <name>                             # recent allow/deny decisions
 hurad policies                                  # the policy templates shipped in the binary
-hurad toolchains                                # the toolchains a sandbox image can be built with
+hurad toolchains                                # the toolchains a sandbox image can be built with, shipped and your own
 hurad config                                    # the defaults in force, and where they came from
 hurad config --init                             # write a commented ~/.config/hura/config.toml
 hurad update                                    # fetch and verify the newest release
@@ -230,7 +233,7 @@ See [docs/toolchains.md](docs/toolchains.md).
 | [Policy and events](docs/policy.md)        | what is enforced, the audit feed, and acting on a denial              |
 | [Tickets](docs/tickets.md)                 | your tickets and pull requests, reviewing, sessions from both         |
 | [Git hosts](docs/git-hosts.md)             | GitHub and Azure DevOps, and how pushing keeps the token away         |
-| [Toolchains](docs/toolchains.md)           | node, .NET and Rust in a sandbox, and the registry each one may reach |
+| [Toolchains](docs/toolchains.md)           | node, .NET and Rust in a sandbox, your own toolchains, and the registry each one may reach |
 | [Skills](docs/skills.md)                   | carrying your own skills into a sandbox                               |
 | [MCP servers](docs/mcp.md)                 | servers hurad runs or you do, their secrets, and what one costs you    |
 | [The sandbox image](docs/sandbox-image.md) | what the image bakes in, and why the agent runs in auto mode          |

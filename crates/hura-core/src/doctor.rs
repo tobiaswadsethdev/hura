@@ -347,56 +347,52 @@ fn check_image() -> Check {
     }
 }
 
-/// The toolchain variants that are built, and whether they are still current.
+/// Your own toolchain definitions that cannot be used, and the variants that
+/// are built and what they carry.
 ///
-/// Only when there are some: a variant is a per-session choice, so its absence is
-/// not a problem to report -- unlike the base image, which every session needs.
-///
-/// The staleness half is the part worth a check. A variant is `FROM
-/// hura-sandbox:latest`, so rebuilding the base for a newer agent leaves every
-/// variant behind it, and nothing about that looks wrong from outside: sessions
-/// start, the toolchain works, and the agent is whatever version it was when the
-/// variant was built.
-fn rebuild_commands(tags: &[String]) -> Vec<String> {
-    tags.iter()
-        .filter_map(|tag| tag.split_once(':'))
-        .map(|(_, toolchains)| {
-            format!(
-                "hurad image build --toolchain {}",
-                toolchains.replace('-', ",")
-            )
-        })
-        .collect()
-}
-
-fn check_toolchains() -> Option<Check> {
-    let variants = crate::image::variants();
-    if variants.is_empty() {
-        return None;
-    }
-
-    let stale = crate::image::stale_variants();
-    if !stale.is_empty() {
-        return Some(Check::warn(
+/// A broken definition is worth a warning of its own: it is missing from the
+/// create form, and a session asking for it by name fails, both with nothing
+/// beside them saying the file is the problem. A variant built on an earlier
+/// base is harmless, since no session asks for it again, but it is disk the
+/// next refresh gives back, which is worth saying while it has not.
+fn check_toolchains() -> Vec<Check> {
+    let mut checks = Vec::new();
+    let broken = crate::toolchain::catalog().broken;
+    if !broken.is_empty() {
+        checks.push(Check::warn(
             "toolchains",
-            format!(
-                "{} older than {}, so still on its previous agent",
-                stale.join(", "),
-                crate::session::IMAGE
-            ),
-            // One command per variant, because each is its own build. The tag's
-            // toolchains are joined with `-` and `--toolchain` takes them
-            // comma-separated, so `hura-sandbox:dotnet-rust` turns back into
-            // `--toolchain dotnet,rust`.
-            rebuild_commands(&stale).join("; "),
+            broken
+                .iter()
+                .map(|b| format!("{} ({}): {}", b.name, b.path.display(), b.error))
+                .collect::<Vec<_>>()
+                .join("; "),
+            "fix the definition, or remove it; `hurad toolchains` lists them",
         ));
     }
 
-    // What each one carries, read from the image's own manifest rather than
-    // inferred from its tag: the tag is a claim about what was asked for, the
-    // manifest is what the layers installed.
+    let variants = crate::image::variants();
+    if variants.is_empty() {
+        return checks;
+    }
+    let obsolete = crate::image::obsolete_variants();
+    if !obsolete.is_empty() {
+        checks.push(Check::warn(
+            "variants",
+            format!(
+                "{} built on an earlier {}, and used by no new session",
+                obsolete.join(", "),
+                crate::session::IMAGE
+            ),
+            "hurad image refresh, which builds their toolchains again and removes them",
+        ));
+    }
+
+    // What each current one carries, read from the image's own manifest rather
+    // than inferred from its tag: the tag is a claim about what was asked for,
+    // the manifest is what the installs did.
     let built: Vec<String> = variants
         .iter()
+        .filter(|tag| !obsolete.contains(tag))
         .map(|tag| {
             let carried = crate::image::toolchains_in(tag)
                 .iter()
@@ -404,14 +400,16 @@ fn check_toolchains() -> Option<Check> {
                 .collect::<Vec<_>>()
                 .join(", ");
             if carried.is_empty() {
-                tag.clone()
+                format!("{tag} ({})", crate::image::carried(tag).join(", "))
             } else {
                 format!("{tag} ({carried})")
             }
         })
         .collect();
-
-    Some(Check::ok("toolchains", built.join("; ")))
+    if !built.is_empty() {
+        checks.push(Check::ok("variants", built.join("; ")));
+    }
+    checks
 }
 
 /// How long to wait for a published MCP port to answer.
@@ -940,33 +938,6 @@ pub fn report(checks: &[Check]) -> i32 {
     } else {
         println!("all checks passed");
         0
-    }
-}
-
-/// The fix a stale variant is given has to be the command that rebuilds *that*
-/// variant, not the base image: rebuilding the base is what made it stale.
-#[cfg(test)]
-mod toolchain_tests {
-    use super::rebuild_commands;
-
-    #[test]
-    fn a_stale_variant_is_told_how_to_rebuild_itself() {
-        assert_eq!(
-            rebuild_commands(&["hura-sandbox:dotnet".to_string()]),
-            ["hurad image build --toolchain dotnet"]
-        );
-        // The tag joins with `-`, the flag takes `,`.
-        assert_eq!(
-            rebuild_commands(&["hura-sandbox:dotnet-rust".to_string()]),
-            ["hurad image build --toolchain dotnet,rust"]
-        );
-        // One command each, since each is its own build.
-        assert_eq!(
-            rebuild_commands(&["hura-sandbox:dotnet".into(), "hura-sandbox:rust".into()]).len(),
-            2
-        );
-        // Nothing invented from something that is not a tag.
-        assert!(rebuild_commands(&["hura-sandbox".to_string()]).is_empty());
     }
 }
 

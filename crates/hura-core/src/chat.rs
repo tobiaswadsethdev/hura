@@ -61,14 +61,21 @@ const SANDBOX_HOST_DIR: &str = "/sandbox/.hura/host";
 /// one, and the SDK both of them run on. Where the Dockerfile installs them.
 const IMAGE_HOST: &str = "/usr/local/bin/hura-agent";
 const IMAGE_SDK: &str = "/usr/local/lib/hura-agent/node_modules";
+/// The node the host runs on when the one on `PATH` cannot: a checkout's
+/// pinned node older than the host's flags, which the node toolchain points
+/// this at the base image's own node for. See `hurad/toolchains/node`.
+const HOST_NODE: &str = "/usr/local/lib/hura/host-node";
 
 /// How a sandbox runs `hura-agent`: the copy [`place_host`] wrote when there
 /// is one, the image's otherwise. Chosen each time it runs, by the shell, so a
 /// session made before hosts were placed still starts after its sandbox does.
+/// On the node on `PATH`, unless the image says that one cannot.
 pub fn sandbox_host_command() -> String {
     let placed = format!("{SANDBOX_HOST_DIR}/hura-agent.mjs");
     format!(
-        "node --disable-warning=UNDICI-EHPA \"$(if [ -f {placed} ]; then echo {placed}; else echo {IMAGE_HOST}; fi)\""
+        "\"$(if [ -x {HOST_NODE} ]; then echo {HOST_NODE}; else echo node; fi)\" \
+         --disable-warning=UNDICI-EHPA \
+         \"$(if [ -f {placed} ]; then echo {placed}; else echo {IMAGE_HOST}; fi)\""
     )
 }
 
@@ -1125,6 +1132,10 @@ mod tests {
             run.contains("else echo /usr/local/bin/hura-agent;"),
             "{run}"
         );
+        assert!(
+            run.starts_with("\"$(if [ -x /usr/local/lib/hura/host-node ]; then"),
+            "{run}"
+        );
         let place = place_host_script();
         assert!(place.contains("cat > /sandbox/.hura/host/hura-agent.mjs.new"));
         assert!(place.contains(
@@ -1165,7 +1176,10 @@ mod tests {
         assert!(script.contains("has-session -t 'agent'"), "{script}");
         assert!(script.contains("new-session -d -s 'agent'"), "{script}");
         assert!(
-            script.contains("while :; do node --disable-warning=UNDICI-EHPA"),
+            script.contains(
+                "while :; do \"$(if [ -x /usr/local/lib/hura/host-node ]; then echo \
+                 /usr/local/lib/hura/host-node; else echo node; fi)\" --disable-warning=UNDICI-EHPA"
+            ),
             "{script}"
         );
         assert!(script.contains(" serve --port 47681"), "{script}");

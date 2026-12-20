@@ -9,14 +9,15 @@
 //! in the Dockerfile -- silently requires BuildKit: the legacy builder ignores
 //! the `# syntax=` directive and fails with "no source files were specified".
 //!
-//! **Two kinds of image.** The base, `hura-sandbox:latest`, is what a session with no
-//! toolchain runs. A *variant* -- `hura-sandbox:dotnet`, `hura-sandbox:dotnet-rust` -- is
-//! the base plus one layer per toolchain, so docker shares the base's several
-//! gigabytes and only the toolchains asked for are ever built. The base is a
-//! prerequisite of every variant, which is why the variant build ensures it
-//! first: a variant whose `FROM` is missing fails with docker's words about a
-//! manifest, several lines away from the thing to do about it. See
-//! [`crate::toolchain`] for what a toolchain is beyond its install.
+//! **Two kinds of image.** The base, `hura-sandbox:latest`, is what a session
+//! with no toolchain runs. A *variant* is the base plus the toolchains a
+//! session asked for, built here from their definitions (see
+//! [`crate::toolchain`]) and tagged with their names and a digest of what it
+//! was built from: the base, the definitions and the checkout's pin files.
+//! `hura-sandbox:dotnet-rust-3f2a9c1e04b7` is exactly one thing, so a tag that
+//! exists is what a session wants, and a new base simply means new tags. The
+//! base is a prerequisite of every variant, which is why making one ready
+//! makes the base ready first.
 //!
 //! **Two stores.** Docker builds the images and keeps them, because the sandbox
 //! runtime cannot build. A session's sandbox is made from the runtime's own
@@ -25,35 +26,32 @@
 //! rebuild that was never loaded would otherwise leave every new session on
 //! the previous build, with nothing to say so.
 //!
-//! **Two sources.** Every image is also published, built nightly from `main`
+//! **Two sources, for the base.** It is published, built nightly from `main`
 //! by `.github/workflows/image.yml` and pushed to [`REGISTRY`], so the first
-//! session wanting one pulls it instead of building it, which takes as long as
-//! the download rather than as long as every install in it. A pull that fails
+//! session pulls it instead of building it, which takes as long as the
+//! download rather than as long as every install in it. A pull that fails
 //! falls back to building here, and `image_registry = ""` in the config file
-//! builds everything here and pulls nothing. `hurad image build` always builds,
-//! which is what to run after changing the Dockerfile in a checkout.
+//! builds it here and pulls nothing. `hurad image build` always builds, which
+//! is what to run after changing the Dockerfile in a checkout. Variants are
+//! not published: there would be one per set of toolchains, and a definition
+//! of your own is only on your machine. Docker's layer cache keeps a rebuild
+//! to the layers that changed.
 //!
-//! **Kept current while `hurad serve` runs.** With `auto_update` on, every image
-//! already on this machine is pulled again every few hours and replaced when the
-//! published build is newer, so a session starts on last night's Claude Code,
-//! Agent SDK and toolchains rather than on whatever was newest when its image
-//! first arrived. The builds replaced, then and before, are removed once nothing
-//! uses them. See [`refresh`].
-//!
-//! **A layer of its own for pinned SDKs.** A checkout whose `global.json` pins
-//! a .NET SDK the dotnet variant does not satisfy gets that SDK added to the
-//! variant, as one more layer on top of whichever way the variant arrived; see
-//! [`crate::dotnet`].
+//! **Kept current while `hurad serve` runs.** With `auto_update` on, the base
+//! is pulled again every few hours and replaced when the published build is
+//! newer, the variants built on the one it replaced are built again on the new
+//! one, and the old ones are removed. See [`refresh`].
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use sbx_client::Sbx as _;
 
 use crate::session::{IMAGE, IMAGE_REPO};
-use crate::toolchain::{self, Toolchain};
+use crate::toolchain::{self, PinFile, Toolchain, Variant};
 
 const DOCKERFILE: &str = include_str!("../../../hurad/images/hura-base/Dockerfile");
 /// Writes `/sandbox/.hura/status.json` from Claude Code's hooks.
@@ -116,7 +114,7 @@ pub fn exists() -> bool {
 }
 
 /// Whether a particular tag is built. The base image or one of the toolchain
-/// variants; see [`crate::toolchain::tag`].
+/// variants; see [`crate::toolchain::variant`].
 pub fn exists_tag(tag: &str) -> bool {
     docker_id(tag).is_some()
 }
@@ -201,64 +199,90 @@ pub fn ensure_loaded(tag: &str) -> Result<bool, String> {
     Ok(true)
 }
 
-/// The files an image is built from, as (name in the context, content): the
-/// base's when `chains` is empty, a variant's otherwise.
-fn context(chains: &[&'static Toolchain]) -> Vec<(&'static str, String)> {
-    if chains.is_empty() {
-        return CONTEXT
-            .iter()
-            .map(|(name, content)| (*name, content.to_string()))
-            .collect();
-    }
-    std::iter::once(("Dockerfile", toolchain::dockerfile(chains)))
-        .chain(
-            toolchain::files(chains)
-                .into_iter()
-                .map(|(name, content)| (name, content.to_string())),
-        )
+/// The base image's build context, as (name in the context, content).
+fn base_context() -> Vec<(String, Vec<u8>)> {
+    CONTEXT
+        .iter()
+        .map(|(name, content)| (name.to_string(), content.as_bytes().to_vec()))
         .collect()
 }
 
 /// Write the context an image is built from into `dir`, for building it
 /// somewhere else: `hurad image context`, which is how the nightly workflow
-/// gets the same Dockerfiles this binary would build.
-pub fn write_build_context(chains: &[&'static Toolchain], dir: &Path) -> Result<(), String> {
-    write_files(dir, context(chains))
+/// gets the same Dockerfile this binary would build, and how a toolchain
+/// definition can be looked at before a session builds it. A variant's is
+/// written as a checkout pinning nothing would have it, on the base here.
+pub fn write_build_context(chains: &[Toolchain], dir: &Path) -> Result<(), String> {
+    if chains.is_empty() {
+        return write_files(dir, &base_context(), &[]);
+    }
+    let v = toolchain::variant(chains, &[], &docker_id(IMAGE).unwrap_or_default());
+    write_files(dir, &v.files, &v.dirs)
 }
 
-fn write_files(dir: &Path, files: Vec<(&'static str, String)>) -> Result<(), String> {
-    fs::create_dir_all(dir).map_err(|e| format!("could not create {}: {e}", dir.display()))?;
+fn write_files(dir: &Path, files: &[(String, Vec<u8>)], dirs: &[String]) -> Result<(), String> {
+    let create = |dir: &Path| {
+        fs::create_dir_all(dir).map_err(|e| format!("could not create {}: {e}", dir.display()))
+    };
+    create(dir)?;
+    for sub in dirs {
+        create(&dir.join(sub))?;
+    }
     for (name, content) in files {
         let path = dir.join(name);
+        if let Some(parent) = path.parent() {
+            create(parent)?;
+        }
         fs::write(&path, content)
             .map_err(|e| format!("could not write {}: {e}", path.display()))?;
+        // `COPY` keeps a file's mode, and a script copied in is one an install
+        // may run directly.
+        #[cfg(unix)]
+        if content.starts_with(b"#!") {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o755));
+        }
     }
     Ok(())
 }
 
 /// A fresh temporary directory holding `files`, for one build.
-fn temp_context(kind: &str, files: Vec<(&'static str, String)>) -> Result<PathBuf, String> {
-    // The pid keeps concurrent builds from sharing a directory. Not a security
-    // boundary: everything written here is a compile-time constant, or an SDK
-    // version that [`crate::dotnet`] has checked is one.
-    let dir = std::env::temp_dir().join(format!("hura-{kind}-{}", std::process::id()));
+fn temp_context(
+    kind: &str,
+    files: &[(String, Vec<u8>)],
+    dirs: &[String],
+) -> Result<PathBuf, String> {
+    // The pid and a count keep concurrent builds, in this process or another,
+    // from sharing a directory: a refresh builds while a session's create may.
+    static BUILDS: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "hura-{kind}-{}-{}",
+        std::process::id(),
+        BUILDS.fetch_add(1, Ordering::Relaxed)
+    ));
     // Remove any leftovers from a previous run that died before cleaning up, so
     // a stale file can never end up in the image.
     let _ = fs::remove_dir_all(&dir);
-    write_files(&dir, files)?;
+    write_files(&dir, files, dirs)?;
     Ok(dir)
 }
 
 /// Write the embedded context to a fresh directory and return its path.
 fn write_context() -> Result<PathBuf, String> {
-    temp_context("image", context(&[]))
+    temp_context("image", &base_context(), &[])
 }
 
 /// Build the image and load it, streaming docker's output so a slow first
-/// build shows progress instead of looking hung.
+/// build shows progress instead of looking hung. The variants built on the
+/// base it replaces are removed, since no session asks for them again.
 pub fn build() -> Result<(), String> {
     build_base()?;
-    load(IMAGE)
+    load(IMAGE)?;
+    let _held = hold();
+    for tag in remove_obsolete() {
+        println!("removed {tag}, built on the previous {IMAGE}");
+    }
+    Ok(())
 }
 
 fn build_base() -> Result<(), String> {
@@ -316,65 +340,94 @@ fn run_build(dir: &Path, claude: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
-/// Build the variant image carrying `chains`, and the base image under it if it
-/// is not there yet.
+/// Build the variant carrying `chains`, and the base image under it if it is
+/// not there yet, and load it: `hurad image build --toolchain`.
 ///
-/// Streams docker's output like [`build`], and for the same reason: a toolchain
-/// layer is a several-hundred-megabyte download, and a build that says nothing
-/// for two minutes looks hung.
+/// As a checkout pinning nothing would have it, which is also what a session
+/// with pins builds on: one asking for the same toolchains shares every layer
+/// before its pins. Built whether or not its tag exists, since that is what
+/// the command is for, and docker answers an unchanged build from its cache.
 ///
-/// Nothing to do when the variant is already built. That is not a cache: the tag
-/// is a pure function of the set of toolchains ([`crate::toolchain::tag`]), so a
-/// tag that exists carries exactly what was asked for. What it does *not*
-/// guarantee is that the base underneath it is still the one in front of you --
-/// rebuilding the base for a newer agent leaves the variants behind it, which is
-/// what [`stale_variants`] exists to say out loud.
-pub fn build_variant(chains: &[&'static Toolchain]) -> Result<(), String> {
+/// Streams docker's output like [`build`], and for the same reason: a
+/// toolchain install is a several-hundred-megabyte download, and a build that
+/// says nothing for two minutes looks hung.
+pub fn build_variant(chains: &[Toolchain]) -> Result<(), String> {
     if chains.is_empty() {
         return build();
     }
     if !exists() {
         build_base()?;
     }
-    build_variant_image(chains)?;
-    load(&toolchain::tag(chains))
+    let base =
+        docker_id(IMAGE).ok_or_else(|| format!("{IMAGE} was built, and then was not there"))?;
+    let v = toolchain::variant(chains, &[], &base);
+    build_variant_image(&v, false)?;
+    load(&v.tag)?;
+    println!("built {}", v.tag);
+    Ok(())
 }
 
-fn build_variant_image(chains: &[&'static Toolchain]) -> Result<(), String> {
-    let tag = toolchain::tag(chains);
-    let dir = write_variant_context(chains)?;
-    println!("building {tag} ({})", toolchain::labels(chains).join(", "));
-    let result = run_variant_build(&dir, &tag);
+fn build_variant_image(v: &Variant, quiet: bool) -> Result<(), String> {
+    let dir = temp_context("variant", &v.files, &v.dirs)?;
+    if !quiet {
+        println!("building {} ({})", v.tag, v.names.join(", "));
+    }
+    let result = run_variant_build(&dir, v, quiet);
     let _ = fs::remove_dir_all(&dir);
     result
 }
 
-/// The variant's context: the generated Dockerfile, and whatever its layers
-/// `COPY` (the .NET SDK installer, for one).
-fn write_variant_context(chains: &[&'static Toolchain]) -> Result<PathBuf, String> {
-    temp_context("variant", context(chains))
-}
-
 /// The variant `docker build` argv. Split out for the same reason as
 /// [`build_argv`]: the wiring is worth a test that does not need docker.
-fn variant_build_argv(dir: &Path, tag: &str) -> Vec<String> {
-    vec![
-        "build".to_string(),
+///
+/// The labels are what [`refresh`] and `hurad doctor` read the variant by: its
+/// toolchains, which a tag shortened to fit would not say whole, and the base
+/// it was built on, which a digest cannot be read back from.
+fn variant_build_argv(dir: &Path, v: &Variant, quiet: bool) -> Vec<String> {
+    let mut argv = vec!["build".to_string()];
+    if quiet {
+        argv.push("--quiet".to_string());
+    }
+    argv.extend([
+        "--label".to_string(),
+        format!("{}={}", toolchain::TOOLCHAINS_LABEL, v.names.join(",")),
+        "--label".to_string(),
+        format!("{}={}", toolchain::BASE_LABEL, v.base),
         "-t".to_string(),
-        tag.to_string(),
+        v.tag.clone(),
         dir.display().to_string(),
-    ]
+    ]);
+    argv
 }
 
-fn run_variant_build(dir: &Path, tag: &str) -> Result<(), String> {
-    let status = crate::host::command("docker")
-        .args(variant_build_argv(dir, tag))
-        .status()
-        .map_err(|e| crate::plain::spawn("docker", &e))?;
-    if !status.success() {
-        return Err(format!("docker build exited with {status}"));
+/// Run the build, streaming its output, or keeping it for the error when it
+/// is a [`refresh`] nobody is watching.
+fn run_variant_build(dir: &Path, v: &Variant, quiet: bool) -> Result<(), String> {
+    let mut docker = crate::host::command("docker");
+    docker.args(variant_build_argv(dir, v, quiet));
+    if !quiet {
+        let status = docker
+            .status()
+            .map_err(|e| crate::plain::spawn("docker", &e))?;
+        return if status.success() {
+            Ok(())
+        } else {
+            Err(format!("docker build exited with {status}"))
+        };
     }
-    Ok(())
+    let out = docker
+        .output()
+        .map_err(|e| crate::plain::spawn("docker", &e))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let said = String::from_utf8_lossy(&out.stderr);
+    let tail: Vec<&str> = said.lines().rev().take(12).collect();
+    Err(format!(
+        "docker build exited with {}: {}",
+        out.status,
+        tail.into_iter().rev().collect::<Vec<_>>().join("\n")
+    ))
 }
 
 /// The toolchains a built image records carrying, as `(name, version)`.
@@ -433,26 +486,35 @@ pub fn variants() -> Vec<String> {
         .collect()
 }
 
-/// Variants built before the base image they sit on.
+/// Variants built on a base image other than the one here now.
 ///
-/// A variant is `FROM hura-sandbox:latest`, so rebuilding the base -- which is what
-/// picks up a newer Claude Code -- leaves every variant on the old one. Nothing
-/// about that looks wrong: sessions start, the toolchain works, and the agent is
-/// the version it was months ago. This is the check that says so.
-///
-/// Timestamps compare as strings because docker reports RFC 3339 in UTC, where
-/// lexical and chronological order agree. Anything that cannot be read is
-/// treated as not-stale, for the reason [`is_older`] stays quiet on a version
-/// scheme it does not understand: a `doctor` that nags about what it cannot
-/// establish is one people stop reading.
-pub fn stale_variants() -> Vec<String> {
-    let Some(base) = created(IMAGE) else {
+/// A variant's tag digests the base it was built on, so no session asks for
+/// one of these again: they are what pulling or rebuilding the base leaves
+/// behind, with any from before tags were digests, which say no base at all.
+/// [`refresh`] builds their toolchains again on the new base and removes them,
+/// and `hurad doctor` says they are here until something does.
+pub fn obsolete_variants() -> Vec<String> {
+    let Some(base) = docker_id(IMAGE) else {
         return Vec::new();
     };
     variants()
         .into_iter()
-        .filter(|tag| created(tag).is_some_and(|built| built < base))
+        .filter(|tag| label(tag, toolchain::BASE_LABEL).as_deref() != Some(base.as_str()))
         .collect()
+}
+
+/// The toolchains a variant carries, by name: its label, or for one built
+/// before there was a label, its tag, which was then only the names.
+pub fn carried(tag: &str) -> Vec<String> {
+    let listed =
+        label(tag, toolchain::TOOLCHAINS_LABEL).filter(|l| !l.is_empty() && l != "<no value>");
+    match listed {
+        Some(names) => names.split(',').map(str::to_string).collect(),
+        None => tag
+            .split_once(':')
+            .map(|(_, names)| names.split('-').map(str::to_string).collect())
+            .unwrap_or_default(),
+    }
 }
 
 /// When an image was built, as docker reports it.
@@ -607,40 +669,49 @@ fn label(tag: &str, label: &str) -> Option<String> {
 
 /// What a session needs of its image.
 pub struct Need<'a> {
-    pub chains: &'a [&'static Toolchain],
+    pub chains: &'a [Toolchain],
     /// Whether the session is a chat, whose host the image has to carry.
     pub chat: bool,
     /// Whether the session has an `azure-cli` credential, whose stand-in
     /// `az` the image has to carry.
     pub azure: bool,
-    /// The .NET SDKs its checkout pins; see [`crate::dotnet`].
-    pub pins: &'a [crate::dotnet::Pin],
+    /// The pin files its checkout has for those toolchains; see
+    /// [`crate::pins`].
+    pub pins: &'a [PinFile],
 }
 
-/// Make the image a session needs ready: there, able to run it, carrying the
-/// SDKs its checkout pins, and loaded into the sandbox runtime. Returns whether
-/// anything had to happen.
+/// Make the image a session needs ready: the base there and able to run it,
+/// the variant carrying its toolchains and pins built on that base, and
+/// whichever it runs loaded into the sandbox runtime. Answers the tag to make
+/// its sandbox from.
 ///
 /// A command line or a server thread, never the TUI, because a pull or a build
-/// streams docker's output. The first session wanting a set of toolchains pays
-/// for its image once, and every one after it starts as fast as any other.
-pub fn ensure(need: &Need, registry: Option<&str>) -> Result<bool, String> {
+/// streams docker's output. The first session wanting a set of toolchains with
+/// a set of pins pays for its image once, and every one after it starts as
+/// fast as any other.
+pub fn ensure(need: &Need, registry: Option<&str>) -> Result<String, String> {
     let _held = hold();
-    let tag = toolchain::tag(need.chains);
-    let mut changed = false;
-    if !exists_tag(&tag) {
-        println!("{tag} is not on this machine yet ...");
-        fetch(need, registry)?;
-        changed = true;
-    } else if let Some(older) = lacking(need, &tag) {
-        println!("{tag} predates {older}, replacing it ...");
-        fetch(need, registry)?;
-        changed = true;
+    if !exists() {
+        println!("{IMAGE} is not on this machine yet ...");
+        fetch_base(need, registry)?;
+    } else if let Some(older) = lacking(need, IMAGE) {
+        println!("{IMAGE} predates {older}, replacing it ...");
+        fetch_base(need, registry)?;
     }
-    if need.chains.iter().any(|t| t.name == "dotnet") {
-        changed |= add_pinned_sdks(&tag, need.pins)?;
+    if need.chains.is_empty() {
+        ensure_loaded(IMAGE)?;
+        return Ok(IMAGE.to_string());
     }
-    Ok(ensure_loaded(&tag)? || changed)
+    // A variant inherits the base's labels, and is built on the base as it is
+    // now, so what the base carries is what the variant does.
+    let base = docker_id(IMAGE)
+        .ok_or_else(|| format!("{IMAGE} was made ready, and then was not there"))?;
+    let v = toolchain::variant(need.chains, need.pins, &base);
+    if !exists_tag(&v.tag) {
+        build_variant_image(&v, false)?;
+    }
+    ensure_loaded(&v.tag)?;
+    Ok(v.tag)
 }
 
 /// What `need` asks of an image that the built `tag` is too old to carry, in
@@ -658,27 +729,28 @@ fn lacking(need: &Need, tag: &str) -> Option<&'static str> {
 }
 
 /// [`ensure`] for a session about to be created, which is how both front ends
-/// call it. A worktree needs no image at all, and the pins are read only when
-/// the draft asked for dotnet, from the branch its clone will be on: a pull
-/// request's own, or the base it starts from, as the seeder's clone and switch
-/// do.
+/// call it, answering the tag its sandbox is made from. A worktree needs no
+/// image at all. The pins are read only when a toolchain asked for reads any,
+/// from the branch the clone will be on: a pull request's own, or the base it
+/// starts from, as the seeder's clone and switch do.
 pub fn ensure_session(
     draft: &crate::ops::Draft,
     cfg: &crate::config::Config,
-) -> Result<bool, String> {
+) -> Result<String, String> {
     if draft.worktree {
-        return Ok(false);
+        return Ok(IMAGE.to_string());
     }
-    let pins = if draft.toolchains.iter().any(|t| t.name == "dotnet") {
+    let patterns = toolchain::pin_patterns(&draft.toolchains);
+    let pins = if patterns.is_empty() {
+        Vec::new()
+    } else {
         let roots = crate::repos::roots(cfg.repo_roots.as_deref());
         let branch = if draft.pull.is_some() {
             draft.branch.as_deref()
         } else {
             draft.base.as_deref()
         };
-        crate::dotnet::pins_for(&draft.repo, branch, &roots)
-    } else {
-        Vec::new()
+        crate::pins::read(&draft.repo, branch, &roots, &patterns)
     };
     let azure = draft.providers.iter().any(|name| {
         cfg.credential(name)
@@ -693,30 +765,21 @@ pub fn ensure_session(
     ensure(&need, cfg.image_registry())
 }
 
-/// Come by the image `need` names: pulled when there is a registry and the
-/// pull works, built here otherwise.
-fn fetch(need: &Need, registry: Option<&str>) -> Result<(), String> {
-    let tag = toolchain::tag(need.chains);
+/// Come by the base image: pulled when there is a registry, the pull works and
+/// what it brings is new enough for `need`, built here otherwise.
+fn fetch_base(need: &Need, registry: Option<&str>) -> Result<(), String> {
     if let Some(registry) = registry {
-        match pull_image(&tag, registry) {
-            Ok(()) => match lacking(need, &tag) {
+        match pull_image(IMAGE, registry) {
+            Ok(()) => match lacking(need, IMAGE) {
                 None => return Ok(()),
                 Some(older) => {
-                    eprintln!("hura: the published {tag} predates {older}; building it here")
+                    eprintln!("hura: the published {IMAGE} predates {older}; building it here")
                 }
             },
-            Err(e) => eprintln!("hura: {e}; building {tag} here instead"),
+            Err(e) => eprintln!("hura: {e}; building {IMAGE} here instead"),
         }
     }
-    if need.chains.is_empty() {
-        return build_base();
-    }
-    // A variant inherits the base's labels, so a base too old for the session
-    // is rebuilt before the variant is.
-    if !exists() || lacking(need, IMAGE).is_some() {
-        build_base()?;
-    }
-    build_variant_image(need.chains)
+    build_base()
 }
 
 /// A tag's published name: the same label, under the registry.
@@ -728,9 +791,9 @@ fn published(tag: &str, registry: &str) -> String {
 /// Pull a tag's published build and give it the local name.
 ///
 /// Docker picks the platform this machine runs. Only the local name is kept
-/// afterwards: [`variants`] lists `hura-sandbox` tags, and a second name for
-/// one image is a second line in `docker image ls` with nothing to add. The
-/// layers stay either way, so the next pull fetches only what changed.
+/// afterwards: a second name for one image is a second line in `docker image
+/// ls` with nothing to add. The layers stay either way, so the next pull
+/// fetches only what changed.
 fn pull_image(tag: &str, registry: &str) -> Result<(), String> {
     let remote = published(tag, registry);
     println!("pulling {remote} ...");
@@ -758,56 +821,12 @@ fn pull_image(tag: &str, registry: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Pull the published image carrying `chains` and load it: `hurad image pull`.
-///
-/// A pull replaces the tag, so a dotnet variant loses any SDK a checkout's
-/// pin added to it, and the next session needing one adds it back.
-pub fn pull(chains: &[&'static Toolchain], registry: &str) -> Result<(), String> {
-    let tag = toolchain::tag(chains);
-    pull_image(&tag, registry)?;
-    load(&tag)
-}
-
-/// Add the SDKs a checkout pins to `tag`, as one more layer, when the ones it
-/// carries do not meet them. Returns whether it had to.
-///
-/// What the image carries is read from its manifest, which costs a container
-/// start, so only a dotnet session whose checkout pins something pays for it.
-fn add_pinned_sdks(tag: &str, pins: &[crate::dotnet::Pin]) -> Result<bool, String> {
-    if pins.is_empty() {
-        return Ok(false);
-    }
-    let installed: Vec<String> = toolchains_in(tag)
-        .into_iter()
-        .filter(|(name, _)| name == "dotnet")
-        .map(|(_, version)| version)
-        .collect();
-    let missing = crate::dotnet::missing(pins, &installed);
-    if missing.is_empty() {
-        return Ok(false);
-    }
-    println!(
-        "adding .NET SDK {} to {tag}, pinned by the checkout's global.json ...",
-        missing.join(", ")
-    );
-    add_sdks(tag, &missing).map(|()| true)
-}
-
-/// Add these .NET SDKs to `tag`, as one more layer on it.
-fn add_sdks(tag: &str, versions: &[String]) -> Result<(), String> {
-    let dir = temp_context(
-        "pins",
-        vec![
-            ("Dockerfile", crate::dotnet::layer(tag, versions)),
-            (
-                toolchain::DOTNET_SDK_SCRIPT,
-                toolchain::DOTNET_SDK.to_string(),
-            ),
-        ],
-    )?;
-    let result = run_variant_build(&dir, tag);
-    let _ = fs::remove_dir_all(&dir);
-    result
+/// Pull the published base image and load it: `hurad image pull`. Only the
+/// base is published; the variants on it are built here, by the first session
+/// wanting each or by [`refresh`].
+pub fn pull(registry: &str) -> Result<(), String> {
+    pull_image(IMAGE, registry)?;
+    load(IMAGE)
 }
 
 /// One image change at a time in this process: a session's image made ready
@@ -828,38 +847,77 @@ fn hold() -> MutexGuard<'static, ()> {
 pub struct Refreshed {
     /// The tags replaced by a newer published build.
     pub replaced: Vec<String>,
-    /// The tags that could not be looked at, and why. Each stays as it was.
+    /// The variants built again on the new base, so the next session wanting
+    /// the same toolchains does not wait for them.
+    pub rebuilt: Vec<String>,
+    /// The variants removed for being built on an earlier base.
+    pub removed: Vec<String>,
+    /// The tags that could not be looked at or built, and why.
     pub failed: Vec<(String, String)>,
     /// What removing the builds nothing uses any more freed, as docker says
     /// it, when it freed anything.
     pub freed: Option<String>,
 }
 
-/// Bring every image on this machine up to its published build, and remove
-/// the builds replaced, now or before, that nothing uses.
+/// Bring the base image up to its published build, build the variants on
+/// this machine again on it, and remove what that leaves behind.
 ///
-/// What `hurad serve` runs every few hours while `auto_update` is on: the
-/// images are rebuilt every night, with the newest Claude Code, Agent SDK and
-/// toolchains, and one pulled once used to stay as it arrived for good. Only
-/// the images already here are pulled again: one never used is not fetched
-/// for nothing.
+/// What `hurad serve` runs every few hours while `auto_update` is on: the base
+/// is rebuilt every night, with the newest Claude Code and Agent SDK, and one
+/// pulled once used to stay as it arrived for good. It is pulled only when it
+/// is here already, so one never used is not fetched for nothing, and not at
+/// all without a registry; the rest happens either way, since a base built
+/// here by `hurad image build` leaves its variants behind just the same.
 ///
-/// Each pull happens outside the lock [`ensure`] takes, since it can be a
-/// download of a gigabyte or more and a session being created should not wait
-/// behind it; only putting the new build in place holds it.
-pub fn refresh(registry: &str) -> Refreshed {
+/// A variant is built again for its toolchains as a checkout pinning nothing
+/// would have it, which is most of what a session wanting them needs: one with
+/// pins of its own builds only the layers after them. The toolchains move
+/// with it, since every install resolves its newest release afresh on a new
+/// base. Quietly, and outside the lock [`ensure`] takes, since a build is
+/// minutes and a session being created should not wait behind it; only
+/// loading it and removing the old ones hold the lock.
+pub fn refresh(registry: Option<&str>) -> Refreshed {
     let mut done = Refreshed::default();
-    let mut tags = Vec::new();
-    if exists() {
-        tags.push(IMAGE.to_string());
-    }
-    tags.extend(variants());
-    for tag in tags {
-        match refresh_tag(&tag, registry) {
-            Ok(true) => done.replaced.push(tag),
+    if let Some(registry) = registry
+        && exists()
+    {
+        match refresh_tag(IMAGE, registry) {
+            Ok(true) => done.replaced.push(IMAGE.to_string()),
             Ok(false) => {}
-            Err(e) => done.failed.push((tag, e)),
+            Err(e) => done.failed.push((IMAGE.to_string(), e)),
         }
+    }
+    let mut sets: Vec<Vec<String>> = Vec::new();
+    for tag in obsolete_variants() {
+        let names = carried(&tag);
+        if !names.is_empty() && !sets.contains(&names) {
+            sets.push(names);
+        }
+    }
+    if let Some(base) = docker_id(IMAGE) {
+        for names in sets {
+            // A toolchain since removed, renamed or broken has nothing to be
+            // built from, and the next session asking for it says why.
+            let Ok(chains) = toolchain::resolve(&names) else {
+                continue;
+            };
+            let v = toolchain::variant(&chains, &[], &base);
+            if exists_tag(&v.tag) {
+                continue;
+            }
+            let built = build_variant_image(&v, true).and_then(|()| {
+                let _held = hold();
+                load(&v.tag)
+            });
+            match built {
+                Ok(()) => done.rebuilt.push(v.tag),
+                Err(e) => done.failed.push((v.tag, e)),
+            }
+        }
+    }
+    {
+        let _held = hold();
+        done.removed = remove_obsolete();
     }
     done.freed = remove_unused();
     done
@@ -906,9 +964,8 @@ fn replace(tag: &str, fresh: &str) -> Result<bool, String> {
         // The same build, which the runtime may still have lost.
         return ensure_loaded(tag).map(|_| false);
     }
-    // Built here since the published one was: by `hurad image build`, from a
-    // checkout being worked on, or with a checkout's pinned SDKs added. Left
-    // until a newer one is published.
+    // Built here since the published one was, by `hurad image build` from a
+    // checkout being worked on. Left until a newer one is published.
     if !newer(created(fresh).as_deref(), created(tag).as_deref()) {
         return Ok(false);
     }
@@ -917,37 +974,12 @@ fn replace(tag: &str, fresh: &str) -> Result<bool, String> {
             "the published build is older than this one about {what}; kept this one"
         ));
     }
-    // The SDKs checkouts pinned, which the new build does not carry: added
-    // back now, rather than by the next session that needs them, which would
-    // wait for the download every time the image was replaced.
-    let carried: Vec<String> = if carries_dotnet(tag) {
-        let had = pinned_sdks(&toolchains_in(&old));
-        let has: Vec<String> = toolchains_in(fresh)
-            .into_iter()
-            .filter(|(name, _)| name == "dotnet")
-            .map(|(_, version)| version)
-            .collect();
-        had.into_iter()
-            .filter(|v| !has.contains(v) && crate::dotnet::valid(v))
-            .collect()
-    } else {
-        Vec::new()
-    };
     let tagged = crate::host::command("docker")
         .args(["tag", fresh, tag])
         .status()
         .map_err(|e| crate::plain::spawn("docker", &e))?;
     if !tagged.success() {
         return Err(format!("docker tag {fresh} {tag} exited with {tagged}"));
-    }
-    if !carried.is_empty() {
-        println!(
-            "adding .NET SDK {} back to {tag}, as checkouts pinned them ...",
-            carried.join(", ")
-        );
-        if let Err(e) = add_sdks(tag, &carried) {
-            eprintln!("hura: {tag}: the pinned SDKs were not added back: {e}");
-        }
     }
     load(tag)?;
     Ok(true)
@@ -977,22 +1009,29 @@ fn step_back(fresh: &str, tag: &str) -> Option<&'static str> {
     }
 }
 
-/// Whether a tag is one of the variants with the .NET SDK in it.
-fn carries_dotnet(tag: &str) -> bool {
-    tag.split_once(':')
-        .is_some_and(|(_, label)| label.split('-').any(|t| t == "dotnet"))
-}
-
-/// The SDKs a manifest says were added for checkouts' pins. The dotnet layer
-/// installs one SDK and writes its line first; every `dotnet` line after it
-/// was written by a layer [`add_sdks`] put on top.
-fn pinned_sdks(manifest: &[(String, String)]) -> Vec<String> {
-    manifest
-        .iter()
-        .filter(|(name, _)| name == "dotnet")
-        .skip(1)
-        .map(|(_, version)| version.clone())
-        .collect()
+/// Remove the variants built on an earlier base, from Docker and from the
+/// sandbox runtime, with the lock held. Answers which went.
+///
+/// No session asks for one again (see [`obsolete_variants`]), and both stores
+/// would otherwise keep every one: a digest tag is never loaded over. A
+/// sandbox made from one keeps the runtime's own `sandbox-kit-assembled`
+/// template of it, so removing the tag takes nothing from a session.
+fn remove_obsolete() -> Vec<String> {
+    let runtime = sbx_client::CliClient::new();
+    let mut removed = Vec::new();
+    for tag in obsolete_variants() {
+        let _ = runtime.remove_template(&tag);
+        let gone = crate::host::command("docker")
+            .args(["image", "rm", &tag])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if gone {
+            removed.push(tag);
+        }
+    }
+    removed
 }
 
 /// Remove every build of a hura image that has lost its name and that no
@@ -1069,26 +1108,6 @@ mod tests {
                 "Dockerfile copies `{source}`, which the build context does not provide"
             );
         }
-    }
-
-    /// A pin's SDK is every `dotnet` line after the variant's own, which is
-    /// what a refresh adds back; the variant's own is the new build's to say.
-    #[test]
-    fn the_pinned_sdks_are_the_dotnet_lines_after_the_first() {
-        let line = |n: &str, v: &str| (n.to_string(), v.to_string());
-        let manifest = [
-            line("dotnet", "11.0.100"),
-            line("node", "26.13.1"),
-            line("dotnet", "10.0.404"),
-            line("dotnet", "8.0.415"),
-        ];
-        assert_eq!(pinned_sdks(&manifest), ["10.0.404", "8.0.415"]);
-        assert!(pinned_sdks(&manifest[..2]).is_empty());
-        assert!(pinned_sdks(&[]).is_empty());
-        assert!(carries_dotnet("hura-sandbox:dotnet-node"));
-        assert!(carries_dotnet("hura-sandbox:node-dotnet"));
-        assert!(!carries_dotnet("hura-sandbox:node"));
-        assert!(!carries_dotnet(IMAGE));
     }
 
     /// Only a build made after the one here replaces it, so one made here
@@ -1324,35 +1343,55 @@ mod tests {
         assert_eq!(argv.last().unwrap(), "/tmp/ctx");
     }
 
-    /// A variant is built from a generated Dockerfile and no other context, and
-    /// it must be tagged with the toolchains rather than over the base image --
-    /// a variant built as `hura-sandbox:latest` would replace the thing it is
-    /// layered on.
+    /// A variant is built from a generated Dockerfile and the files beside its
+    /// definitions, and it must be tagged with its own digest rather than over
+    /// the base image -- a variant built as `hura-sandbox:latest` would replace
+    /// the thing it is layered on.
     #[test]
     fn a_variant_builds_from_its_own_context_under_its_own_tag() {
-        let chains = toolchain::resolve(&["rust".to_string()]).expect("rust");
-        let dir = write_variant_context(&chains).expect("write context");
+        let chains = toolchain::resolve(&["dotnet".to_string()]).expect("dotnet");
+        let v = toolchain::variant(
+            &chains,
+            &[PinFile {
+                path: "src/global.json".into(),
+                content: b"{}".to_vec(),
+            }],
+            "sha256:base",
+        );
+        let dir = temp_context("variant", &v.files, &v.dirs).expect("write context");
         let written = fs::read_to_string(dir.join("Dockerfile")).expect("Dockerfile");
         assert_eq!(written, toolchain::dockerfile(&chains));
-        assert_eq!(
-            fs::read_dir(&dir).unwrap().count(),
-            1,
-            "a rust variant needs nothing to COPY"
+        assert!(dir.join("dotnet/dotnet-sdk").is_file(), "its installer");
+        assert!(
+            dir.join("dotnet/pins/src/global.json").is_file(),
+            "its pins"
         );
         fs::remove_dir_all(&dir).expect("cleanup");
 
-        // The dotnet layer copies its installer in, so it has to be there.
-        let dotnet = toolchain::resolve(&["dotnet".to_string()]).expect("dotnet");
-        let dir = write_variant_context(&dotnet).expect("write context");
-        assert!(dir.join(toolchain::DOTNET_SDK_SCRIPT).is_file());
+        // A toolchain whose checkout pins nothing still has the directory its
+        // install copies.
+        let rust = toolchain::resolve(&["rust".to_string()]).expect("rust");
+        let v = toolchain::variant(&rust, &[], "sha256:base");
+        let dir = temp_context("variant", &v.files, &v.dirs).expect("write context");
+        assert!(dir.join("rust/pins").is_dir());
         fs::remove_dir_all(&dir).expect("cleanup");
 
-        let argv = variant_build_argv(Path::new("/tmp/ctx"), "hura-sandbox:rust");
-        assert_eq!(argv, ["build", "-t", "hura-sandbox:rust", "/tmp/ctx"]);
-        assert_ne!(
-            argv[2], IMAGE,
-            "a variant must not overwrite the base image"
+        let argv = variant_build_argv(Path::new("/tmp/ctx"), &v, false);
+        assert_eq!(argv.last().unwrap(), "/tmp/ctx");
+        assert!(
+            argv.windows(2).any(|w| w[0] == "-t" && w[1] == v.tag),
+            "{argv:?}"
         );
+        assert!(
+            argv.contains(&"hura.toolchains=rust".to_string()),
+            "{argv:?}"
+        );
+        assert!(
+            argv.contains(&"hura.base=sha256:base".to_string()),
+            "{argv:?}"
+        );
+        assert_ne!(v.tag, IMAGE, "a variant must not overwrite the base image");
+        assert!(variant_build_argv(Path::new("/x"), &v, true).contains(&"--quiet".to_string()));
     }
 
     /// `variants` lists the toolchain images and not the base, since the base is

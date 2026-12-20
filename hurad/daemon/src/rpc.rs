@@ -700,14 +700,15 @@ pub fn start(draft: &ops::Draft, cfg: &config::Config) {
     // the list saw nothing at all for them. Not inside `ops` itself because
     // each is a side effect on the host with output of its own.
     let mut prepare = || {
-        image::ensure_session(draft, cfg).map_err(|e| format!("could not build the image: {e}"))?;
+        let image = image::ensure_session(draft, cfg)
+            .map_err(|e| format!("could not build the image: {e}"))?;
         // A server that will not start is a warning. The session is still
         // worth having, and the agent will report the tool as unreachable,
         // which the events pane explains.
         for warning in hura_core::mcp::ensure(cfg.mcp()) {
             eprintln!("hurad: {}: {warning}", draft.name);
         }
-        Ok(())
+        Ok(image)
     };
     // Progress is dropped rather than reported: the steps map onto states
     // the record already carries, and a channel per create would be a second

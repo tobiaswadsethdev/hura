@@ -489,6 +489,10 @@ pub(crate) mod testing {
         fn load_template(&self, _: &Path) -> SbxResult<()> {
             unreachable!("no sandboxes in a script test")
         }
+
+        fn remove_template(&self, _: &str) -> SbxResult<()> {
+            unreachable!("no sandboxes in a script test")
+        }
     }
 }
 

@@ -396,13 +396,14 @@ fn policy_choices_with(configured: &str, user: &[policy::UserTemplate]) -> Vec<P
     out
 }
 
-/// Every toolchain there is.
+/// Every toolchain there is: the shipped ones and the server's own.
 pub fn toolchain_choices() -> Vec<ToolchainChoice> {
-    toolchain::TOOLCHAINS
-        .iter()
+    toolchain::catalog()
+        .toolchains
+        .into_iter()
         .map(|t| ToolchainChoice {
-            name: t.name.to_string(),
-            summary: t.summary.to_string(),
+            name: t.name,
+            summary: t.summary,
         })
         .collect()
 }
@@ -552,7 +553,7 @@ pub fn preselect_providers(
 /// A session a client is asking for.
 ///
 /// The wire twin of [`Draft`], and deliberately not [`Draft`] itself: a draft
-/// carries resolved `&'static Toolchain`s and the config file's skills and MCP
+/// carries resolved [`Toolchain`]s and the config file's skills and MCP
 /// servers, and none of those are a client's to send. Skills and MCP in
 /// particular are read from the *server's* config when this is turned into a
 /// draft, so a client cannot attach a tool by asking for one.
@@ -850,6 +851,7 @@ impl NewSession {
             // away.
             skills: with_library(cfg.skills()),
             toolchains: toolchain::resolve(&self.toolchains).map_err(|e| e.to_string())?,
+            image: None,
             start: self.start,
             interface: self.interface.unwrap_or_else(|| cfg.interface()),
             worktree: self.worktree,
@@ -922,7 +924,12 @@ pub struct Draft {
     /// fact about the repository, and a session that does not need the .NET SDK
     /// should not be carrying it. Resolved before it reaches here, so an unknown
     /// name fails against a command line rather than against docker.
-    pub toolchains: Vec<&'static Toolchain>,
+    pub toolchains: Vec<Toolchain>,
+    /// The image the sandbox is made from: what [`create`]'s `prepare`
+    /// answers, which is the first moment it is known, since a variant's tag
+    /// digests the base it is built on and the pins its checkout has. `None`
+    /// before then, and for a worktree, which has no image.
+    pub image: Option<String>,
     /// Whether to start the agent once the clone is done.
     pub start: bool,
     /// Whether that agent is a terminal or a chat.
@@ -1017,11 +1024,12 @@ pub struct Created {
 /// takes; an error from it fails the session as any later step would. The
 /// command line, which shows the build in its terminal and would rather not
 /// leave a record to remove when it fails, builds before calling this instead
-/// and hands in nothing to do. See the doc comment on [`crate::image::ensure`].
+/// and hands in only the tag it built. Either way `prepare` answers the image
+/// the sandbox is made from. See the doc comment on [`crate::image::ensure`].
 pub fn create(
     backends: &Backends,
     draft: &Draft,
-    prepare: &mut dyn FnMut() -> Result<(), String>,
+    prepare: &mut dyn FnMut() -> Result<String, String>,
     progress: &mut dyn FnMut(Step),
 ) -> Result<Created, String> {
     let mut warnings = Vec::new();
@@ -1108,13 +1116,17 @@ pub fn create(
 
     // What the caller makes ready on this machine first: the image, and the
     // managed MCP containers. After the record, because the first time a set of
-    // toolchains is used this is the longest step of the lot (a minute to add a
-    // pinned .NET SDK, and more to load the result into the runtime), and a
-    // session missing from the list for all of it looked like a request that
-    // had been lost.
-    if let Err(e) = prepare() {
-        return Err(fail(s, e, &mut warnings));
-    }
+    // toolchains is used this is the longest step of the lot (minutes to build
+    // its image, and more to load the result into the runtime), and a session
+    // missing from the list for all of it looked like a request that had been
+    // lost.
+    let draft = &match prepare() {
+        Ok(image) => Draft {
+            image: Some(image),
+            ..draft.clone()
+        },
+        Err(e) => return Err(fail(s, e, &mut warnings)),
+    };
 
     progress(Step::Place);
     // Each failure is recorded, reason and all, before being returned. A
@@ -3513,7 +3525,10 @@ mod tests {
     /// cannot use to start writing one.
     #[test]
     fn every_toolchain_is_offered() {
-        assert_eq!(toolchain_choices().len(), toolchain::TOOLCHAINS.len());
+        assert_eq!(
+            toolchain_choices().len(),
+            toolchain::catalog().toolchains.len()
+        );
     }
 
     /// A review is one paste, not one submission per line. `paste-buffer -p`

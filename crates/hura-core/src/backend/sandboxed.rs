@@ -425,10 +425,13 @@ impl Backend for Sandboxed {
         self.client.create(&CreateOpts {
             name: session.sandbox.clone(),
             // The base image for a session with no toolchain, and the variant
-            // carrying exactly the ones asked for otherwise. Not built here, for
-            // the reason the base image is not: see `ops::create` on docker's
-            // output.
-            template: toolchain::tag(&draft.toolchains),
+            // carrying exactly the ones asked for otherwise, as `ops::create`
+            // was told it by whoever made it ready. Not built here, for the
+            // reason the base image is not: see `ops::create` on docker's output.
+            template: draft
+                .image
+                .clone()
+                .unwrap_or_else(|| crate::session::IMAGE.to_string()),
             cpus: self.settings.cpus,
             memory: self.settings.memory.clone(),
             env: chosen
@@ -850,6 +853,10 @@ mod tests {
         fn load_template(&self, _: &std::path::Path) -> SbxResult<()> {
             unreachable!()
         }
+
+        fn remove_template(&self, _: &str) -> SbxResult<()> {
+            unreachable!()
+        }
     }
 
     fn backend(settings: Settings) -> (Sandboxed, Rc<Fake>) {
@@ -876,6 +883,7 @@ mod tests {
             skills: Vec::new(),
             mcp: Vec::new(),
             toolchains: Vec::new(),
+            image: None,
             start: false,
             interface: crate::chat::Interface::Terminal,
             worktree: false,

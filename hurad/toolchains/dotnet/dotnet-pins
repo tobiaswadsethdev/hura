@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+# dotnet-pins: the .NET SDKs a checkout pins that the installed ones do not meet.
+#
+#   dotnet-pins PINS_DIR [INSTALLED_SDK...]
+#
+# Prints the exact SDK versions to install, one per line, oldest first, and
+# nothing when every pin is already met. PINS_DIR holds the checkout's
+# global.json files at their paths in it, which hura copies into the build.
+#
+# A `global.json` names the SDK a repository builds with, and its `rollForward`
+# says how far from that version the `dotnet` host may go to find one.
+# `disable` goes nowhere: the exact version is the only one that will do, and a
+# repository pinned that way fails every command, `dotnet --version` included,
+# on an image whose SDK is one patch newer. A pin with the default
+# (`latestPatch`) of 10.0.400 is met by 10.0.403 and adds nothing.
+#
+# The files come from a repository, so whatever they say is checked to be a
+# version before it is printed: it reaches a shell command line next.
+import json
+import os
+import re
+import sys
+
+# How far from its version each `rollForward` lets the host go. The `latest*`
+# policies and their plain namesakes pick differently among the SDKs installed,
+# but accept the same ones, and which ones are acceptable is the only question
+# asked here. A value this does not know is taken as `disable`, since the exact
+# version satisfies every policy there is.
+ROLL_FORWARD = {
+    None: "patch",
+    "patch": "patch",
+    "latestpatch": "patch",
+    "feature": "feature",
+    "latestfeature": "feature",
+    "minor": "minor",
+    "latestminor": "minor",
+    "major": "major",
+    "latestmajor": "major",
+}
+
+VERSION = re.compile(r"^\d+\.\d+\.\d+(-[A-Za-z0-9.-]+)?$")
+
+
+def strip_comments(text):
+    """`//` and `/* */` comments removed, since the `dotnet` host accepts them
+    in a global.json and a JSON parser does not. Strings are left alone, so a
+    URL in one survives."""
+    out = []
+    i, n = 0, len(text)
+    in_string = False
+    while i < n:
+        c = text[i]
+        if in_string:
+            out.append(c)
+            if c == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 1
+            elif c == '"':
+                in_string = False
+        elif c == '"':
+            in_string = True
+            out.append(c)
+        elif text.startswith("//", i):
+            end = text.find("\n", i)
+            i = n if end < 0 else end
+            continue
+        elif text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            i = n if end < 0 else end + 2
+            out.append(" ")
+            continue
+        else:
+            out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def parse(text):
+    """One global.json's pin, as (version, roll_forward), or None when it pins
+    nothing or what it pins is not a version."""
+    try:
+        sdk = json.loads(strip_comments(text)).get("sdk")
+        version = sdk.get("version").strip()
+    except (ValueError, AttributeError):
+        return None
+    if not VERSION.match(version):
+        return None
+    roll = sdk.get("rollForward")
+    roll = roll.lower() if isinstance(roll, str) else None
+    return version, ROLL_FORWARD.get(roll, "disable")
+
+
+def numbers(version):
+    """(major, minor, feature band and patch), or None for a prerelease, which
+    only an exact pin can ask for."""
+    parts = version.split(".")
+    if len(parts) != 3 or not all(p.isdigit() for p in parts):
+        return None
+    return tuple(int(p) for p in parts)
+
+
+def satisfied_by(pin, installed):
+    version, roll = pin
+    if version in installed:
+        return True
+    want = numbers(version)
+    if want is None:
+        return False
+    for have in filter(None, map(numbers, installed)):
+        if have <= want:
+            continue
+        # The feature band is the hundreds of the third number.
+        if roll == "patch" and have[:2] == want[:2] and have[2] // 100 == want[2] // 100:
+            return True
+        if roll == "feature" and have[:2] == want[:2]:
+            return True
+        if roll == "minor" and have[0] == want[0]:
+            return True
+        if roll == "major":
+            return True
+    return False
+
+
+def missing(pins, installed):
+    """The SDKs to install so every pin is met. Exact pins first, because an SDK
+    installed for one of those may meet a looser pin as well, and installing
+    the looser pin's own version beside it would be an SDK nothing needs."""
+    have = list(installed)
+    add = []
+    for pin in sorted(pins, key=lambda p: p[1] != "disable"):
+        if not satisfied_by(pin, have):
+            have.append(pin[0])
+            add.append(pin[0])
+    return sorted(set(add))
+
+
+def pins_in(root):
+    found = []
+    for dirpath, _, files in sorted(os.walk(root)):
+        if "global.json" in files:
+            with open(os.path.join(dirpath, "global.json"), encoding="utf-8", errors="replace") as f:
+                pin = parse(f.read())
+            if pin and pin not in found:
+                found.append(pin)
+    return found
+
+
+def main(argv):
+    if len(argv) < 2:
+        print("usage: dotnet-pins PINS_DIR [INSTALLED_SDK...]", file=sys.stderr)
+        return 2
+    for version in missing(pins_in(argv[1]), argv[2:]):
+        print(version)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
