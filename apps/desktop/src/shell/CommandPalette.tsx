@@ -5,12 +5,19 @@
 // groups (worktrees, projects, tickets and pull requests, things to do), the
 // arrows move through it, Enter does the one lit, and Esc puts it away.
 //
+// A first character narrows it to one kind: `>` things to do, `@` worktrees,
+// `#` tickets and pull requests, `+` something new. What `App` can make of
+// the words themselves -- a ticket's key, a pull request's number, a link, a
+// prompt for a new worktree -- comes from `lookup`, asked as they are typed,
+// and leads the list.
+//
 // The items are `App`'s to build, since it holds what they act on; this only
 // finds and draws them.
 
 import { type ComponentType, useEffect, useMemo, useRef, useState } from "react";
 
 import { Find } from "../icons";
+import { MAC } from "../keys";
 import { cn } from "../lib/cn";
 
 export type PaletteItem = {
@@ -29,7 +36,28 @@ export type PaletteItem = {
   /// A shortcut to show at the end.
   keys?: string;
   run: () => void;
+  /// A second thing it does, on Command+Enter (Ctrl+Enter elsewhere): a
+  /// ticket's or a pull request's worktree, started from it.
+  alt?: { label: string; run: () => void };
 };
+
+/// The first characters that narrow the list to one kind, and the groups each
+/// keeps.
+export const SCOPES = {
+  ">": { label: "Things to do", groups: ["Do"] },
+  "@": { label: "Worktrees", groups: ["Worktrees"] },
+  "#": { label: "Tickets and pull requests", groups: ["Open", "Tickets and Pull Requests"] },
+  "+": { label: "Something new", groups: ["New", "Projects"] },
+} as const;
+
+export type Scope = keyof typeof SCOPES;
+
+/// The scope `query` is in, if any, and the words after it.
+export function scoped(query: string): { scope: Scope | null; words: string } {
+  const first = query[0] as Scope | undefined;
+  if (first && first in SCOPES) return { scope: first, words: query.slice(1).trim() };
+  return { scope: null, words: query.trim() };
+}
 
 /// A state's colour, as Tailwind's theme names it.
 const TONE = {
@@ -54,37 +82,61 @@ function score(item: PaletteItem, q: string): number | null {
   return i === q.length ? 4 : null;
 }
 
-export function CommandPalette({ items, onClose }: { items: PaletteItem[]; onClose: () => void }) {
-  const [query, setQuery] = useState("");
+export function CommandPalette({
+  items,
+  lookup,
+  initial = "",
+  onClose,
+}: {
+  items: PaletteItem[];
+  /// What the words typed open or start, beyond the list: shown first, as
+  /// they are, unfiltered.
+  lookup?: (query: string) => PaletteItem[];
+  /// What is typed when it opens: a scope's character, from its shortcut.
+  initial?: string;
+  onClose: () => void;
+}) {
+  const [query, setQuery] = useState(initial);
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => input.current?.focus(), []);
 
-  // Best first within each group, the groups in the order they were given.
+  // What the words open first, then the best of the rest within each group,
+  // the groups in the order they were given.
+  const { scope, words } = scoped(query);
+  const found = useMemo(() => lookup?.(query) ?? [], [lookup, query]);
   const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const groups = [...new Set(items.map((i) => i.group))];
-    return groups.flatMap((g) =>
-      items
-        .filter((i) => i.group === g)
+    const q = words.toLowerCase();
+    const keep = scope ? (SCOPES[scope].groups as readonly string[]) : null;
+    const listed = items.filter((i) => !keep || keep.includes(i.group));
+    const groups = [...new Set(listed.map((i) => i.group))];
+    return [
+      ...found,
+      ...groups.flatMap((g) =>
+        listed
+          .filter((i) => i.group === g)
         .map((i) => ({ i, s: score(i, q) }))
         .filter((x): x is { i: PaletteItem; s: number } => x.s !== null)
         .sort((a, b) => a.s - b.s)
-        .slice(0, q ? 8 : 6)
-        .map((x) => x.i),
-    );
-  }, [items, query]);
+          // A scope has the room to list all of its kind.
+          .slice(0, scope ? 50 : q ? 8 : 6)
+          .map((x) => x.i),
+      ),
+    ];
+  }, [items, found, scope, words]);
   useEffect(() => setActive(0), [query]);
   useEffect(() => {
     list.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });
   }, [active]);
 
-  const run = (item: PaletteItem | undefined) => {
-    if (!item) return;
+  const run = (item: PaletteItem | undefined, alt = false) => {
+    if (!item || (alt && !item.alt)) return;
     onClose();
-    item.run();
+    if (alt) item.alt?.run();
+    else item.run();
   };
+  const lit = shown[active];
 
   return (
     <div
@@ -102,7 +154,11 @@ export function CommandPalette({ items, onClose }: { items: PaletteItem[]; onClo
           <input
             ref={input}
             className="h-full min-w-0 flex-1 bg-transparent text-[15px] text-foreground outline-none placeholder:text-muted-foreground"
-            placeholder="Go to a worktree, a ticket, or do something…"
+            placeholder={
+              scope
+                ? `${SCOPES[scope].label}…`
+                : "Go to a worktree, open a ticket by key or link, or do something…"
+            }
             aria-label="Search"
             spellCheck={false}
             value={query}
@@ -114,16 +170,37 @@ export function CommandPalette({ items, onClose }: { items: PaletteItem[]; onClo
                 if (n) setActive((a) => (a + (e.key === "ArrowDown" ? 1 : -1) + n) % n);
               } else if (e.key === "Enter") {
                 e.preventDefault();
-                run(shown[active]);
+                run(lit, MAC ? e.metaKey : e.ctrlKey);
               } else if (e.key === "Escape") {
                 e.preventDefault();
                 onClose();
+              } else if (e.key === "Backspace" && scope && query.length === 1) {
+                // Out of the scope, back to everything.
+                e.preventDefault();
+                setQuery("");
               }
             }}
           />
         </label>
         <div ref={list} className="min-h-0 flex-1 overflow-y-auto p-1.5 [&::-webkit-scrollbar-track]:my-3" role="listbox" aria-label="Results">
           {shown.length === 0 && <p className="px-3 py-6 text-center text-muted-foreground">Nothing fits that.</p>}
+          {!query && (
+            <p className="px-2.5 pt-2 pb-1 text-xs text-muted-foreground">
+              {(Object.keys(SCOPES) as Scope[]).map((s) => (
+                <button
+                  key={s}
+                  className="mr-3 cursor-pointer hover:text-foreground"
+                  onClick={() => {
+                    setQuery(s);
+                    input.current?.focus();
+                  }}
+                >
+                  <Key>{s}</Key>
+                  {SCOPES[s].label.toLowerCase()}
+                </button>
+              ))}
+            </p>
+          )}
           {shown.map((item, index) => (
             <div key={item.id}>
               {(index === 0 || shown[index - 1].group !== item.group) && (
@@ -176,6 +253,11 @@ export function CommandPalette({ items, onClose }: { items: PaletteItem[]; onClo
         <div className="flex h-9 shrink-0 items-center gap-4 border-t border-border px-4 text-xs text-muted-foreground">
           <span><Key>↑↓</Key> move</span>
           <span><Key>↵</Key> open</span>
+          {lit?.alt && (
+            <span>
+              <Key>{MAC ? "⌘↵" : "Ctrl+↵"}</Key> {lit.alt.label.toLowerCase()}
+            </span>
+          )}
           <span><Key>esc</Key> close</span>
         </div>
       </div>

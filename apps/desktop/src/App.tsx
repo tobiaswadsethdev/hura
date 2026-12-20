@@ -52,7 +52,7 @@ import {
   Tracker,
   Working,
 } from "./icons";
-import { CommandPalette, type PaletteItem } from "./shell/CommandPalette";
+import { CommandPalette, type PaletteItem, scoped } from "./shell/CommandPalette";
 import { FindBar } from "./Find";
 import { useTriage } from "./triage";
 import { useGroups } from "./groups";
@@ -60,7 +60,7 @@ import { hasLocal, migrateLocal } from "./migrateLocal";
 import { noteServerOffset } from "./repeats";
 import { type Script, useScripts } from "./scripts";
 import { pullName } from "./inboxNotify";
-import { InboxBar, pullProjects, pullSession, reviewOf, samePull, sessionPull, statusTone, ticketSession } from "./Inbox";
+import { bare, InboxBar, pullProjects, pullSession, reviewOf, samePull, sessionPull, statusTone, ticketSession } from "./Inbox";
 import { IntegrationsScreen } from "./Integrations";
 import { ServersScreen } from "./Connect";
 import type { ConfiguredTracker } from "./gen/ConfiguredTracker";
@@ -72,7 +72,7 @@ import type { PullRequest } from "./gen/PullRequest";
 import type { Task } from "./gen/Task";
 import type { Poll } from "./gen/Poll";
 import { onSessions, reset as resetNotifications } from "./notify";
-import { openLinksWith } from "./open";
+import { openLink as follow, openLinksWith } from "./open";
 import { onCloudChanges } from "./inboxNotify";
 import { close, nextChannelId, open } from "./stream";
 import { NewProjectDialog } from "./NewProject";
@@ -342,16 +342,26 @@ export default function App() {
     return () => clearInterval(id);
   }, [server]);
   const [creatingProject, setCreatingProject] = useState(false);
-  // The command palette (`shell/CommandPalette.tsx`), on Command+K or Ctrl+K.
-  const [palette, setPalette] = useState(false);
+  // The command palette (`shell/CommandPalette.tsx`), on Command+K or Ctrl+K,
+  // and opened in one of its scopes by the shortcuts for those: what it holds
+  // is what is typed in it when it opens, `null` while it is put away. The
+  // same shortcut again puts it away.
+  const [palette, setPalette] = useState<string | null>(null);
   useEffect(() => {
+    const scopes = [
+      ["palette", ""],
+      ["paletteCommands", ">"],
+      ["openTracked", "#"],
+      ["newIn", "+"],
+    ] as const;
     const key = (e: KeyboardEvent) => {
-      if (!pressed(e, "palette")) return;
+      const hit = scopes.find(([command]) => pressed(e, command));
+      if (!hit) return;
       // Ctrl+K in a terminal is the shell's kill-line, and stays its own.
-      if (e.ctrlKey && (document.activeElement as Element | null)?.closest(".xterm")) return;
+      if (hit[0] === "palette" && e.ctrlKey && (document.activeElement as Element | null)?.closest(".xterm")) return;
       e.preventDefault();
       e.stopPropagation();
-      setPalette((open) => !open);
+      setPalette((open) => (open === null ? hit[1] : null));
     };
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
@@ -361,12 +371,20 @@ export default function App() {
   /// `CHAT` for a chat with no project, and no code, behind it.
   const [creatingIn, setCreatingIn] = useState<Project | typeof CHAT | null>(null);
   const draftProject = creatingIn === CHAT ? null : creatingIn;
-  const startDraft = (project: Project | typeof CHAT) => {
+  /// What the draft's composer starts with, from the palette's `+`.
+  const [draftPrompt, setDraftPrompt] = useState("");
+  /// Counted up by every draft started, so one started over another is a
+  /// fresh form, filled in from what started it.
+  const [draftCount, setDraftCount] = useState(0);
+  const startDraft = (project: Project | typeof CHAT, prompt = "") => {
     setScreen(null);
+    setDraftPrompt(prompt);
+    setDraftCount((n) => n + 1);
     setCreatingIn(project);
   };
   /// Leave the draft: for a worktree, or because it was sent.
   const leaveDraft = () => {
+    setDraftPrompt("");
     setCreatingIn(null);
     setFromTask(null);
     setFromPull(null);
@@ -553,7 +571,15 @@ export default function App() {
   const dialogOpen = creatingProject || confirmation !== null;
   /// What the shortcuts without a place of their own do, as of the last
   /// render: set below, once what they need is defined.
-  const keyActions = useRef({ sidebar: () => {}, newWorktree: () => {}, runScript: () => {} });
+  const keyActions = useRef({
+    sidebar: () => {},
+    newWorktree: () => {},
+    newChat: () => {},
+    runScript: () => {},
+    nextWorktree: () => {},
+    previousWorktree: () => {},
+    settings: () => {},
+  });
   useEffect(() => {
     if (!server || dialogOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -569,8 +595,15 @@ export default function App() {
         toggle("inbox");
         return;
       }
-      // Unbound until somebody binds them in Settings.
-      for (const command of ["sidebar", "newWorktree", "runScript"] as const) {
+      for (const command of [
+        "sidebar",
+        "newWorktree",
+        "newChat",
+        "runScript",
+        "nextWorktree",
+        "previousWorktree",
+        "settings",
+      ] as const) {
         if (pressed(e, command)) {
           e.preventDefault();
           e.stopPropagation();
@@ -1155,6 +1188,8 @@ export default function App() {
     setShowingPull(null);
     setFromPull(null);
     setFromTask(task);
+    setDraftPrompt("");
+    setDraftCount((n) => n + 1);
     setCreatingIn(project);
   };
 
@@ -1185,6 +1220,8 @@ export default function App() {
     setShowingPull(null);
     setFromTask(null);
     setFromPull({ pull, mode });
+    setDraftPrompt("");
+    setDraftCount((n) => n + 1);
     setCreatingIn(project);
   };
 
@@ -1240,12 +1277,160 @@ export default function App() {
   }
 
   // Everything the palette offers, built when it opens from what is here now.
+  // The worktrees in the sidebar's order, for stepping through them.
+  const inOrder = shownGroups.flatMap((g) => g.worktrees.map((s) => s.name));
+  const step = (by: 1 | -1) => {
+    if (!inOrder.length) return;
+    const at = selected ? inOrder.indexOf(selected) : -1;
+    const next = at < 0 ? (by === 1 ? 0 : inOrder.length - 1) : (at + by + inOrder.length) % inOrder.length;
+    setScreen(null);
+    goToWorktree(inOrder[next]);
+  };
   keyActions.current = {
     sidebar: () => setPrefs({ treeOpen: !prefs.treeOpen }),
     newWorktree: () => server && startDraft(newIn ?? CHAT),
+    newChat: () => server && startDraft(CHAT),
     runScript: () => {
       if (scripts[0] && !preparing && !gone) runScript(scripts[0]);
     },
+    nextWorktree: () => step(1),
+    previousWorktree: () => step(-1),
+    settings: () => (screen === "settings" ? setScreen(null) : openSettings("general")),
+  };
+
+  /// A worktree started from a ticket or a pull request, from the palette's
+  /// Command+Enter: in the project it belongs to, or the one in front.
+  const startTicket = (t: Task) => newIn && startFrom(newIn, t);
+  const startPull = (pr: PullRequest) => {
+    const project = pullProjects(pr, projects)[0] ?? newIn;
+    if (project) startFromPull(project, pr, pr.relation === "created" ? "work" : "review");
+  };
+  const ticketAlt = (t: Task) =>
+    newIn ? { label: `Start a worktree in ${newIn.name}`, run: () => startTicket(t) } : undefined;
+  const pullAlt = (pr: PullRequest) =>
+    (pullProjects(pr, projects)[0] ?? newIn)
+      ? { label: pr.relation === "created" ? "Work on it in a worktree" : "Review it in a worktree", run: () => startPull(pr) }
+      : undefined;
+  /// Read in the palette's place, the way a link is: an error says why not.
+  const reading = <T,>(what: string, read: () => Promise<T | null>, then: (found: T) => void) => () => {
+    read().then(
+      (found) => (found ? then(found) : setError(`Could not find ${what} on your trackers`)),
+      (e) => setError(`Could not open ${what}: ${messageOf(e)}`),
+    );
+  };
+
+  /// What the words typed in the palette open or start: a link, a ticket's
+  /// key, a pull request's number, or a prompt for a new worktree after `+`.
+  /// Only what the list does not already have; the rest it finds itself.
+  const paletteLookup = (query: string): PaletteItem[] => {
+    const { scope, words } = scoped(query);
+    if (!words) return [];
+    const found: PaletteItem[] = [];
+    const sources = (trackers ?? []).map((t) => t.source);
+
+    if (scope === "+") {
+      // `+project what to do`, or only what to do, in the project in front.
+      const [first, ...rest] = words.split(/\s+/);
+      const named = projects.find((p) => p.name.toLowerCase() === first.toLowerCase());
+      const prompt = named ? rest.join(" ") : words;
+      const project = named ?? newIn;
+      if (project && prompt) {
+        found.push({
+          id: `new-with:${project.name}`,
+          group: "New",
+          label: `New Worktree in ${project.name}`,
+          hint: `“${prompt}”`,
+          icon: NewSession,
+          run: () => startDraft(project, prompt),
+        });
+      }
+      if (!named) {
+        found.push({
+          id: "new-chat-with",
+          group: "New",
+          label: "New Chat",
+          hint: `“${words}”`,
+          icon: ChatGlyph,
+          run: () => startDraft(CHAT, words),
+        });
+      }
+      return found;
+    }
+    if (scope && scope !== "#") return [];
+
+    // A link: beside the sidebar when a tracker reads it, otherwise the browser.
+    if (/^https?:\/\/\S+$/i.test(words)) {
+      found.push({
+        id: "open-link",
+        group: "Open",
+        label: "Open Link",
+        hint: words,
+        icon: Tracker,
+        run: () => follow(words),
+      });
+      return found;
+    }
+
+    // A Jira key, `WEB-12`: its row if the sidebar has one, else read.
+    const key = /^[a-z][a-z0-9_]*-\d+$/i.test(words) ? words.toUpperCase() : null;
+    const jira = sources.filter((t) => t.kind === "jira");
+    if (key && (jira.length || inbox?.tasks.some((t) => t.key === key))) {
+      const listed = inbox?.tasks.find((t) => t.key === key);
+      const read = () =>
+        Promise.resolve(listed ?? firstRead(jira, (t) => api.linkedTicket(server, t.name, key)));
+      const show = (t: Task) => {
+        setShowingPull(null);
+        setShowing(t);
+      };
+      found.push({
+        id: `open-ticket:${key}`,
+        group: "Open",
+        label: `Open ${key}`,
+        hint: listed?.title ?? "Ticket",
+        icon: Tracker,
+        run: reading(key, read, show),
+        alt: newIn
+          ? { label: `Start a worktree in ${newIn.name}`, run: reading(key, read, (t) => startFrom(newIn, t)) }
+          : undefined,
+      });
+    }
+
+    // A pull request: `#12` in the project in front, `project#12`, or
+    // `owner/name#12`, or a bare number after the `#` scope. GitHub reads it
+    // by its repository; Azure DevOps by its number alone.
+    const pr = /^(?:([\w.-]+(?:\/[\w.-]+)?)?([#!]))?(\d+)$/.exec(words);
+    if (pr && (pr[2] || scope === "#")) {
+      const id = pr[3];
+      const named = pr[1] ? projects.find((p) => p.name.toLowerCase() === pr[1].toLowerCase()) : undefined;
+      const repoUrl = named ? named.repo : pr[1]?.includes("/") ? null : (newIn?.repo ?? null);
+      const path = repoUrl ? bare(repoUrl).split("/") : null;
+      const ownerName = pr[1]?.includes("/") ? pr[1] : path ? path.slice(-2).join("/") : null;
+      const listed = [...(inbox?.pulls ?? []), ...(inbox?.others ?? [])].find(
+        (p) => p.id === id && (!ownerName || p.repo.toLowerCase().endsWith(ownerName.split("/").pop()!.toLowerCase())),
+      );
+      const candidates = sources.flatMap((t) =>
+        t.kind === "git-hub" && ownerName && ownerName.includes("/")
+          ? [{ tracker: t.name, repo: ownerName }]
+          : t.kind === "azure-dev-ops"
+            ? [{ tracker: t.name, repo: path?.at(-1) ?? "" }]
+            : [],
+      );
+      if (listed || candidates.length) {
+        const read = () =>
+          Promise.resolve(listed ?? firstRead(candidates, (c) => api.linkedPull(c.tracker, c.repo, id)));
+        const what = `${ownerName ?? ""}#${id}`;
+        found.push({
+          id: `open-pull:${what}`,
+          group: "Open",
+          label: `Open Pull Request #${id}`,
+          hint: listed?.title ?? ownerName ?? undefined,
+          icon: PullGlyph,
+          run: reading(`pull request ${what}`, read, showPull),
+          alt: { label: "Work on or review it in a worktree", run: reading(`pull request ${what}`, read, startPull) },
+        });
+      }
+    }
+    return found;
   };
 
   const paletteItems = (): PaletteItem[] => {
@@ -1297,6 +1482,7 @@ export default function App() {
           setShowingPull(null);
           setShowing(t);
         },
+        alt: ticketAlt(t),
       });
     }
     for (const pr of inbox?.pulls ?? []) {
@@ -1311,6 +1497,7 @@ export default function App() {
           return r ? { word: r.word, tone: toneOf(r.tone) } : undefined;
         })(),
         run: () => showPull(pr),
+        alt: pullAlt(pr),
       });
     }
     // The project's scripts, to run in the worktree in front.
@@ -1349,6 +1536,13 @@ export default function App() {
     const act = (id: string, label: string, run: () => void, icon?: PaletteItem["icon"], keys?: string, keywords?: string) =>
       items.push({ id: `do:${id}`, group: "Do", label, run, icon, keys, keywords });
     act("new-project", "New Project", () => setCreatingProject(true), NewProject);
+    act("new-chat", "New Chat", () => startDraft(CHAT), ChatGlyph, keysOf("newChat").label, "conversation");
+    act("open-tracked", "Open a Ticket or Pull Request…", () => setTimeout(() => setPalette("#")), Tracker, keysOf("openTracked").label, "key link id number");
+    act("new-in", "New Worktree in a Project…", () => setTimeout(() => setPalette("+")), NewSession, keysOf("newIn").label, "prompt session");
+    if (inOrder.length > 1) {
+      act("next-worktree", "Next Worktree", () => step(1), Branch, keysOf("nextWorktree").label);
+      act("previous-worktree", "Previous Worktree", () => step(-1), Branch, keysOf("previousWorktree").label);
+    }
     if (newIn) act("new-worktree", `New Worktree in ${newIn.name}`, () => startDraft(newIn), NewSession, keysOf("newWorktree").label);
     act("sidebar", prefs.treeOpen ? "Hide the Sidebar" : "Show the Sidebar", () => setPrefs({ treeOpen: !prefs.treeOpen }), SidebarToggle, keysOf("sidebar").label);
     if (hasDock) act("panel", dockOpen ? "Hide the Panel" : "Show the Panel", () => toggle("dock"), PanelToggle, keysOf("panel").label);
@@ -1357,7 +1551,7 @@ export default function App() {
     act("tickets", "Tickets", () => openInbox("tickets"), Tracker);
     act("pulls", "Pull Requests", () => openInbox("pulls"), PullGlyph);
     act("search", "Search Conversations", go("search"), Find, keysOf("search").label);
-    act("settings", "Settings", () => openSettings("general"), SettingsGlyph);
+    act("settings", "Settings", () => openSettings("general"), SettingsGlyph, keysOf("settings").label);
     act("appearance", "Appearance Settings", () => openSettings("appearance"), SettingsAppearance, undefined, "theme font zoom");
     act("keybindings", "Keybindings", () => openSettings("keybindings"), SettingsKeys, undefined, "shortcuts keys");
     act("usage", "Usage", () => openSettings("usage"), UsageGlyph, undefined, "cost limits spent tokens");
@@ -1571,7 +1765,7 @@ export default function App() {
             {creatingIn && server ? (
               <NewWorktreeDraft
                 // Another server is a fresh draft, with that server's answers.
-                key={server}
+                key={`${server}:${draftCount}`}
                 server={server}
                 servers={(servers ?? []).map((s) => s.name)}
                 onServer={setServer}
@@ -1581,6 +1775,7 @@ export default function App() {
                 canRepeat={queue?.utc_offset != null}
                 from={fromTask}
                 fromPull={fromPull}
+                prompt={draftPrompt}
                 onClose={leaveDraft}
                 onCreated={(name) => {
                   // Selected before it exists, on purpose: the record is
@@ -1981,7 +2176,14 @@ export default function App() {
 
       </main>
 
-      {palette && <CommandPalette items={paletteItems()} onClose={() => setPalette(false)} />}
+      {palette !== null && (
+        <CommandPalette
+          items={paletteItems()}
+          lookup={paletteLookup}
+          initial={palette}
+          onClose={() => setPalette(null)}
+        />
+      )}
       <FindBar />
       {creatingProject && server && (
         <NewProjectDialog

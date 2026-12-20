@@ -19,6 +19,9 @@ export const MAC = navigator.platform.toLowerCase().includes("mac");
 
 export const COMMANDS = {
   palette: { label: "Command Palette", combo: "Mod+K" },
+  paletteCommands: { label: "Command Palette: Things to Do", combo: "Mod+Shift+P" },
+  openTracked: { label: "Open a Ticket or Pull Request…", combo: "Mod+Shift+O" },
+  newIn: { label: "New Worktree in a Project…", combo: "Mod+Shift+N" },
   find: { label: "Find in This View", combo: "Mod+F" },
   search: { label: "Search Conversations", combo: "Mod+Shift+F" },
   tickets: { label: "Tickets and Pull Requests", combo: "Mod+Shift+T" },
@@ -26,6 +29,10 @@ export const COMMANDS = {
   panel: { label: "Show or Hide the Panel", combo: "Mod+Shift+B" },
   terminal: { label: "Show or Hide the Terminal", combo: "Ctrl+`" },
   newWorktree: { label: "New Worktree", combo: "" },
+  newChat: { label: "New Chat", combo: "" },
+  nextWorktree: { label: "Next Worktree", combo: "Mod+Alt+ArrowDown" },
+  previousWorktree: { label: "Previous Worktree", combo: "Mod+Alt+ArrowUp" },
+  settings: { label: "Settings", combo: "Mod+," },
   runScript: { label: "Run the Project's First Script", combo: "" },
   stash: { label: "Put the Prompt Aside", combo: "Mod+S" },
 } as const;
@@ -90,12 +97,16 @@ export function comboFrom(e: KeyboardEvent): string | null {
   return [...parts, key].join("+");
 }
 
+const ARROWS: Record<string, string> = { arrowup: "↑", arrowdown: "↓", arrowleft: "←", arrowright: "→" };
+
 /// A binding as this platform writes one: `⌘⇧F` on a Mac, `Ctrl+Shift+F`
 /// elsewhere. Empty for none.
 export function keysLabel(combo: string): string {
   const p = parse(combo);
   if (!p) return "";
-  const key = p.key === "space" ? "Space" : p.key.length === 1 ? p.key.toUpperCase() : p.key[0].toUpperCase() + p.key.slice(1);
+  const key =
+    ARROWS[p.key] ??
+    (p.key === "space" ? "Space" : p.key.length === 1 ? p.key.toUpperCase() : p.key[0].toUpperCase() + p.key.slice(1));
   if (MAC) {
     return `${p.ctrl ? "⌃" : ""}${p.alt ? "⌥" : ""}${p.shift ? "⇧" : ""}${p.mod || p.meta ? "⌘" : ""}${key}`;
   }
