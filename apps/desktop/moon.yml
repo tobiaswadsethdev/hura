@@ -76,7 +76,6 @@ tasks:
       - '/hurad/images/hura-base/**/*'
       - '/hurad/policies/**/*'
       - '/hurad/toolchains/**/*'
-    - '/hurad/toolchains/**/*'
     options:
       os: 'windows'
 
