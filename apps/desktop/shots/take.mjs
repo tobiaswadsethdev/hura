@@ -16,10 +16,10 @@
 // driving the page from inside.
 
 import { spawn, execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, existsSync, rmSync } from "node:fs";
+import { copyFileSync, chmodSync, mkdirSync, existsSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const desktop = resolve(here, "..");
@@ -110,7 +110,16 @@ async function main() {
     await sleep(100);
   }
 
-  const app = start(join(targetDir, "release/hura-desktop"), [], {
+  // Run under a name of its own. A bare binary's webview keeps its storage
+  // under ~/Library/WebKit/<executable name>, which for `hura-desktop` is
+  // shared with every development build on this Mac; as `hura-shots` it has
+  // a directory nobody else uses, emptied here so each run starts from the
+  // window's defaults rather than from whatever the last one left behind.
+  const binary = join(targetDir, "release/hura-shots");
+  copyFileSync(join(targetDir, "release/hura-desktop"), binary);
+  chmodSync(binary, 0o755);
+  rmSync(join(homedir(), "Library/WebKit/hura-shots"), { recursive: true, force: true });
+  const app = start(binary, [], {
     env: { ...process.env, XDG_STATE_HOME: state },
   });
   let windowId = "";

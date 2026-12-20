@@ -1319,9 +1319,16 @@ The comments are the half with no equivalent in a code host. They are not going
 to a pull request; they are going to an agent that is **still running**. Click
 any line of a file's diff to write one; it is marked in the margin, listed
 under the diff with a bin to remove it, and the review waits until it is sent.
-The window has no control to send it at present: the phone's Git pane does,
-with **Send Review to the Agent**, and the server keeps the review for whichever
-sends it.
+
+The whole review is the **Review** section at the foot of the **Git** tab: every
+remark under its file and line, which opens that diff, with **Send Review to the
+Agent** under them. A diff tab's own remarks end with the same button and say
+how many of the review's are elsewhere, since what it sends is the review, not
+the file. Sending empties both, and the Git tab keeps the message the agent was
+given, folded, until the next. The phone's Git pane sends the same review, and
+the server keeps it for whichever sends it.
+
+![The Git tab of docs-search: the staged and changed files, and under them the review, a remark on search.ts line 3 and one on build-search-index.ts line 2, with Send Review to the Agent](images/review.png)
 
 They live in the diff editor now rather than in a unified text pane, and nothing
 about the review had to change to move them: `hura_core::comments` has always

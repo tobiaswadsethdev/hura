@@ -4,6 +4,8 @@
 // is the window and it can afford two columns. The comments are the same
 // comments -- `hura_core::comments` stores {file, line, excerpt}, which is
 // already per file, so nothing about the review had to change to move it here.
+// The review spans files, so it is sent from under this file's remarks or from
+// the Git tab, which lists all of them -- see review.ts.
 //
 // Monaco computes the diff in a **web worker**. Without one it renders two
 // panes with no red or green in them, which reads as an empty diff rather than
@@ -15,10 +17,10 @@ import * as monaco from "monaco-editor/editor/editor.api";
 
 import { api, messageOf } from "../api";
 import { Empty, Waiting } from "../Empty";
-import { Forget, NotText } from "../icons";
+import { Busy, Forget, NotText, Send } from "../icons";
 import type { Against } from "../gen/Against";
-import type { Comment } from "../gen/Comment";
 import type { FileDiff as Sides } from "../gen/FileDiff";
+import { useReview } from "../review";
 import { showSides } from "./sides";
 
 export function FileDiffPane({
@@ -34,20 +36,18 @@ export function FileDiffPane({
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [sides, setSides] = useState<Sides | null>(null);
-  const [review, setReview] = useState<Comment[]>([]);
+  const { comments: review, reload, add: addComment, remove, send } = useReview(server, name);
+  const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editor, setEditor] = useState<monaco.editor.ICodeEditor | null>(null);
   const [writing, setWriting] = useState<{ line: number; excerpt: string } | null>(null);
   const [draft, setDraft] = useState("");
 
   const load = useCallback(() => {
-    Promise.all([api.gitDiff(server, name, path, against), api.comments(server, name)])
-      .then(([d, c]) => {
-        setSides(d);
-        setReview(c);
-      })
+    Promise.all([api.gitDiff(server, name, path, against), reload()])
+      .then(([d]) => setSides(d))
       .catch((e) => setError(messageOf(e)));
-  }, [server, name, path, against]);
+  }, [server, name, path, against, reload]);
 
   useEffect(load, [load]);
 
@@ -103,14 +103,7 @@ export function FileDiffPane({
   const add = async () => {
     if (!writing || !draft.trim()) return;
     try {
-      setReview(
-        await api.comment(server, name, {
-          file: path,
-          line: writing.line,
-          excerpt: writing.excerpt,
-          body: draft,
-        }),
-      );
+      await addComment({ file: path, line: writing.line, excerpt: writing.excerpt, body: draft });
       setWriting(null);
       setDraft("");
     } catch (e) {
@@ -165,22 +158,39 @@ export function FileDiffPane({
         <ul className="comments">
           {mine.map((c) => (
             <li key={c.id}>
-              <span className="at">Line {c.line}</span>
-              <span className="body">{c.body}</span>
-              <button
-                className="quiet-icon danger"
-                title={`Remove the comment on line ${c.line}`}
-                onClick={() =>
-                  api
-                    .uncomment(server, name, c.id)
-                    .then(setReview)
-                    .catch((e) => setError(messageOf(e)))
-                }
-              >
-                <Forget aria-label="Remove This Comment" />
-              </button>
+              <div className="comment-head">
+                <span className="line">Line {c.line}</span>
+                <button
+                  className="quiet-icon danger"
+                  title={`Remove the comment on line ${c.line}`}
+                  onClick={() => remove(c.id).catch((e) => setError(messageOf(e)))}
+                >
+                  <Forget aria-label="Remove This Comment" />
+                </button>
+              </div>
+              <p className="body">{c.body}</p>
             </li>
           ))}
+          <li className="send">
+            <span className="body">
+              {review.length === mine.length
+                ? `${mine.length} ${mine.length === 1 ? "remark" : "remarks"} on this file`
+                : `${mine.length} on this file, ${review.length} in the review`}
+            </span>
+            <button
+              className="go"
+              disabled={sending}
+              onClick={() => {
+                setSending(true);
+                send()
+                  .catch((e) => setError(messageOf(e)))
+                  .finally(() => setSending(false));
+              }}
+            >
+              {sending ? <Busy className="turning" /> : <Send />}
+              Send Review to the Agent
+            </button>
+          </li>
         </ul>
       )}
     </div>

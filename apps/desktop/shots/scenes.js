@@ -84,6 +84,18 @@ export const scenes = {
     },
   },
 
+  // The Git tab with a review written and not yet sent.
+  review: {
+    out: ["docs/images/review.png"],
+    async run(h) {
+      await open(h, "docs-search");
+      await noTickets(h);
+      await h.width(DOCK, 420);
+      await dock(h, "Git");
+      await h.until(() => h.find("Send Review to the Agent"));
+    },
+  },
+
   // The Sandbox tab's Activity, wide enough for every host to fit.
   events: {
     out: ["docs/images/events.png"],
