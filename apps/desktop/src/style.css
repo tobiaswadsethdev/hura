@@ -5481,7 +5481,20 @@ html.broken-font-metrics .page-screen { line-height: normal; }
 }
 .check-group-head:hover { color: var(--text); }
 .check-group-head .lucide { width: 12px; height: 12px; }
-.check-group .pull-checks li + li { border-top: 1px solid var(--line); }
+.check-group .pull-checks > li + li { border-top: 1px solid var(--line); }
+.pull-checks li { flex-wrap: wrap; }
+.pull-check-open {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; align-self: stretch;
+  padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.pull-check-open:hover .pull-check-name { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.pull-check-open .lucide:last-child { flex: none; width: 12px; height: 12px; color: var(--dim); }
+.pull-check-more { flex-basis: 100%; padding: 0 0 8px 21px; }
+.pull-check-more .error, .pull-check-summary { margin: 0; font-size: 12px; white-space: pre-line; }
+.pull-check-summary { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.pull-check-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.pull-check-steps li { display: flex; align-items: center; gap: 8px; min-height: 24px; min-width: 0; font-size: 12px; }
+.pull-check-took { margin-left: auto; flex: none; font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--dimmer); }
 
 /* The column beside: a small heading over each, a hairline between. */
 .side-section { padding: 14px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; min-width: 0; }

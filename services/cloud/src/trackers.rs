@@ -7,7 +7,8 @@
 //!
 //! **Read with hura-core's tracker requests** (`hura_core::tracker::
 //! request`), at `POST /v1/tracker`: where a request takes a tracker, it
-//! names one of the account's, and `inbox` reads all of them. The answer is
+//! names one of the account's, and `inbox` reads all of them -- as does
+//! `pull_check`, for an Azure Pipelines build on GitHub. The answer is
 //! `{"ok": ...}` or `{"error": ...}`.
 
 use axum::Json;
@@ -218,8 +219,10 @@ pub async fn call(
 }
 
 /// Puts the account's trackers where the request names them: the one called
-/// `tracker`, and for `inbox`, all of them. A request that names a tracker it
-/// does not have is answered as one that failed, like any other.
+/// `tracker`, and for `inbox`, all of them. `pull_check` gets all of them as
+/// well: a GitHub check that is an Azure Pipelines build is read with the
+/// account's Azure DevOps tracker for its organisation. A request that names
+/// a tracker it does not have is answered as one that failed, like any other.
 async fn prepare(
     state: &Shared,
     account: Uuid,
@@ -228,7 +231,9 @@ async fn prepare(
     let Some(fields) = request.as_object_mut() else {
         return Ok(Err("a request is an object with an `op`".into()));
     };
-    let inbox = fields.get("op").and_then(Value::as_str) == Some("inbox");
+    let op = fields.get("op").and_then(Value::as_str);
+    let inbox = op == Some("inbox");
+    let all = inbox || op == Some("pull_check");
     let named = match fields.get("tracker") {
         None | Some(Value::Null) => None,
         Some(Value::String(name)) => Some(name.clone()),
@@ -237,7 +242,7 @@ async fn prepare(
         // token anywhere.
         Some(_) => return Ok(Err("`tracker` is the name of one of your trackers".into())),
     };
-    if named.is_none() && !inbox {
+    if named.is_none() && !all {
         return Ok(Ok(()));
     }
     let trackers = stored(state, account).await?;
@@ -250,7 +255,7 @@ async fn prepare(
             None => return Ok(Err(format!("no tracker called `{name}`"))),
         };
     }
-    if inbox {
+    if all {
         fields.insert(
             "trackers".into(),
             serde_json::to_value(&trackers).map_err(Error::internal)?,

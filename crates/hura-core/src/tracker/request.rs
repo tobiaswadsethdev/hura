@@ -84,6 +84,17 @@ pub fn handle(request: &Value) -> Result<Value, String> {
         "pull_image" => to_value(super::pull_image(&stored()?, arg("url")?)?),
         // A person's picture, by the address their `avatar` names.
         "avatar" => to_value(super::avatar(&stored()?, arg("url")?)?),
+        // `trackers` too, for a check that is an Azure Pipelines build: its
+        // steps are read with an Azure DevOps tracker's token.
+        "pull_check" => {
+            let others: Vec<Stored> = field(request, "trackers").unwrap_or_default();
+            to_value(super::pull_check(
+                &stored()?,
+                &others,
+                arg("id")?,
+                arg("run")?,
+            )?)
+        }
         "pull_files" => to_value(super::pull_files(&stored()?, arg("repo")?, arg("id")?)?),
         "pull_commits" => to_value(super::pull_commits(&stored()?, arg("repo")?, arg("id")?)?),
         "pull_commit_files" => to_value(super::pull_commit_files(

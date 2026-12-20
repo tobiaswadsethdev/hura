@@ -1593,6 +1593,16 @@ fn linked_pull(
     Ok(detail.summary())
 }
 
+/// One of its checks, by the check run behind it, and that run's steps.
+#[tauri::command(async)]
+fn pull_check(
+    tracker: String,
+    id: String,
+    run: String,
+) -> Result<hura_core::tracker::PullCheckRun, Failed> {
+    on_tracker("pull_check", &tracker, json!({ "id": id, "run": run }))
+}
+
 /// The files it changes, and the two commits it is measured between.
 #[tauri::command(async)]
 fn pull_files(
@@ -2376,6 +2386,7 @@ fn main() {
             pull_image,
             avatar,
             pull,
+            pull_check,
             pull_files,
             pull_commits,
             pull_commit_files,

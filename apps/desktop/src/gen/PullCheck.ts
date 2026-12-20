@@ -16,4 +16,10 @@ detail: string | null,
 /**
  * Whether the pull request cannot merge without it.
  */
-required: boolean, };
+required: boolean, 
+/**
+ * What [`pull_check`] reads its steps from: a GitHub check run's ID,
+ * or the address of the Azure Pipelines build a GitHub commit status
+ * links to. Nothing on Azure DevOps' own pull requests.
+ */
+run: string | null, };

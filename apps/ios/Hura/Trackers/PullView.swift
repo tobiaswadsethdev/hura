@@ -169,6 +169,8 @@ struct PullView: View {
     /// Whether the reviewers and the checks are listed under their summaries.
     @AppStorage("pull.showReviewers") private var showReviewers = true
     @AppStorage("pull.showChecks") private var showChecks = false
+    /// The check runs whose steps are shown, by `PullCheck.run`.
+    @State private var openRuns: Set<String> = []
     /// A thread's file, pushed from the conversation.
     @State private var spot: FileSpot?
     @State private var voting = false
@@ -522,6 +524,7 @@ struct PullView: View {
             let order = ["failing": 0, "pending": 1, "passing": 2]
             ForEach(Array(d.checks.sorted { (order[$0.state] ?? 3) < (order[$1.state] ?? 3) }.enumerated()),
                     id: \.offset) { _, c in
+                let open = c.run.map(openRuns.contains) ?? false
                 HStack(spacing: 10) {
                     Image(glyph: checkIcon(c.state)).foregroundStyle(checkColor(c.state)).frame(width: 22)
                     VStack(alignment: .leading, spacing: 1) {
@@ -537,8 +540,27 @@ struct PullView: View {
                             .buttonStyle(.borderless)
                             .accessibilityLabel("Open \(c.name)")
                     }
+                    if c.run != nil {
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.dim)
+                            .rotationEffect(.degrees(open ? 90 : 0))
+                    }
                 }
                 .padding(.leading, 34)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard let run = c.run else { return }
+                    withAnimation(.snappy) {
+                        if openRuns.contains(run) { openRuns.remove(run) } else { openRuns.insert(run) }
+                    }
+                }
+                .accessibilityAddTraits(c.run != nil ? .isButton : [])
+                .accessibilityHint(c.run != nil ? (open ? "Hides its steps" : "Shows its steps") : "")
+                if open, let run = c.run, let stored {
+                    CheckSteps(stored: stored, pull: d.id, run: run)
+                        .padding(.leading, 66)
+                }
             }
         }
     }
@@ -1299,5 +1321,80 @@ struct PullBar: View {
         .buttonStyle(.plain)
         .padding(.horizontal, 12)
         .accessibilityHint("Opens the pull request")
+    }
+}
+
+/// A check run's steps, read when its check is opened and again while it
+/// runs.
+private struct CheckSteps: View {
+    let stored: StoredTracker
+    let pull: String
+    let run: String
+    @State private var got: PullCheckRun?
+    @State private var failed: String?
+
+    var body: some View {
+        Group {
+            if let got, !got.steps.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(got.steps, id: \.number) { s in
+                        HStack(spacing: 8) {
+                            Image(glyph: glyph(s.state)).font(.caption).foregroundStyle(color(s.state)).frame(width: 16)
+                            Text(s.name).font(.footnote).foregroundStyle(.ink).lineLimit(1)
+                            Spacer()
+                            if let took = took(s) {
+                                Text(took).font(.caption).monospacedDigit().foregroundStyle(.dim)
+                            }
+                        }
+                    }
+                }
+            } else if let got {
+                Text(got.note ?? got.summary ?? "It has no steps; its page says more.")
+                    .font(.footnote).foregroundStyle(.dim).lineLimit(4)
+            } else if let failed {
+                Text(failed).font(.footnote).foregroundStyle(Color.bad)
+            } else {
+                ProgressView().controlSize(.small)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .task(id: run) {
+            while !Task.isCancelled {
+                do {
+                    let r = try await TrackerCore.pullCheck(stored, id: pull, run: run)
+                    got = r
+                    failed = nil
+                    if r.state != "pending" { return }
+                } catch {
+                    failed = error.userMessage
+                    return
+                }
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
+    }
+
+    private func took(_ s: PullCheckStep) -> String? {
+        guard let a = s.started.flatMap(ISO8601DateFormatter.lenient),
+              let b = s.completed.flatMap(ISO8601DateFormatter.lenient) else { return nil }
+        return ChatFormat.duration(Int64(max(0, b.timeIntervalSince(a)) * 1000))
+    }
+
+    private func glyph(_ s: String) -> Glyph {
+        switch s {
+        case "passing": .passing
+        case "failing": .failing
+        case "pending": .pending
+        default: .skipped
+        }
+    }
+
+    private func color(_ s: String) -> Color {
+        switch s {
+        case "passing": Color.ok
+        case "failing": Color.bad
+        case "pending": Color.working
+        default: Color.dim
+        }
     }
 }

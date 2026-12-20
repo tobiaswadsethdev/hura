@@ -24,6 +24,7 @@ import type { IssueImage } from "./gen/IssueImage";
 import type { Picture } from "./gen/Picture";
 import type { PullDetail } from "./gen/PullDetail";
 import type { PullMerge } from "./gen/PullMerge";
+import type { PullCheckRun } from "./gen/PullCheckRun";
 import type { PullCommit } from "./gen/PullCommit";
 import type { PullFile } from "./gen/PullFile";
 import type { PullFiles } from "./gen/PullFiles";
@@ -433,6 +434,9 @@ export const api = {
   pullImage: (tracker: string, url: string) => invoke<IssueImage>("pull_image", { tracker, url }),
   // A person's picture, by the URL their `avatar` names.
   avatar: (tracker: string, url: string) => invoke<IssueImage>("avatar", { tracker, url }),
+  /// One of its checks, by its `run`, and that run's steps: GitHub only.
+  pullCheck: (tracker: string, id: string, run: string) =>
+    invoke<PullCheckRun>("pull_check", { tracker, id, run }),
   pullFiles: (tracker: string, repo: string, id: string) =>
     invoke<PullFiles>("pull_files", { tracker, repo, id }),
   /// The commits on its branch, oldest first.
