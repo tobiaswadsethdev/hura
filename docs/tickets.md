@@ -8,7 +8,7 @@ screen is open, because "what is mine right now?" is not a question about the
 worktree in front of you.
 
 ![The column on Tickets: Assigned to me, with SHOP-412 In Progress carrying its worktree's mark and three comments, SHOP-398 To Do and SHOP-377 In Review; and Created by me, with SHOP-350](images/tickets.png)
-![The column on Pull Requests: two waiting on your review, two of yours, one with changes asked for and failing checks, and everyone else's, each with its author's picture, checks and comments](images/pulls.png)
+![The column on Pull Requests: two waiting on your review; four of yours, two of them stacked on the price-rounding one and set in under it, and one with changes asked for and failing checks; and everyone else's, each with its author's picture, checks and comments](images/pulls.png)
 
 It shows one list at a time, **Tickets** or **Pull Requests**, from the two
 tabs at its top, each with its count, so neither is scrolled past to reach the
@@ -28,6 +28,17 @@ tracker reads one repository, a GitHub server of its own or an Azure DevOps
 project (not on a github.com tracker without a repository, which would be
 every open pull request there is). Those are not counted on the tab and are
 never a notification.
+
+**Stacked pull requests are drawn as a stack.** One opened onto another pull
+request's branch, rather than onto the repository's own, merges after that
+one, so it is set in under it with a line from its picture, and the next one
+up under that, in whatever order the list is sorted. Its line says **on #231**
+for the one it is opened onto, which a click opens, and the bottom of the
+stack says how many are stacked on it, as in **2 stacked on it**. Neither forge
+says a pull request is stacked; it is worked out from each one's branch and
+base, in one repository, among the pull requests in the list. One whose base is
+in another group, such as someone else's in **Everyone else**, keeps its place
+in its own group and still says what it is on.
 
 The ⋯ at the top sorts the list: tickets by when they last changed (newest
 first, which is the default, or oldest first), key, title or status; pull

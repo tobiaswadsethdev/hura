@@ -1044,6 +1044,11 @@ inbox = {
         # On the branches of two worktrees, which show them in the tree and over their chats.
         pull(231, "Price rounding: round once, after tax", False, 1, "pending", comments=2, branch="tobias/SHOP-412"),
         pull(229, "Cart: keep saved carts across sessions", False, 20, "failing", "changes-requested", conflicts=True, branch="tobias/SHOP-398"),
+        # A stack on the rounding one: each opened onto the branch of the one before.
+        {**pull(232, "Price rounding: show the rounded total in the cart", False, 2, "passing", branch="tobias/SHOP-412-cart"),
+         "base": "tobias/SHOP-412"},
+        {**pull(235, "Price rounding: the receipt says how it rounded", False, 2, "pending", draft=True, branch="tobias/SHOP-412-receipt"),
+         "base": "tobias/SHOP-412-cart"},
         pull(233, "Search: debounce the filter input", True, 3, "passing", comments=4),
         pull(227, "Payments: retry declined 3DS once", True, 30, "passing", "approved"),
     ],

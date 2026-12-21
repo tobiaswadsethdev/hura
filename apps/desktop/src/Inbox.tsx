@@ -80,6 +80,7 @@ import {
 } from "./icons";
 import { pullName } from "./inboxNotify";
 import { openExternal } from "./open";
+import { type Stacked, stackOrder, stacks } from "./stacks";
 import { statusOf } from "./Tree";
 import { ago } from "./Ticket";
 
@@ -202,6 +203,8 @@ export function InboxBar({
   const pulls = useMemo(() => sortPulls(inbox?.pulls ?? [], pullSort), [inbox, pullSort]);
   // Missing from a hura cloud from before there were any.
   const others = useMemo(() => sortPulls(inbox?.others ?? [], pullSort), [inbox, pullSort]);
+  // Which are stacked on which, across every group: see `stacks.ts`.
+  const stacked = useMemo(() => stacks([...(inbox?.pulls ?? []), ...(inbox?.others ?? [])]), [inbox]);
   const moreMenu = useButtonMenu();
   // The tabs' names, until they do not fit: then each is its glyph and its
   // count. On Windows and Linux the column's top loses the window's buttons'
@@ -378,10 +381,12 @@ export function InboxBar({
                 loading={inbox === null}
                 onToggle={() => toggle(key)}
               >
-                {rows.map((p) => (
+                {stackOrder(rows, stacked).map(({ pull: p, depth }) => (
                   <PullRow
                     key={`${p.tracker}:${p.repo}:${p.id}`}
                     pull={p}
+                    depth={depth}
+                    stack={stacked.get(`${p.tracker}:${p.repo}:${p.id}`) ?? null}
                     session={pullSession(p, sessions)}
                     projects={pullProjects(p, projects)}
                     on={samePull(showingPull, p)}
@@ -575,6 +580,8 @@ function TicketRow({
 
 function PullRow({
   pull,
+  depth,
+  stack,
   session,
   projects,
   on,
@@ -584,6 +591,10 @@ function PullRow({
   onPick,
 }: {
   pull: Pull;
+  /// How far under the pull request it is stacked on it is drawn, when that
+  /// one is just above it in the same group.
+  depth: number;
+  stack: Stacked | null;
   session: Session | null;
   /// The projects that are clones of its repository.
   projects: Project[];
@@ -647,7 +658,8 @@ function PullRow({
 
   return (
     <li
-      className={`inbox-row pull${on ? " on" : ""}`}
+      className={`inbox-row pull${on ? " on" : ""}${depth > 0 ? " stacked" : ""}`}
+      style={depth > 0 ? ({ "--depth": Math.min(depth, 3) } as React.CSSProperties) : undefined}
       tabIndex={0}
       aria-current={on ? "true" : undefined}
       title={`${pullName(pull)} ${pull.title}\n${pull.branch} → ${pull.base}${pull.author ? `\nby ${pull.author}` : ""}`}
@@ -697,6 +709,22 @@ function PullRow({
                 {review.word}
               </b>
             ),
+            // Where it is in a stack: what it is opened onto, a click away,
+            // or for the bottom of one, how many are waiting on it.
+            stack?.parent ? (
+              <button
+                key="stack"
+                className="inbox-stack"
+                title={`Stacked on ${pullName(stack.parent)} ${stack.parent.title}: merges after it`}
+                onClick={() => onShow(stack.parent!)}
+              >
+                on {stack.parent.key}
+              </button>
+            ) : stack && stack.above > 0 ? (
+              <span key="stack" className="inbox-stack-base" title="Opened onto by others, which merge after it">
+                {stack.above} stacked on it
+              </span>
+            ) : null,
           ]}
         />
         {/* The rest as marks against the right edge, in the same order on
