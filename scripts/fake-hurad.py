@@ -50,14 +50,14 @@ projects = [
 ]
 REPOS = {p["name"]: p["repo"] for p in projects}
 
-def session(name, project, branch, state, hours, task, iface="chat", backend="sandbox", account="claude:work", **extra):
+def session(name, project, branch, state, hours, task, iface="chat", backend="sandbox", account="claude:work", agent="claude", **extra):
     """A whole `Session`: every field, since the desktop's client has no defaults for some."""
     if backend == "worktree": account = None
     return {"name": name, "backend": backend, "sandbox": name, "tmux": "agent", "repo": REPOS[project],
             "project": project, "base_branch": "main", "work_branch": branch, "task": task, "ticket": None,
             "pull": None, "policy": "feature-work", "providers": [account] if account else [],
             "account": account, "skills": [], "mcp": [],
-            "toolchains": ["node"], "agent": "claude", "interface": iface, "created_at": now - int(hours * 3600),
+            "toolchains": ["node"], "agent": agent, "interface": iface, "created_at": now - int(hours * 3600),
             "state": state, "failure": None, **extra}
 
 sessions = [
@@ -65,6 +65,8 @@ sessions = [
             "Search for the docs site, built with it and loaded on first use"),
     session("relay-tls", "hura", "hura/relay-tls-rotation", "ready", 5,
             "Rotate the relay's TLS certificate without dropping connections"),
+    session("cart-totals", "storefront", "hura/cart-totals", "ready", 3,
+            "Show the cart's total with tax in the header", agent="codex", account="codex:work"),
     session("ios-widgets", "hura", "hura/ios-widgets", "ready", 26,
             "A lock screen widget with the sessions waiting on you", iface="terminal", account="claude:personal"),
     session("price-rounding", "storefront", "tobias/SHOP-412", "ready", 1,
@@ -436,6 +438,14 @@ MODELS = [{"value": v, "display_name": d, "description": "", "resolved": None, "
           for v, d, e in [("opus", "Opus 5.5", ["low", "medium", "high", "xhigh", "max"]),
                           ("sonnet", "Sonnet 5.5", ["low", "medium", "high"]), ("haiku", "Haiku 5.5", ["low", "medium", "high"])]]
 
+# Codex's, as `hura-codex.mjs` reports them from `model/list`.
+CODEX_CHAT_MODELS = [{"value": m["model"], "display_name": m["label"], "description": "", "resolved": m["model"],
+                      "efforts": ["low", "medium", "high", "xhigh", "max"]} for m in [
+    {"model": v, "label": d} for v, d in [
+        ("gpt-6.3-astra", "GPT-6.3-Astra"), ("gpt-6.2-astra", "GPT-6.2-Astra"), ("gpt-6.2-sol", "GPT-6.2-Sol"),
+        ("gpt-6.1-terra", "GPT-6.1 Terra"), ("gpt-6.1-sol", "GPT-6.1-Sol"), ("gpt-6-astra", "GPT-6-Astra"),
+        ("gpt-6-sol", "GPT-6-Sol"), ("gpt-6-luna", "GPT-6-Luna"), ("gpt-5.6-luna", "GPT-5.6-Luna")]]]
+
 # A few of Claude Code's own, and a skill, for the composer's `/` menu.
 SLASH_COMMANDS = [{"name": n, "description": d, "argument_hint": h, "aliases": a} for n, d, h, a in [
     ("compact", "Clear the conversation but keep a summary of it in context", "<instructions>", []),
@@ -472,9 +482,13 @@ def chat_frames(name, cid, conv=None):
     pending = ASKS.get(name, [])
     status, use, _ = polls.get(name, (report("idle"), None, None))
     activity = "waiting" if pending else ("running" if status["state"] == "running" else "idle")
-    state = {"activity": activity, "pending": pending, "mode": "default",
-             "model": "sonnet" if name == "price-rounding" else "opus", "effort": "high", "models": MODELS,
-             "commands": [c["name"] for c in SLASH_COMMANDS], "slash_commands": SLASH_COMMANDS,
+    # A Codex session's are Codex's, and it has no slash commands to offer.
+    codex = any(s["name"] == name and s["agent"] == "codex" for s in sessions)
+    state = {"activity": activity, "pending": pending, "mode": "auto" if codex else "default",
+             "model": "gpt-6.3-astra" if codex else "sonnet" if name == "price-rounding" else "opus",
+             "effort": "medium" if codex else "high", "models": CODEX_CHAT_MODELS if codex else MODELS,
+             "commands": [] if codex else [c["name"] for c in SLASH_COMMANDS],
+             "slash_commands": [] if codex else SLASH_COMMANDS,
              "status": None, "cost_usd": use and use["cost_usd"],
              "context_percentage": use and use["context_used_percentage"],
              "context_size": use and use["context_size"], "started": True, "files": True, "receipts": True}
@@ -781,7 +795,10 @@ def answer(req):
                                {"name": "dotnet", "summary": ".NET 10 SDK"}],
                 "providers": [{"name": "github", "kind": "github"}]
                              + [{"name": a["name"], "kind": "claude-code-oauth", "default": a["default"]}
-                                for a in claude_auth["accounts"]],
+                                for a in claude_auth["accounts"]]
+                             + [{"name": a["name"], "kind": "codex-chatgpt", "default": a["default"]}
+                                for a in codex_auth["accounts"]]
+                             + [{"name": "openai", "kind": "openai-api-key"}],
                 "providers_error": None, "default_policy": "feature-work", "default_providers": [],
                 "default_base": "main", "skills": ["frontend-design"], "mcp": ["jira"],
                 "default_interface": "chat", "worktrees": True,
@@ -800,7 +817,9 @@ def answer(req):
                                         model("fable", "Fable 5.1", "Most capable for your hardest tasks"),
                                         model("sonnet", "Sonnet 5.5", "Most efficient for simpler tasks"),
                                         model("haiku", "Haiku 5.5", "Fastest for quick answers")]},
-                "task_files": True}
+                "task_files": True,
+                "agents": ["claude", "codex"],
+                "codex_models": CODEX_MODELS}
     if op == "inspect":
         # The server's preselection: the forge's, and the default Claude account.
         picked = ["github"] + [a["name"] for a in claude_auth["accounts"] if a["default"]]
@@ -879,28 +898,33 @@ def answer(req):
     if op == "agent-auth":
         # A sign-in that always takes: the link opens nothing real, and any
         # code but "bad" signs the account in.
-        act, accounts = req["action"], claude_auth["accounts"]
+        # Codex's shows a code to enter rather than taking one, and Done
+        # signs it in.
+        auth = codex_auth if req.get("agent") == "codex" else claude_auth
+        act, accounts = req["action"], auth["accounts"]
         if act["do"] == "begin":
-            claude_auth["pending"] = {"label": act["label"], "link": "https://claude.com/cai/oauth/authorize?code=true"}
+            auth["pending"] = ({"label": act["label"], "link": "https://auth.openai.com/codex/device", "code": "EZGF-G4UG3"}
+                               if auth is codex_auth else
+                               {"label": act["label"], "link": "https://claude.com/cai/oauth/authorize?code=true", "code": None})
         elif act["do"] == "cancel":
-            claude_auth["pending"] = None
+            auth["pending"] = None
         elif act["do"] in ("finish", "token"):
-            label = act["label"] if act["do"] == "token" else (claude_auth["pending"] or {}).get("label")
-            claude_auth["pending"] = None
+            label = act["label"] if act["do"] == "token" else (auth["pending"] or {}).get("label")
+            auth["pending"] = None
             if not label or act.get("code") == "bad":
                 return {"failed": "the code was not accepted; a code works once, so sign in again"}
             if not any(a["label"] == label for a in accounts):
-                accounts.append({"label": label, "name": "claude:" + label, "default": not accounts})
+                accounts.append({"label": label, "name": auth["agent"] + ":" + label, "default": not accounts})
                 accounts.sort(key=lambda a: a["label"])
         elif act["do"] == "sign-out":
-            claude_auth["accounts"] = accounts = [a for a in accounts if a["label"] != act["label"]]
+            auth["accounts"] = accounts = [a for a in accounts if a["label"] != act["label"]]
             if accounts and not any(a["default"] for a in accounts): accounts[0]["default"] = True
         elif act["do"] == "make-default":
             for a in accounts: a["default"] = a["label"] == act["label"]
         return answer({"op": "settings"})
     if op == "settings":
         return {"reply": "settings", "path": "/home/tobias/.config/hura/config.toml", "present": True,
-                "default_branch_prefix": "hura/", "naming_key": "none", "agents": [claude_auth],
+                "default_branch_prefix": "hura/", "naming_key": "none", "agents": [claude_auth, codex_auth],
                 "settings": {"branch_prefix": None, "base": None, "policy": "feature-work", "providers": None,
                              "auto_update": True, "interface": "chat"}}
     return None
@@ -919,6 +943,18 @@ claude_auth = {"agent": "claude", "can_sign_in": True, "pending": None, "account
     {"label": "personal", "name": "claude:personal", "default": False},
     {"label": "work", "name": "claude:work", "default": True},
 ]}
+
+# The server's ChatGPT accounts, for Codex: `codex:<label>` credentials.
+codex_auth = {"agent": "codex", "can_sign_in": True, "pending": None, "accounts": [
+    {"label": "work", "name": "codex:work", "default": True},
+]}
+
+# Codex's models, as a plan offers them: what `model/list` showed for one
+# (Codex 0.179), in its order.
+CODEX_MODELS = [model(v, d, "") for v, d in [
+    ("gpt-6.3-astra", "GPT-6.3-Astra"), ("gpt-6.2-astra", "GPT-6.2-Astra"), ("gpt-6.2-sol", "GPT-6.2-Sol"),
+    ("gpt-6.1-terra", "GPT-6.1 Terra"), ("gpt-6.1-sol", "GPT-6.1-Sol"), ("gpt-6-astra", "GPT-6-Astra"),
+    ("gpt-6-sol", "GPT-6-Sol"), ("gpt-6-luna", "GPT-6-Luna"), ("gpt-5.6-luna", "GPT-5.6-Luna")]]
 
 # ------------------------------------------------------------------ websocket
 

@@ -153,7 +153,12 @@ mcp: Array<Server>,
  * what it was actually given -- which is also what says why its policy holds
  * a registry endpoint no template grants.
  */
-toolchains: Array<string>, agent: string, 
+toolchains: Array<string>, 
+/**
+ * Which agent the session runs: one of [`AGENTS`]. Claude Code on a
+ * record from before there was a choice.
+ */
+agent: string, 
 /**
  * Whether the agent is a terminal or a chat. A record from before there
  * was a choice is a terminal, which is what it was.

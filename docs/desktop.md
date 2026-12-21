@@ -134,7 +134,7 @@ with what you have open in it as tabs; beside those, the **panel** carries what
 is true about that worktree; and at the window's right edge, when it is open,
 **your tickets and pull requests**, whatever is selected.
 
-![The window: the hura and storefront projects and their worktrees down the left, docs-search working and relay-tls and price-rounding needing you; relay-tls open as a page, its title, state, branch and diff over the conversation, where the agent asks to edit relay/src/tls.ts with Allow, Allow and don't ask again, and Decline; the Files tab of its panel beside it; and the pull requests waiting on you, yours and everyone else's at the right edge](images/workspace.png)
+![The window: the hura and storefront projects and their worktrees down the left, each with its agent's mark, docs-search working and relay-tls and price-rounding needing you; relay-tls open as a page, its title, state, branch and diff over the conversation, where the agent asks to edit relay/src/tls.ts with Allow, Allow and don't ask again, and Decline; the Files tab of its panel beside it; and the pull requests waiting on you, yours and everyone else's at the right edge](images/workspace.png)
 
 Every edge between them drags.
 
@@ -207,9 +207,11 @@ it. Its `+`, shown when the row is pointed at, starts a worktree there.
 **A worktree is a row, title first.** Its state is a dot before the title and a
 word where its age would otherwise be (*Working*, *Needs you*, *Awaiting input*,
 *Plan to review*, *Failed*, *Setting up*). Under it is one quiet line: the branch
-when it says something, its pull request, the diff, and only the marks that are
-news -- a globe while something in the sandbox is listening, green while this
-machine previews it, and a mark for messages waiting to be said to it. One
+when it says something, its pull request, the diff, the marks that are news
+-- a globe while something in the sandbox is listening, green while this
+machine previews it, and a mark for messages waiting to be said to it -- and
+last, at the right edge, the mark of the agent it runs, Claude Code's or
+Codex's. One
 waiting on you says what it asks in an amber line under that. Only the selected
 one is drawn as a card. Pointed at, a row offers to snooze it, pin it or settle
 it; its menu has the rest (see [Actions are in menus](#actions-are-in-menus)).
@@ -1055,7 +1057,9 @@ machine. See [configuration.md](configuration.md#editing-it-from-the-window)
 for what it does and does not touch, and why it edits the file rather than
 regenerating it. Above them, **Claude accounts** signs the server in to the
 Claude accounts a worktree can be started on, kept on the server for every
-window and phone connected to it.
+window and phone connected to it, and **ChatGPT accounts** does the same for
+Codex: **Sign in with ChatGPT** shows a code to enter on the page it opens, and
+**Done** keeps the account once it has been.
 
 **Projects** is what each project's new worktrees start with -- each choice
 either the server's default or the project's own -- kept with the project on
@@ -1126,14 +1130,16 @@ to that one, and what is left is the part that differs between one worktree and
 the next. **New Chat** starts a session with no project and no code behind it:
 a conversation in a sandbox of its own.
 
-![A new worktree in hura: "What should we build in hura?" over the task's composer, with Chat, the account, the model and Now; under it where it runs (Sandbox, from main, under feature-work), and the toolchains, credentials, skills and MCP servers it will get](images/new-worktree.png)
+![A new worktree in hura: "What should we build in hura?" over the task's composer, with Claude Code, Chat, the account, the model and Now; under it where it runs (Sandbox, from main, under feature-work), and the toolchains, credentials, skills and MCP servers it will get](images/new-worktree.png)
 
 **A new worktree is a draft in the middle of the window**, not a dialog. It asks
 *What should we build in* the project (a menu, to pick another, or *What should
 we talk about* for a chat), and under that is a composer for the task, which
 grows as it is typed and takes files as a message does. Its controls hold what
-differs, each with a default good enough to send on sight: the agent (Chat or
-Terminal), the Claude account it runs on, the model, and when it starts --
+differs, each with a default good enough to send on sight: the agent (**Claude
+Code** or **Codex**, on a server that runs both; see [codex.md](codex.md)), how
+you talk to it (**Chat** or **Terminal**), the account it runs on, the model,
+and when it starts --
 **Now**, **When one is free** (once fewer are running than the server's limit),
 **At a time**, or **On a schedule**, a new worktree each time it comes round;
 see [server.md](server.md#queued-and-scheduled-sessions). Under the composer, as
@@ -1141,7 +1147,11 @@ pills: the server, a **Sandbox** or a **Worktree** on the server without one
 ([worktrees.md](worktrees.md)), the base branch, the network policy and the
 name; and under those, rows of the toolchains, credentials, skills and MCP
 servers. A project's own defaults, from Settings, Projects, are what it starts
-with. Enter starts it, or schedules it. Started from a ticket or a pull
+with. The models offered for an account are the ones a chat on it last
+listed, which is the sandbox's own Claude Code or Codex signed in as that
+account; before any chat has, the ones the server's own `claude` or `codex`
+lists, which can be an older version, or for Codex signed out, and differ.
+Enter starts it, or schedules it. Started from a ticket or a pull
 request, the draft says which, and for a pull request whether its pushes update
 it or it is a review with no pushes.
 

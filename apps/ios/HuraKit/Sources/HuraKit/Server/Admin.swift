@@ -133,23 +133,28 @@ public struct AgentAccount: Decodable, Equatable, Sendable {
     }
 }
 
-/// A sign-in under way, waiting on the code from its link.
+/// A sign-in under way. Claude's waits on the code its link's page shows,
+/// sent back with `finish`; Codex's goes the other way, `code` being what to
+/// type on the link's page, and `finish` asks whether that has happened.
 public struct PendingSignIn: Decodable, Equatable, Sendable {
     /// The account it signs in.
     public var label: String
     public var link: String
+    /// The one-time code to enter on the link's page, for a sign-in that
+    /// shows one. nil for Claude's, and from a server from before Codex.
+    public var code: String?
 }
 
 /// The accounts the server has for an agent, and how a client can add one.
 /// The tokens never leave the server.
 public struct AgentAuth: Decodable, Equatable, Sendable {
-    /// As a session names it: `claude`.
+    /// As a session names it: `claude` or `codex`.
     public var agent: String
     /// By label; one of them is the default whenever there are any.
     public var accounts: [AgentAccount]
     public var pending: PendingSignIn?
-    /// Whether `claude` is on the server to sign in with. Without it a token
-    /// can still be pasted.
+    /// Whether the agent's command (`claude`, `codex`) is on the server to
+    /// sign in with. Without it Claude's token can still be pasted.
     public var canSignIn: Bool
 
     enum CodingKeys: String, CodingKey {
@@ -171,7 +176,8 @@ public enum AgentAuthOp: Sendable, Equatable {
     /// Start signing in the account `label`, new or not; the answer's
     /// `pending` has the link to open.
     case begin(label: String)
-    /// The code the sign-in page showed.
+    /// The code the sign-in page showed; empty for Codex's, whose page took
+    /// the code instead, to wait for that to have happened.
     case finish(code: String)
     case cancel
     /// A token made with `claude setup-token` elsewhere.

@@ -111,6 +111,8 @@ use. Each table has a `kind`, and (but for `azure-cli`) exactly one of
 | `kind` | what it is | sent to | the sandbox sees |
 | --- | --- | --- | --- |
 | `claude-code-oauth` | the token `claude setup-token` prints | `api.anthropic.com`, `platform.claude.com` | `CLAUDE_CODE_OAUTH_TOKEN` |
+| `openai-api-key` | an OpenAI API key, for Codex | `api.openai.com` | `OPENAI_API_KEY` |
+| `codex-chatgpt` | a ChatGPT plan's access token, for Codex | `chatgpt.com` | `HURA_CODEX_TOKEN` |
 | `azure-devops-pat` | an Azure DevOps personal access token | `dev.azure.com` | `AZURE_DEVOPS_PAT` |
 | `github` | a GitHub token | `api.github.com` as it is, `github.com` encoded for git; with `host`, that host and its API host | `GITHUB_TOKEN` and `GH_TOKEN`, and `HURA_GITHUB_BASIC` for git; `GH_HOST` with `host` |
 | `azure-cli` | Entra tokens, minted by this machine's `az` | the hosts listed per resource | an `az` that answers with them |
@@ -136,7 +138,9 @@ Claude's credentials gets the default account, and its record names the one
 it got; which account a session runs on is decided when it starts. The sign-in
 runs `claude setup-token` on the server and keeps each token in the state
 directory, beside the server's other secrets (`agent-auth/claude/<name>`);
-nothing a client can ask for returns one.
+nothing a client can ask for returns one. ChatGPT accounts, for Codex, are the
+same, named `codex:<name>`, from Settings → ChatGPT accounts; see
+[codex.md](codex.md#signing-it-in).
 
 The runtime runs a `command` from a temporary directory of its own, so give
 paths in full; `~` and a relative path are not guaranteed to mean what they do

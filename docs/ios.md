@@ -93,11 +93,11 @@ every row a handle to drag, and the projects too:
 | | |
 | --- | --- |
 | Integrations | MCP servers to start, restart or stop, the secrets they are given, and the skills new sessions get. See [mcp.md](mcp.md) and [skills.md](skills.md). A phone has no skills of its own to push |
-| Settings | the server's name on this phone, [notifications](#notifications-and-the-live-activity), and the server's config file: branch prefix, base branch, agent, credentials, how sessions are named, how many run at once, whether it updates itself, and its Claude accounts ([install.md](install.md#installing-the-pieces)). **Save** writes the file |
+| Settings | the server's name on this phone, [notifications](#notifications-and-the-live-activity), and the server's config file: branch prefix, base branch, agent, credentials, how sessions are named, how many run at once, whether it updates itself, its Claude accounts ([install.md](install.md#installing-the-pieces)), and its ChatGPT accounts for Codex, signed in by entering the code it shows on the page it opens and then **Done** ([codex.md](codex.md#signing-it-in)). **Save** writes the file |
 | Usage | the Claude accounts' rate limits and when each resets, what the running worktrees have spent, and each worktree by what it cost |
 | About | this app's version, the server's `hurad` and protocol version, its address and certificate, and updating or restarting it ([install.md](install.md#updating-from-the-desktop-or-the-phone)) |
 
-![The devbox server's screen: its sessions as rows under their projects, docs-search working, relay-tls and price-rounding needing you with what they ask, saved-carts setting up, and release-notes queued next](../site/images/ios-servers.png)
+![The devbox server's screen: its sessions as rows under their projects, docs-search working, relay-tls and price-rounding needing you with what they ask, saved-carts setting up, release-notes queued next, and cart-totals on Codex, each row with its agent's mark](../site/images/ios-servers.png)
 
 ## Starting a worktree
 
@@ -114,7 +114,9 @@ agent should do and send it. Under the box are the agent (**Chat** or
   clock and shows it back in yours.
 
 Rows under the composer choose where it runs (a sandbox, or a worktree on the
-server when the server allows them), the base branch, the network policy and
+server when the server allows them), the **Agent** (**Claude Code** or
+**Codex**, on a server that runs both; see [codex.md](codex.md)) and the
+account it runs on, the base branch, the network policy and
 the name; and below those the toolchains, credentials, skills and MCP servers,
 each only when the server has any. The form opens with the project's defaults,
 and the server's where the project sets none. A name left blank is made by

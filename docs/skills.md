@@ -24,7 +24,8 @@ The whole directory travels, not just the manifest: `SKILL.md` beside its
 scripts, references and templates, packed with `tar` on the host and unpacked
 into `/home/agent/.claude/skills` as a seeder step before the agent starts.
 Symlinks inside are followed, so a skill that is itself a link arrives as its
-contents. A skill above 256KiB packed is refused rather than copied into every
+contents. A worktree running [Codex](codex.md) finds the same skills in
+`~/.agents/skills`, where Codex looks. A skill above 256KiB packed is refused rather than copied into every
 sandbox -- at that size something has a virtualenv or a video in it by
 accident.
 

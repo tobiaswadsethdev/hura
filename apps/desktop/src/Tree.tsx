@@ -1153,7 +1153,7 @@ function Worktree({
               have: where it is (its project too, off its project's folder),
               which gives way first, and after it the rest in fixed places
               so each lines up down the list: what is rarer (asleep, not
-              sandboxed, a full context, another agent), how far it has got,
+              sandboxed, a full context), how far it has got, the agent last,
               its pull request as one mark in its checks' colour, a port or
               a preview, and messages waiting for it. */}
           <span className="mt-0.5 flex h-5 min-w-0 items-center gap-2 pl-[22px] text-[11.5px] text-sidebar-secondary-label">
@@ -1163,13 +1163,13 @@ function Worktree({
             </span>
             {/* The rest against the right edge, in the same order on every
                 row so the last of them ends the line: what is rarer (asleep,
-                a full context, another agent), how far it has got, not
-                sandboxed, its pull request, a port, and messages waiting. A
-                row with none gives the room to the branch. */}
+                a full context), how far it has got, not sandboxed, its pull
+                request, a port, messages waiting, and last the agent's mark,
+                on every row now that there are two, so the marks line up down
+                the list as the phone's do. */}
             <span className="flex shrink-0 items-center justify-end gap-1.5">
               {s.hibernated != null && <AsleepMark />}
               {usage && <Context usage={usage} />}
-              {s.agent && s.agent !== "claude" && <AgentMark agent={s.agent} className="size-3.5 opacity-60" />}
               {stat && <Stat stat={stat} />}
               {s.backend === "worktree" && (
                 <span className="inline-flex text-warning-foreground" title="A worktree on the server: not isolated">
@@ -1212,6 +1212,7 @@ function Worktree({
                 </span>
               )}
               <WaitingMessages messages={waiting} />
+              <AgentMark agent={s.agent} className="size-3.5" />
             </span>
           </span>
           {/* What it is waiting on you for, said, so it can be read from the

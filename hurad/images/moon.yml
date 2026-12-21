@@ -6,9 +6,10 @@ language: 'javascript'
 layer: 'configuration'
 
 tasks:
-  # The chat host, which runs the Agent SDK inside a sandbox.
+  # The chat host, which runs the Agent SDK inside a sandbox, and its Codex
+  # half.
   test:
-    command: 'node --test hura-base/hura-agent.test.mjs'
+    command: 'node --test hura-base/hura-agent.test.mjs hura-base/hura-codex.test.mjs'
     inputs:
       - 'hura-base/**/*'
 

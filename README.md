@@ -78,6 +78,9 @@ one:
   the Agent SDK *inside* the sandbox, on the same `claude` under the same policy,
   and the terminal is one setting away. More conversations, or shells, open
   beside it. See [docs/desktop.md](docs/desktop.md#talking-to-the-agent).
+- **Claude Code or Codex.** A worktree runs OpenAI's Codex instead when you
+  choose it, on a ChatGPT plan signed in from Settings or an API key, in the
+  same sandbox, as a chat or a terminal. See [docs/codex.md](docs/codex.md).
 - **Several agents at once, without babysitting.** A session blocked on a
   permission prompt says so in the list -- and the window sends an OS
   notification the moment it starts waiting, so watching costs nothing at all.

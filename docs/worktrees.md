@@ -36,6 +36,8 @@ on its row and in its facts, on the desktop and on the phone.
   the server user's own `~/.claude` apply, as they do to any `claude` they run.
 * **No previews.** Its ports are the server's own, so the ports pane is not
   shown. A dev server it starts is on the server's loopback.
+* **Claude Code only.** [Codex](codex.md) runs in a sandbox, so the agent menu
+  offers it only for one.
 
 Turn it on for a machine that is yours and whose user is the one you would
 run Claude Code as anyway.

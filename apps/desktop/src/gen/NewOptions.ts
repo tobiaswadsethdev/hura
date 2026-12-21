@@ -67,13 +67,28 @@ worktrees: boolean,
 models: Array<ModelChoice>, 
 /**
  * The models each signed-in account offers, by the credential it is
- * (`claude:work`): Claude Code's own list for it, which can have models
- * [`Self::models`] does not, like one only some accounts have. A session
- * on an account not in here, or on none, is offered [`Self::models`].
+ * (`claude:work`, `codex:personal`): its agent's own list for it, which
+ * can have models [`Self::models`] or [`Self::codex_models`] does not,
+ * like one only some accounts have. A session on an account not in here,
+ * or on none, is offered those.
  */
 account_models: Record<string, Array<ModelChoice>>, 
 /**
  * Whether files can be sent with the task. No from a server from before
  * they could, which would start the session without them.
  */
-task_files: boolean, };
+task_files: boolean, 
+/**
+ * The agents a session can run, Claude Code first: one of them goes in
+ * [`NewSession::agent`]. Empty from a server from before there was a
+ * choice, which a form takes as there being none to offer.
+ */
+agents: Array<string>, 
+/**
+ * The models a Codex session can be started on, as the server's own
+ * `codex` lists them signed out: what a form offers for an account no
+ * chat has yet said its own for (see [`Self::account_models`]). Empty
+ * until it has been asked, or with no `codex` on the server, which leaves
+ * a form offering Codex's default alone.
+ */
+codex_models: Array<ModelChoice>, };

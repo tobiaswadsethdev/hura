@@ -43,7 +43,7 @@
     <aside class="docs-side" id="docs-side">
       <nav aria-label="Documentation">
 <p class="side-group">Getting started</p><ul><li><a href="./">Overview</a></li><li><a href="install.html">Installing hura</a></li><li><a href="server.html">The server</a></li><li><a href="configuration.html">Configuration</a></li></ul>
-<p class="side-group">Using hura</p><ul><li><a href="desktop.html">The desktop app</a></li><li><a href="ios.html">The iPhone app</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="tickets.html">Tickets and pull requests</a></li><li><a href="account.html">Your hura cloud account</a></li><li><a href="notifications.html" aria-current="page">Notifications on a phone</a></li><li><a href="worktrees.html">Worktree sessions</a></li></ul>
+<p class="side-group">Using hura</p><ul><li><a href="desktop.html">The desktop app</a></li><li><a href="ios.html">The iPhone app</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="tickets.html">Tickets and pull requests</a></li><li><a href="account.html">Your hura cloud account</a></li><li><a href="notifications.html" aria-current="page">Notifications on a phone</a></li><li><a href="codex.html">Codex</a></li><li><a href="worktrees.html">Worktree sessions</a></li></ul>
 <p class="side-group">Sandboxes</p><ul><li><a href="policy.html">Policy</a></li><li><a href="git-hosts.html">Git hosts</a></li><li><a href="toolchains.html">Toolchains</a></li><li><a href="skills.html">Skills</a></li><li><a href="mcp.html">MCP servers</a></li><li><a href="sandbox-image.html">The sandbox image</a></li></ul>
 <p class="side-group">Reference</p><ul><li><a href="relay-api.html">The relay's API</a></li><li><a href="cloud.html">hura cloud</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="moon.html">moon</a></li></ul>
       </nav>
@@ -70,6 +70,7 @@ one push token per paired client. The token can make that client's phone show
 a notification, and that is all it can do. The relay stores only a hash of it.</p>
 <h2 id="what-notifies">What notifies<a class="anchor" href="#what-notifies" aria-label="Link to this section">#</a></h2>
 <div class="table"><table><thead><tr><th>What happened</th><th>Kind</th><th>Body</th></tr></thead><tbody><tr><td>A chat session asks for permission</td><td><code>claude_permission</code>, with Allow and Deny</td><td>what it asks, e.g. <code>Bash: npm test</code></td></tr><tr><td>Any other wait: a terminal session's prompt, or a question or plan in a chat session</td><td><code>claude_needs_input</code></td><td>a question in its own words (<code>Which database should we use?</code>), <code>Claude has a plan for you to review</code>, <code>Claude is asking to use Bash</code>, or Claude Code's own sentence</td></tr><tr><td>A turn finishes: running or waiting, then idle</td><td><code>claude_turn_finished</code></td><td><code>Claude finished and is waiting for you</code></td></tr><tr><td>A session fails</td><td><code>claude_failed</code></td><td><code>The session failed</code></td></tr></tbody></table></div>
+<p>A session running Codex says <code>Codex</code> where these say <code>Claude</code>: <code>Codex finished and is waiting for you</code>. The kinds keep their names, which are the relay's.</p>
 <p>The title is the session's name, and the subtitle is its project -- or, for a
 session filed under none, this machine's hostname. The phone puts its own name
 for the server in front, as <code>Mac · scope-creep</code>, because the server does not
@@ -204,7 +205,7 @@ API says:</p>
 </ul>
       </article>
       <p class="edit"><a href="https://github.com/tobiaswadsethdev/hura/blob/main/docs/notifications.md">Edit this page on GitHub</a></p>
-      <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="account.html"><span>Previous</span>Your hura cloud account</a><a class="pager-next" href="worktrees.html"><span>Next</span>Worktree sessions</a></nav>
+      <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="account.html"><span>Previous</span>Your hura cloud account</a><a class="pager-next" href="codex.html"><span>Next</span>Codex</a></nav>
     </main>
 
     <aside class="docs-toc" aria-label="On this page">

@@ -616,7 +616,7 @@ fn credential(name: &str, c: RawCredential) -> Result<crate::credentials::Creden
         refuse("host", c.host.is_some())?;
     }
     let delivery = match kind {
-        Kind::ClaudeOauth | Kind::AzureDevOpsPat => {
+        Kind::ClaudeOauth | Kind::AzureDevOpsPat | Kind::OpenAiApiKey | Kind::CodexChatGpt => {
             refuse("feed", c.feed.is_some())?;
             refuse("hosts", c.hosts.is_some())?;
             refuse("az", c.az.is_some())?;

@@ -21,7 +21,7 @@ accounts: Array<Account>,
  */
 pending: PendingSignIn | null, 
 /**
- * Whether `claude` is on the server, which a sign-in runs. Without it a
- * token can still be pasted.
+ * Whether the agent's command (`claude`, `codex`) is on the server,
+ * which a sign-in runs. Without it Claude's token can still be pasted.
  */
 can_sign_in: boolean, };

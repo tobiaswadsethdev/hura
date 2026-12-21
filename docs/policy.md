@@ -70,6 +70,10 @@ path = "/**/git-receive-pack"
 An OpenShell YAML policy is refused by name: its binaries and filesystem
 sections have nothing to apply to.
 
+The model API in these is Anthropic's. A worktree running Codex is also given
+`api.openai.com` and `chatgpt.com` when its template opens the model API, on
+its own sandbox and no other; see [codex.md](codex.md#the-network).
+
 ### Templates of your own
 
 A policy for one repository's work belongs to whoever does it, not to hura.

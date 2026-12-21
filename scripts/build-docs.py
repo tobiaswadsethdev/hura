@@ -46,6 +46,7 @@ NAV = [
         ("tickets", "Tickets and pull requests"),
         ("account", "Your hura cloud account"),
         ("notifications", "Notifications on a phone"),
+        ("codex", "Codex"),
         ("worktrees", "Worktree sessions"),
     ]),
     ("Sandboxes", [

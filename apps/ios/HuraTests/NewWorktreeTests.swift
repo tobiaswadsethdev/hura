@@ -68,6 +68,34 @@ private func checkout(branch: String? = "feature", onRemote: Bool = true, toolch
     #expect(DraftDefaults(project: own, options: o, checkout: nil).providers == ["github", "claude:personal"])
 }
 
+/// A draft starts on Claude Code, so a Codex account among the defaults
+/// doesn't stand in for Claude's: the default Claude account is still ticked.
+@Test func aDraftStartsOnClaudeCodeWithItsAccount() throws {
+    let o = try decode(NewOptions.self, """
+    {"policies": [], "toolchains": [],
+     "providers": [{"name": "codex:plus", "kind": "codex-chatgpt", "default": true},
+                   {"name": "claude:work", "kind": "claude-code-oauth", "default": true}],
+     "providers_error": null, "default_policy": "feature-work", "default_providers": ["codex:plus"],
+     "default_base": null, "skills": [], "mcp": [], "default_interface": "chat", "worktrees": false,
+     "agents": ["claude", "codex"]}
+    """)
+    #expect(DraftDefaults(project: ProjectDefaults(), options: o, checkout: nil).providers == ["codex:plus", "claude:work"])
+}
+
+/// An account is named by what follows its agent, whichever agent it is; a
+/// config file's credential by its table's name.
+@Test func anAccountIsNamedWithoutItsAgent() {
+    #expect(NewWorktreeView.accountName("claude:work") == "work")
+    #expect(NewWorktreeView.accountName("codex:plus") == "plus")
+    #expect(NewWorktreeView.accountName("openai") == "openai")
+}
+
+/// Codex has no plan mode to offer.
+@Test func codexIsOfferedNoPlanMode() {
+    #expect(ChatView.modes(for: "codex").map(\.value) == ["auto", "default", "acceptEdits"])
+    #expect(ChatView.modes(for: nil).map(\.value).contains("plan"))
+}
+
 @Test func aProjectsWorktreeIsASandboxWhereTheServerAllowsNone() throws {
     let d = DraftDefaults(project: ProjectDefaults(worktree: true), options: try options(worktrees: nil), checkout: nil)
     #expect(!d.worktree)

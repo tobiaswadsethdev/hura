@@ -156,6 +156,14 @@ enum Command {
         port: u16,
         host: String,
     },
+    /// Print an agent account's access token, refreshed first when it is
+    /// about to expire. Run by the sandbox runtime for a Codex account's
+    /// secret; not for typing.
+    #[command(hide = true)]
+    AgentToken {
+        agent: String,
+        file: std::path::PathBuf,
+    },
 
     /// Start a session: create a sandbox, clone the repo, cut a work branch.
     New(NewArgs),
@@ -374,13 +382,18 @@ struct NewArgs {
     #[arg(long)]
     no_start: bool,
 
-    /// What the agent is: `chat`, drawn by the window through the Agent SDK,
-    /// or `terminal`, Claude Code's own interface in tmux. Defaults to
-    /// `interface` in the config file, else `chat`.
+    /// The agent: `claude` (Claude Code) or `codex` (OpenAI's Codex).
+    /// Defaults to `claude`.
+    #[arg(long)]
+    agent: Option<String>,
+    /// What the agent is: `chat`, drawn by the window, or `terminal`, the
+    /// agent's own interface in tmux. Defaults to `interface` in the config
+    /// file, else `chat`.
     #[arg(long, value_parser = parse_interface)]
     interface: Option<chat::Interface>,
-    /// The model the agent starts on: `opus`, `sonnet`, `haiku`, or a model
-    /// id. Defaults to the agent's own default.
+    /// The model the agent starts on: for Claude Code `opus`, `sonnet`,
+    /// `haiku`, or a model id; for Codex a model id. Defaults to the agent's
+    /// own default.
     #[arg(long)]
     model: Option<String>,
     /// A plain `git worktree` on this machine instead of a sandbox, running
@@ -549,6 +562,14 @@ fn main() -> ExitCode {
             port,
             host,
         }) => relay::run(&sandbox, port, &host).map_err(Into::into),
+        Some(Command::AgentToken { agent, file }) => {
+            if agent == "codex" {
+                hura_core::chatgpt::access_token(&file).map(|token| println!("{token}"))
+            } else {
+                Err(format!("hura keeps no refreshing token for `{agent}`"))
+            }
+            .map_err(Into::into)
+        }
         Some(Command::Doctor) => {
             let mut checks = doctor::run(backends.sandboxed(), &loaded);
             // Appended here rather than inside `doctor::run`, because both need
@@ -893,6 +914,10 @@ fn cmd_new(backends: &Backends, args: NewArgs, cfg: &Config) -> Fallible {
     } else {
         args.providers
     };
+    let agent = hura_core::session::agent_named(args.agent.as_deref())?;
+    if hura_core::session::is_codex(&agent) && args.worktree {
+        return Err("a worktree session runs Claude Code; Codex runs in a sandbox".into());
+    }
     let (name, title) = match args.name {
         Some(n) => (n, None),
         None => {
@@ -946,6 +971,7 @@ fn cmd_new(backends: &Backends, args: NewArgs, cfg: &Config) -> Fallible {
         interface: args.interface.unwrap_or_else(|| cfg.interface()),
         worktree: args.worktree,
         model: ops::clean_model(args.model)?,
+        agent,
         files: Vec::new(),
     };
     if draft.worktree && !cfg.worktrees {
@@ -1054,6 +1080,7 @@ fn cmd_enqueue(args: NewArgs, cfg: &Config) -> Fallible {
         interface: Some(args.interface.unwrap_or_else(|| cfg.interface())),
         worktree: args.worktree,
         model: ops::clean_model(args.model)?,
+        agent: args.agent,
         files: Vec::new(),
     };
     let id = queue::add(new, at, None, cfg)?;

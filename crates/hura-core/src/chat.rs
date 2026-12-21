@@ -54,6 +54,8 @@ pub const PREFIX: &str = "chat-";
 /// The host as this `hurad` was built with it, which every chat session it
 /// makes in a sandbox runs. See [`place_host`].
 const HOST_SCRIPT: &str = include_str!("../../../hurad/images/hura-base/hura-agent.mjs");
+/// The Codex half of the host, placed beside it for a session running Codex.
+const CODEX_HOST_SCRIPT: &str = include_str!("../../../hurad/images/hura-base/hura-codex.mjs");
 /// Where a sandbox keeps the host `hurad` gave it, beside a link to the
 /// image's Agent SDK, which an ES module finds in a `node_modules` next to it.
 const SANDBOX_HOST_DIR: &str = "/sandbox/.hura/host";
@@ -93,14 +95,37 @@ pub fn place_host(backend: &dyn Backend, session: &Session) -> Result<(), String
             HOST_SCRIPT.as_bytes(),
         )
         .map_err(|e| e.to_string())?;
+    if !out.ok() {
+        return Err(format!(
+            "could not give the sandbox this hurad's chat host: {}",
+            out.stderr.trim()
+        ));
+    }
+    if !crate::session::is_codex(&session.agent) {
+        return Ok(());
+    }
+    let out = backend
+        .exec_stdin(
+            session,
+            &["sh", "-c", &place_codex_script()],
+            CODEX_HOST_SCRIPT.as_bytes(),
+        )
+        .map_err(|e| e.to_string())?;
     if out.ok() {
         Ok(())
     } else {
         Err(format!(
-            "could not give the sandbox this hurad's chat host: {}",
+            "could not give the sandbox this hurad's Codex host: {}",
             out.stderr.trim()
         ))
     }
+}
+
+fn place_codex_script() -> String {
+    format!(
+        "set -e\nmkdir -p {dir}\ncat > {dir}/hura-codex.mjs.new\nmv -f {dir}/hura-codex.mjs.new {dir}/hura-codex.mjs\n",
+        dir = SANDBOX_HOST_DIR,
+    )
 }
 
 fn place_host_script() -> String {
@@ -540,8 +565,15 @@ pub fn start_script(backend: &dyn Backend, session: &Session) -> String {
         .as_ref()
         .map(|m| format!(" --model {}", sh_quote(m)))
         .unwrap_or_default();
+    // Which agent the host talks to: Claude Code unless the session runs
+    // Codex, which `hura-codex.mjs` speaks to instead.
+    let kind = if crate::session::is_codex(&session.agent) {
+        "HURA_AGENT_KIND=codex "
+    } else {
+        ""
+    };
     let serve = format!(
-        "while :; do {agent} serve --port {port} --cwd {repo} --task-file {task} --task-files {files}{model}; \
+        "while :; do {kind}{agent} serve --port {port} --cwd {repo} --task-file {task} --task-files {files}{model}; \
          echo 'hura-agent stopped; starting it again'; sleep 2; done",
         agent = backend.hura_agent(session),
         port = port(session),

@@ -61,6 +61,8 @@ pub struct Seen {
     pub ask: Option<String>,
     /// What that request asks, in one line: `Bash: npm test`.
     pub prompt: Option<String>,
+    /// What the agent is called in a notification: `Claude`, or `Codex`.
+    pub who: &'static str,
 }
 
 /// What a notification says, before it has an id or a subtitle.
@@ -242,12 +244,12 @@ fn phase_of(s: &Seen, was: Option<Phase>) -> Option<Phase> {
 /// What a session's activity is told on moving into `phase`.
 fn activity(s: &Seen, phase: Phase, since: Option<u64>) -> Said {
     let (body, ask) = match phase {
-        Phase::Working => ("Claude is working".into(), None),
+        Phase::Working => (format!("{} is working", s.who), None),
         Phase::Permission | Phase::Input => {
             let (_, body, ask) = waiting(s);
             (body, ask)
         }
-        Phase::Done => ("Claude finished and is waiting for you".into(), None),
+        Phase::Done => (format!("{} finished and is waiting for you", s.who), None),
         Phase::Failed => ("The session failed".into(), None),
         Phase::Ended => ("The session ended".into(), None),
     };
@@ -272,7 +274,7 @@ fn waiting(s: &Seen) -> (&'static str, String, Option<String>) {
             CLAUDE_PERMISSION,
             s.prompt
                 .clone()
-                .unwrap_or_else(|| asking(s.detail.as_deref())),
+                .unwrap_or_else(|| asking(s.who, s.detail.as_deref())),
             Some(id.clone()),
         ),
         // A question in its own words, when the host said them. An older
@@ -282,10 +284,10 @@ fn waiting(s: &Seen) -> (&'static str, String, Option<String>) {
             s.prompt
                 .clone()
                 .filter(|p| !p.trim().is_empty() && p.trim() != tool)
-                .unwrap_or_else(|| asking(s.detail.as_deref())),
+                .unwrap_or_else(|| asking(s.who, s.detail.as_deref())),
             None,
         ),
-        None => (CLAUDE_NEEDS_INPUT, asking(s.detail.as_deref()), None),
+        None => (CLAUDE_NEEDS_INPUT, asking(s.who, s.detail.as_deref()), None),
     }
 }
 
@@ -320,7 +322,7 @@ fn said_about(s: &Seen, was: Option<&Last>) -> Option<Said> {
         }
         State::Idle if matches!(was_agent, Some(State::Running | State::Waiting)) => Some(said(
             CLAUDE_TURN_FINISHED,
-            "Claude finished and is waiting for you".into(),
+            format!("{} finished and is waiting for you", s.who),
             None,
         )),
         _ => None,
@@ -335,10 +337,10 @@ fn said_about(s: &Seen, was: Option<&Last>) -> Option<Said> {
 /// tool's name is for a program: the two that ask rather than act are said
 /// as what they are, and an MCP server's tool by its own name and its
 /// server's.
-fn asking(detail: Option<&str>) -> String {
+fn asking(who: &str, detail: Option<&str>) -> String {
     match detail.map(str::trim).filter(|d| !d.is_empty()) {
-        Some("AskUserQuestion") => "Claude has a question for you".into(),
-        Some("ExitPlanMode") => "Claude has a plan for you to review".into(),
+        Some("AskUserQuestion") => format!("{who} has a question for you"),
+        Some("ExitPlanMode") => format!("{who} has a plan for you to review"),
         Some(tool) if !tool.contains(char::is_whitespace) => {
             let tool = match tool.strip_prefix("mcp__").and_then(|t| t.split_once("__")) {
                 Some((server, name)) if !server.is_empty() && !name.is_empty() => {
@@ -346,10 +348,10 @@ fn asking(detail: Option<&str>) -> String {
                 }
                 _ => tool.to_string(),
             };
-            format!("Claude is asking to use {tool}")
+            format!("{who} is asking to use {tool}")
         }
         Some(sentence) => sentence.to_string(),
-        None => "Claude needs your input".into(),
+        None => format!("{who} needs your input"),
     }
 }
 
@@ -378,6 +380,11 @@ fn observe() -> Option<Vec<Seen>> {
                 ask: report.as_ref().and_then(|r| r.ask.clone()),
                 prompt: report.as_ref().and_then(|r| r.prompt.clone()),
                 detail: report.and_then(|r| r.detail),
+                who: if hura_core::session::is_codex(&s.agent) {
+                    "Codex"
+                } else {
+                    "Claude"
+                },
             }
         })
         .collect();
@@ -461,6 +468,7 @@ mod tests {
             detail: None,
             ask: None,
             prompt: None,
+            who: "Claude",
         }
     }
 
@@ -783,24 +791,28 @@ mod tests {
 
     #[test]
     fn the_body_reads_either_kind_of_detail() {
-        assert_eq!(asking(Some("Edit")), "Claude is asking to use Edit");
         assert_eq!(
-            asking(Some("AskUserQuestion")),
+            asking("Claude", Some("Edit")),
+            "Claude is asking to use Edit"
+        );
+        assert_eq!(asking("Codex", Some("Bash")), "Codex is asking to use Bash");
+        assert_eq!(
+            asking("Claude", Some("AskUserQuestion")),
             "Claude has a question for you"
         );
         assert_eq!(
-            asking(Some("ExitPlanMode")),
+            asking("Claude", Some("ExitPlanMode")),
             "Claude has a plan for you to review"
         );
         assert_eq!(
-            asking(Some("mcp__github__create_issue")),
+            asking("Claude", Some("mcp__github__create_issue")),
             "Claude is asking to use create_issue (github)"
         );
         assert_eq!(
-            asking(Some("Claude needs your permission to use Bash")),
+            asking("Claude", Some("Claude needs your permission to use Bash")),
             "Claude needs your permission to use Bash"
         );
-        assert_eq!(asking(Some("  ")), "Claude needs your input");
-        assert_eq!(asking(None), "Claude needs your input");
+        assert_eq!(asking("Claude", Some("  ")), "Claude needs your input");
+        assert_eq!(asking("Claude", None), "Claude needs your input");
     }
 }

@@ -349,10 +349,10 @@ const STEER_KEYS = MAC ? "⌘↵" : "Ctrl+Enter";
 const steering = (e: { metaKey: boolean; ctrlKey: boolean }) => (MAC ? e.metaKey : e.ctrlKey);
 
 const MODES = [
-  { value: "auto", label: "Auto", hint: "Decides what to ask" },
-  { value: "default", label: "Ask", hint: "Before edits and commands" },
-  { value: "acceptEdits", label: "Accept Edits", hint: "Asks for the rest" },
-  { value: "plan", label: "Plan", hint: "Changes nothing" },
+  { value: "auto", label: "Auto" },
+  { value: "default", label: "Ask" },
+  { value: "acceptEdits", label: "Accept Edits" },
+  { value: "plan", label: "Plan" },
 ];
 const MODE_ICONS: Record<string, React.ComponentType<{ size?: number }>> = {
   auto: ModeAuto,
@@ -534,12 +534,12 @@ function CommandList({
 /// A line under what is typed saying what sending it will do, when that is
 /// not to say it to Claude: run a shell command, or run a slash command,
 /// which says what it does once the list of them has gone.
-function ModeNote({ what, open }: { what: Typed; open: boolean }) {
+function ModeNote({ what, open, agent }: { what: Typed; open: boolean; agent: string }) {
   if (what.kind === "shell") {
     return (
       <p className="chat-mode">
         <Shell />
-        Runs in the working copy; Claude sees what it prints with your next message
+        Runs in the working copy; {agent === "codex" ? "Codex" : "Claude"} sees what it prints with your next message
       </p>
     );
   }
@@ -1100,7 +1100,7 @@ function Composer({
             }}
           />
         </div>
-        <ModeNote what={what} open={offered.length > 0} />
+        <ModeNote what={what} open={offered.length > 0} agent={agent} />
         {/* The phone's footer: + holding what goes with the message and
             what to do with it instead of sending it now, the model and the
             mode as pills, and on the right how full the context is and the
@@ -1179,7 +1179,7 @@ function Composer({
               onEffort={(next) => onCommand({ op: "effort", effort: next })}
             />
           )}
-          <ModeControl mode={state?.mode ?? "auto"} onChange={(mode) => onCommand({ op: "mode", mode })} />
+          <ModeControl agent={agent} mode={state?.mode ?? "auto"} onChange={(mode) => onCommand({ op: "mode", mode })} />
           <span className="chat-facts">{state?.status === "compacting" && <span>compacting</span>}</span>
           {(state?.started || usage) && (
             <ContextRing
@@ -1299,21 +1299,22 @@ function AgainControl({
 /// The permission mode, as T3 Code's composer draws it: its glyph and its
 /// name, borderless until pointed at, and a menu of the four with what each
 /// asks before.
-function ModeControl({ mode, onChange }: { mode: string; onChange: (mode: string) => void }) {
+function ModeControl({ agent, mode, onChange }: { agent: string; mode: string; onChange: (mode: string) => void }) {
   const menu = useButtonMenu();
-  const current = MODES.find((m) => m.value === mode) ?? MODES[0];
+  // Codex has no plan mode: `hura-codex.mjs` would ask as Ask does.
+  const modes = agent === "codex" ? MODES.filter((m) => m.value !== "plan") : MODES;
+  const current = modes.find((m) => m.value === mode) ?? modes[0];
   const Icon = MODE_ICONS[current.value] ?? ModeAuto;
   return (
     <button
       className="chat-control"
-      title={`Permission mode: ${current.label}. ${current.hint}`}
+      title={`Permission mode: ${current.label}`}
       aria-label={`Permission mode: ${current.label}`}
       aria-haspopup="menu"
       onClick={menu(
         () =>
-          MODES.map((m) => ({
+          modes.map((m) => ({
             label: m.label,
-            hint: m.hint,
             checked: m.value === mode,
             run: () => onChange(m.value),
           })),

@@ -64,17 +64,28 @@ const CLAUDE_SETTINGS: &str = include_str!("../../../hurad/images/hura-base/clau
 /// The chat agent's host: the Agent SDK, run from inside the sandbox. See
 /// [`crate::chat`].
 const HURA_AGENT: &str = include_str!("../../../hurad/images/hura-base/hura-agent.mjs");
+/// The Codex chat host, which `hura-agent.mjs` runs a Codex chat through.
+const HURA_CODEX: &str = include_str!("../../../hurad/images/hura-base/hura-codex.mjs");
+/// Codex's configuration and hooks, as `claude-settings.json` is Claude Code's.
+const CODEX_CONFIG: &str = include_str!("../../../hurad/images/hura-base/codex-config.toml");
+const CODEX_HOOKS: &str = include_str!("../../../hurad/images/hura-base/codex-hooks.json");
+/// Records those hooks as trusted while the image is built.
+const CODEX_TRUST: &str = include_str!("../../../hurad/images/hura-base/codex-trust.mjs");
 /// The stand-in Azure CLI, which answers token requests with a session's
 /// placeholders. See [`crate::credentials`].
 const AZ: &str = include_str!("../../../hurad/images/hura-base/az");
 
 /// Files making up the build context, as (name in the context, content).
-const CONTEXT: [(&str, &str); 6] = [
+const CONTEXT: [(&str, &str); 10] = [
     ("Dockerfile", DOCKERFILE),
     ("hura-status", HURA_STATUS),
     ("hura-usage", HURA_USAGE),
     ("claude-settings.json", CLAUDE_SETTINGS),
     ("hura-agent.mjs", HURA_AGENT),
+    ("hura-codex.mjs", HURA_CODEX),
+    ("codex-config.toml", CODEX_CONFIG),
+    ("codex-hooks.json", CODEX_HOOKS),
+    ("codex-trust.mjs", CODEX_TRUST),
     ("az", AZ),
 ];
 
@@ -108,6 +119,9 @@ pub const CHAT_HOST_BROUGHT: &str = "files, read receipts and subagents in chats
 /// The label an image carrying the stand-in `az` carries, which a session
 /// with an `azure-cli` credential needs; see `hurad/images/hura-base/az`.
 const AZURE_LABEL: &str = "hura.azure";
+/// The label an image carrying Codex carries, which a session running Codex
+/// needs.
+const CODEX_LABEL: &str = "hura.codex";
 
 pub fn exists() -> bool {
     exists_tag(IMAGE)
@@ -320,10 +334,18 @@ fn build_base() -> Result<(), String> {
 /// machine pulled first. A variant's base is this image, which is only here,
 /// so only this build asks.
 fn build_argv(dir: &Path, claude: Option<&str>) -> Vec<String> {
+    build_argv_with(dir, claude, latest_codex_version().as_deref())
+}
+
+fn build_argv_with(dir: &Path, claude: Option<&str>, codex: Option<&str>) -> Vec<String> {
     let mut argv = ["build", "--pull", "-t", IMAGE].map(String::from).to_vec();
     if let Some(version) = claude {
         argv.push("--build-arg".to_string());
         argv.push(format!("CLAUDE_VERSION={version}"));
+    }
+    if let Some(version) = codex {
+        argv.push("--build-arg".to_string());
+        argv.push(format!("CODEX_VERSION={version}"));
     }
     argv.push(dir.display().to_string());
     argv
@@ -587,6 +609,27 @@ pub fn latest_claude_version() -> Option<String> {
     (version.contains('.') && looks_like_a_version).then_some(version)
 }
 
+/// The newest Codex release, from npm's registry, which the Dockerfile
+/// installs it from. `None` when it could not be asked, which leaves the
+/// Dockerfile to ask for itself.
+pub fn latest_codex_version() -> Option<String> {
+    let out = crate::host::command(crate::host::system_tool("curl"))
+        .args(["-fsSL", "--connect-timeout", "3", "--max-time", "10"])
+        .arg("https://registry.npmjs.org/@openai/codex/latest")
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+    let version = json["version"].as_str()?.to_string();
+    let plain = version.split('.').count() == 3
+        && version
+            .split('.')
+            .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()));
+    plain.then_some(version)
+}
+
 /// The Claude Code version inside the built image.
 ///
 /// A container start, so it is only worth doing where the answer is the point --
@@ -675,6 +718,8 @@ pub struct Need<'a> {
     /// Whether the session has an `azure-cli` credential, whose stand-in
     /// `az` the image has to carry.
     pub azure: bool,
+    /// Whether the session runs Codex, which the image has to carry.
+    pub codex: bool,
     /// The pin files its checkout has for those toolchains; see
     /// [`crate::pins`].
     pub pins: &'a [PinFile],
@@ -723,6 +768,8 @@ fn lacking(need: &Need, tag: &str) -> Option<&'static str> {
         Some(CHAT_HOST_BROUGHT)
     } else if need.azure && !has_label(tag, AZURE_LABEL) {
         Some("azure-cli credentials")
+    } else if need.codex && !has_label(tag, CODEX_LABEL) {
+        Some("Codex")
     } else {
         None
     }
@@ -760,6 +807,7 @@ pub fn ensure_session(
         chains: &draft.toolchains,
         chat: matches!(draft.interface, crate::chat::Interface::Chat),
         azure,
+        codex: crate::session::is_codex(&draft.agent),
         pins: &pins,
     };
     ensure(&need, cfg.image_registry())
@@ -1004,6 +1052,8 @@ fn step_back(fresh: &str, tag: &str) -> Option<&'static str> {
         Some(CHAT_HOST_BROUGHT)
     } else if has_label(tag, AZURE_LABEL) && !has_label(fresh, AZURE_LABEL) {
         Some("azure-cli credentials")
+    } else if has_label(tag, CODEX_LABEL) && !has_label(fresh, CODEX_LABEL) {
+        Some("Codex")
     } else {
         None
     }
@@ -1201,6 +1251,7 @@ mod tests {
             (CHAT_LABEL, "1".to_string()),
             (CHAT_HOST_LABEL, CHAT_HOST.to_string()),
             (AZURE_LABEL, "1".to_string()),
+            (CODEX_LABEL, "1".to_string()),
         ] {
             let pair = format!("{name}=\"{want}\"");
             assert!(
@@ -1328,17 +1379,22 @@ mod tests {
     #[test]
     fn a_resolved_claude_version_is_passed_to_docker_as_a_build_arg() {
         let dir = Path::new("/tmp/ctx");
-        let argv = build_argv(dir, Some("2.1.246"));
+        let argv = build_argv_with(dir, Some("2.1.246"), Some("0.179.0"));
         assert!(
             argv.windows(2)
                 .any(|w| w[0] == "--build-arg" && w[1] == "CLAUDE_VERSION=2.1.246"),
             "{argv:?}"
         );
+        assert!(
+            argv.windows(2)
+                .any(|w| w[0] == "--build-arg" && w[1] == "CODEX_VERSION=0.179.0"),
+            "Codex's version too: {argv:?}"
+        );
         assert_eq!(argv.last().unwrap(), "/tmp/ctx", "the context comes last");
         assert!(argv.iter().any(|a| a == "--pull"), "a fresh base: {argv:?}");
 
         // And nothing invented when the release service could not be reached.
-        let argv = build_argv(dir, None);
+        let argv = build_argv_with(dir, None, None);
         assert!(!argv.iter().any(|a| a == "--build-arg"), "{argv:?}");
         assert_eq!(argv.last().unwrap(), "/tmp/ctx");
     }

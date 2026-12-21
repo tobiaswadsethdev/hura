@@ -90,7 +90,9 @@ Everything is in `hura-core` unless the second column says otherwise.
 | `ops.rs` | the operations the CLI and the window both need, so neither reimplements the other. Everything here takes a `Backend` rather than a runtime client |
 | `backend.rs` | *where* a session runs, as a trait, so the scripts never name the runtime. `backend/sandboxed.rs` is the one this tool exists for: making a sandbox, its rules, its secrets, finding hura's among the runtime's. `backend/worktree.rs` is the other, a plain `git worktree` on the server with no isolation, for work a Linux VM cannot do; it was removed once, and came back off by default, behind `worktrees = true` in the config file. See [worktrees.md](worktrees.md) |
 | `session.rs` | what a session *is*: identity, the derived branch and sandbox names, and the metadata record written inside the sandbox |
-| `agent_auth.rs` | the Claude accounts the server is signed in to: their tokens, the default, the models each offers, and running `claude` as one |
+| `agent_auth.rs` | the Claude and ChatGPT accounts the server is signed in to: their tokens, the default, the models each Claude account offers, and running `claude` as one |
+| `chatgpt.rs` | a ChatGPT login for Codex, kept on the server and refreshed there, so a sandbox only ever has its access token's placeholder |
+| `codex.rs` | what a session running Codex needs that one running Claude Code does not: how it signs in, its MCP servers and skills, its command, the hosts it reaches, and its model list |
 | `naming.rs` | naming a session from its task: a slug and a title from Claude Haiku, through the `claude` command as the session's own account, and the slug rules when it does not answer |
 | `store.rs` | the local cache and its reconciliation against the sandboxes that exist; every write is locked |
 | `removed.rs` | the names of destroyed sessions, kept until the sandbox behind them has actually gone. Deletion is asynchronous, and a sandbox still listed with its record already dropped is the exact shape of an orphan worth adopting -- so without this a removed session came back on the next refresh, and the name could not be used again |
@@ -152,7 +154,7 @@ Everything is in `hura-core` unless the second column says otherwise.
 | `forward.rs`, `relay.rs` | *(hurad)* previews: a port inside a sandbox carried to a client's loopback, through a `socat` in the sandbox that `hurad relay` starts |
 | `share.rs` | *(hurad)* a preview at an address a browser can open, served by `hurad` over HTTPS, for a phone to hand to Safari |
 | `hibernate.rs` | *(hurad)* putting settled sessions to sleep once their agent has stopped, and waking them |
-| `signin.rs` | *(hurad)* signing the server in to Claude for a client: `claude setup-token` under a pty of its own |
+| `signin.rs` | *(hurad)* signing the server in for a client: `claude setup-token`, or `codex login --device-auth`, under a pty of its own |
 | `restart.rs` | *(hurad)* restarting the server because a client asked, by itself rather than through whatever supervises it |
 | `access.rs` | *(hurad)* on a Mac, what macOS lets `hurad` do, and `hurad grant` asking for more |
 | `App.tsx` | *(desktop)* the workspace: the project tree, the tabs and the dock |
@@ -161,6 +163,7 @@ Everything is in `hura-core` unless the second column says otherwise.
 | `chat/` | *(desktop)* a transcript folded into things to draw, tool calls as cards, and what the agent is waiting on you for |
 | `Search.tsx` | *(desktop)* searching the kept conversations, and reading one that exists nowhere else |
 | `hura-agent.mjs` | *(the image)* the process that runs the Agent SDK inside a chat session's sandbox: conversations, their transcripts, permission requests, and the status and usage files. `hurad/images/hura-base/` |
+| `hura-codex.mjs` | *(the image)* Codex behind the same `query()` `hura-agent.mjs` drives Claude Code through: `codex app-server`, its events turned into the Agent SDK's messages |
 
 ## Three rules worth knowing before you change anything
 

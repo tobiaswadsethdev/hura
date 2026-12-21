@@ -352,9 +352,10 @@ pub struct NewOptions {
     #[serde(default)]
     pub models: Vec<ModelChoice>,
     /// The models each signed-in account offers, by the credential it is
-    /// (`claude:work`): Claude Code's own list for it, which can have models
-    /// [`Self::models`] does not, like one only some accounts have. A session
-    /// on an account not in here, or on none, is offered [`Self::models`].
+    /// (`claude:work`, `codex:personal`): its agent's own list for it, which
+    /// can have models [`Self::models`] or [`Self::codex_models`] does not,
+    /// like one only some accounts have. A session on an account not in here,
+    /// or on none, is offered those.
     #[serde(default)]
     #[cfg_attr(feature = "ts", ts(type = "Record<string, Array<ModelChoice>>"))]
     pub account_models: std::collections::BTreeMap<String, Vec<ModelChoice>>,
@@ -362,6 +363,18 @@ pub struct NewOptions {
     /// they could, which would start the session without them.
     #[serde(default)]
     pub task_files: bool,
+    /// The agents a session can run, Claude Code first: one of them goes in
+    /// [`NewSession::agent`]. Empty from a server from before there was a
+    /// choice, which a form takes as there being none to offer.
+    #[serde(default)]
+    pub agents: Vec<String>,
+    /// The models a Codex session can be started on, as the server's own
+    /// `codex` lists them signed out: what a form offers for an account no
+    /// chat has yet said its own for (see [`Self::account_models`]). Empty
+    /// until it has been asked, or with no `codex` on the server, which leaves
+    /// a form offering Codex's default alone.
+    #[serde(default)]
+    pub codex_models: Vec<ModelChoice>,
 }
 
 /// The templates, with a configured YAML path in front of them when there is
@@ -435,6 +448,8 @@ pub fn new_options(backends: &Backends, cfg: &crate::config::Config) -> NewOptio
         models: model_choices(),
         account_models: crate::agent_auth::account_models_in(&crate::agent_auth::dir()),
         task_files: true,
+        agents: session::AGENTS.map(String::from).to_vec(),
+        codex_models: crate::codex::models(),
     }
 }
 
@@ -543,7 +558,9 @@ pub fn preselect_providers(
         .filter(|p| unique(&p.kind) || used_before.contains(&p.name))
         .collect();
     if !picked.iter().any(|p| Some(p.kind.as_str()) == agent)
-        && let Some(default) = providers.iter().find(|p| p.default)
+        && let Some(default) = providers
+            .iter()
+            .find(|p| p.default && Some(p.kind.as_str()) == agent)
     {
         picked.push(default);
     }
@@ -622,6 +639,12 @@ pub struct NewSession {
     /// or a model id. `None` is the agent's own default.
     #[serde(default)]
     pub model: Option<String>,
+    /// The agent the session runs, one of [`session::AGENTS`]. `None` is
+    /// Claude Code, which is what a client that has never heard of the choice
+    /// gets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub agent: Option<String>,
     /// Files sent with the task, as a chat message's are. A chat's host sends
     /// them with the first message, pictures as pictures; a terminal agent is
     /// told where they were saved.
@@ -820,6 +843,17 @@ impl NewSession {
                     .to_string(),
             );
         }
+        let agent = session::agent_named(self.agent.as_deref())?;
+        if session::is_codex(&agent) && self.worktree {
+            return Err("a worktree session runs Claude Code; Codex runs in a sandbox".to_string());
+        }
+        let interface = self.interface.unwrap_or_else(|| cfg.interface());
+        if session::is_codex(&agent)
+            && interface == crate::chat::Interface::Chat
+            && self.pull.as_ref().is_some_and(|p| p.review)
+        {
+            return Err("a pull request is reviewed by Claude Code, not Codex".to_string());
+        }
         if self.worktree && !cfg.worktrees {
             return Err("this server does not make worktree sessions;                         `worktrees = true` in its config file turns them on"
                 .to_string());
@@ -853,9 +887,10 @@ impl NewSession {
             toolchains: toolchain::resolve(&self.toolchains).map_err(|e| e.to_string())?,
             image: None,
             start: self.start,
-            interface: self.interface.unwrap_or_else(|| cfg.interface()),
+            interface,
             worktree: self.worktree,
             model: clean_model(self.model)?,
+            agent,
             files: {
                 check_files(&self.files)?;
                 self.files
@@ -940,6 +975,8 @@ pub struct Draft {
     /// The model the agent starts on; `None` for its default. See
     /// [`Session::model`].
     pub model: Option<String>,
+    /// The agent it runs, one of [`session::AGENTS`]; empty is Claude Code.
+    pub agent: String,
     /// Files sent with the task. Not on the session's record: they are the
     /// first message's, and are kept where its agent was told they are.
     pub files: Vec<crate::chat::ChatUpload>,
@@ -1388,6 +1425,9 @@ fn record(draft: &Draft) -> Session {
     s.skills = draft.skills.clone();
     s.interface = draft.interface;
     s.model = draft.model.clone();
+    if !draft.agent.is_empty() {
+        s.agent = draft.agent.clone();
+    }
     if draft.worktree {
         s.backend = session::Kind::Worktree;
     }
@@ -2333,7 +2373,11 @@ pub fn poll(backend: &dyn Backend, session: &Session) -> Poll {
     if !out.ok() {
         return Poll::default();
     }
-    let poll = parse_poll(&out.stdout, session::now_epoch());
+    // A Codex chat's host writes the file itself, as Claude's does, and
+    // has no screen to read; the trust is for Codex's own hooks.
+    let hook_waits =
+        session::is_codex(&session.agent) && session.interface == crate::chat::Interface::Terminal;
+    let poll = parse_poll_for(&out.stdout, session::now_epoch(), hook_waits);
     if let Some(branch) = &poll.branch
         && *branch != session.work_branch
     {
@@ -2522,8 +2566,15 @@ printf '
 /// Split the poll script's output and interpret each part.
 ///
 /// Separate from [`poll`] so it can be tested against captured output without a
-/// sandbox.
+/// sandbox. Claude Code's reading; see [`parse_poll_for`].
+#[cfg(test)]
 fn parse_poll(stdout: &str, now: u64) -> Poll {
+    parse_poll_for(stdout, now, false)
+}
+
+/// [`parse_poll`] for a session whose agent's hooks say when it waits:
+/// Codex's. See [`status::combine_trusting_waits`].
+fn parse_poll_for(stdout: &str, now: u64, hook_waits: bool) -> Poll {
     let (stat_part, rest) = match stdout.split_once(status::STATUS_MARKER) {
         Some(split) => split,
         // An older sandbox, or a script that failed before the first marker.
@@ -2556,11 +2607,19 @@ fn parse_poll(stdout: &str, now: u64) -> Poll {
     Poll {
         branch,
         stat: DiffStat::parse(stat_line),
-        status: status::combine(
-            status::parse_hook(hook_part).as_ref(),
-            status::scrape_pane(&plain),
-            now,
-        ),
+        status: if hook_waits {
+            status::combine_trusting_waits(
+                status::parse_hook(hook_part).as_ref(),
+                status::scrape_pane(&plain),
+                now,
+            )
+        } else {
+            status::combine(
+                status::parse_hook(hook_part).as_ref(),
+                status::scrape_pane(&plain),
+                now,
+            )
+        },
         // Kept as captured, escapes and all: the pane redraws it with the colour
         // the agent chose. Emptiness is judged on the stripped copy, because a
         // screen of nothing but colour changes is a blank screen.

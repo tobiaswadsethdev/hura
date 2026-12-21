@@ -157,6 +157,22 @@ public struct ProviderChoice: Codable, Equatable, Sendable {
     /// accounts' alike.
     public static let claudeKind = "claude-code-oauth"
 
+    /// The kinds an agent's sign-in can be, the config file's and the
+    /// signed-in accounts alike: a Claude token for Claude Code; a ChatGPT
+    /// login or an OpenAI API key for Codex. As `session::agent_provider_types`
+    /// says.
+    public static func kinds(for agent: String) -> [String] {
+        switch agent {
+        case "claude": [claudeKind]
+        case "codex": ["codex-chatgpt", "openai-api-key"]
+        default: []
+        }
+    }
+
+    /// Every kind some agent's account is, which the Account row chooses
+    /// rather than the list of credentials.
+    public static let accountKinds = kinds(for: "claude") + kinds(for: "codex")
+
     public init(name: String, kind: String, isDefault: Bool = false) {
         self.name = name
         self.kind = kind
@@ -205,16 +221,48 @@ public struct NewOptions: Codable, Equatable, Sendable {
     /// Whether files can be sent with the task. nil from a server too old to
     /// keep them, which means no.
     public var taskFiles: Bool?
+    /// The agents a session can run, Claude Code first. nil or empty from a
+    /// server from before there was a choice, which offers none.
+    public var agents: [String]?
+    /// The models a Codex session can start on before a chat on its account
+    /// has said its own, which `accountModels` then has. Empty with no
+    /// `codex` on the server, which leaves Codex's default.
+    public var codexModels: [ModelChoice]?
 
     /// The models a session on the Claude credential `account` can start on.
     public func models(for account: String?) -> [ModelChoice] {
         account.flatMap { accountModels?[$0] } ?? models ?? []
     }
 
+    /// The models a session running `agent` on `account` can start on.
+    public func models(agent: String, account: String?) -> [ModelChoice] {
+        guard agent == "codex" else { return models(for: account) }
+        return account.flatMap { accountModels?[$0] } ?? codexModels ?? []
+    }
+
+    /// The credentials that are `agent`'s accounts, the config file's and the
+    /// signed-in ones alike.
+    public func accounts(of agent: String) -> [ProviderChoice] {
+        let kinds = ProviderChoice.kinds(for: agent)
+        return providers.filter { kinds.contains($0.kind) }
+    }
+
+    /// `ticked` with `agent`'s default account added when none of its
+    /// credentials is: the server would give it anyway, and a form should
+    /// say so.
+    public func withAccount(_ ticked: [String], agent: String) -> [String] {
+        let mine = accounts(of: agent)
+        if mine.contains(where: { ticked.contains($0.name) }) { return ticked }
+        guard let fallback = mine.first(where: \.isDefault) else { return ticked }
+        return ticked + [fallback.name]
+    }
+
     enum CodingKeys: String, CodingKey {
         case policies, toolchains, providers, skills, mcp, worktrees, models
         case accountModels = "account_models"
         case taskFiles = "task_files"
+        case agents
+        case codexModels = "codex_models"
         case providersError = "providers_error"
         case defaultPolicy = "default_policy"
         case defaultProviders = "default_providers"
@@ -255,11 +303,16 @@ public struct NewSession: Encodable, Equatable, Sendable {
     /// Sent with the task, as a message's files are. Only where
     /// `NewOptions.taskFiles` says the server keeps them.
     public var files: [ChatUpload]
+    /// The agent it runs; nil for Claude Code. Only one of
+    /// `NewOptions.agents`.
+    public var agent: String?
 
     public init(project: String?, name: String?, repo: String, task: String, base: String?,
                 branch: String? = nil, policy: String, providers: [String], toolchains: [String],
                 start: Bool = true, interface: String?, ticket: TicketOrigin? = nil, pull: PullOrigin? = nil,
-                worktree: Bool = false, model: String? = nil, files: [ChatUpload] = []) {
+                worktree: Bool = false, model: String? = nil, files: [ChatUpload] = [],
+                agent: String? = nil) {
+        self.agent = agent
         self.worktree = worktree
         self.files = files
         self.model = model
@@ -280,7 +333,7 @@ public struct NewSession: Encodable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case project, name, repo, task, base, branch, policy, providers, toolchains, start, interface
-        case ticket, pull, worktree, model, files
+        case ticket, pull, worktree, model, files, agent
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -304,6 +357,9 @@ public struct NewSession: Encodable, Equatable, Sendable {
         try c.encode(worktree, forKey: .worktree)
         try c.encode(model, forKey: .model)
         try c.encode(files, forKey: .files)
+        // Left out for Claude Code, unlike the rest, so a server from before
+        // the choice gets the request it knows.
+        try c.encodeIfPresent(agent, forKey: .agent)
     }
 }
 

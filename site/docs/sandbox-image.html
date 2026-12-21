@@ -43,7 +43,7 @@
     <aside class="docs-side" id="docs-side">
       <nav aria-label="Documentation">
 <p class="side-group">Getting started</p><ul><li><a href="./">Overview</a></li><li><a href="install.html">Installing hura</a></li><li><a href="server.html">The server</a></li><li><a href="configuration.html">Configuration</a></li></ul>
-<p class="side-group">Using hura</p><ul><li><a href="desktop.html">The desktop app</a></li><li><a href="ios.html">The iPhone app</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="tickets.html">Tickets and pull requests</a></li><li><a href="account.html">Your hura cloud account</a></li><li><a href="notifications.html">Notifications on a phone</a></li><li><a href="worktrees.html">Worktree sessions</a></li></ul>
+<p class="side-group">Using hura</p><ul><li><a href="desktop.html">The desktop app</a></li><li><a href="ios.html">The iPhone app</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="tickets.html">Tickets and pull requests</a></li><li><a href="account.html">Your hura cloud account</a></li><li><a href="notifications.html">Notifications on a phone</a></li><li><a href="codex.html">Codex</a></li><li><a href="worktrees.html">Worktree sessions</a></li></ul>
 <p class="side-group">Sandboxes</p><ul><li><a href="policy.html">Policy</a></li><li><a href="git-hosts.html">Git hosts</a></li><li><a href="toolchains.html">Toolchains</a></li><li><a href="skills.html">Skills</a></li><li><a href="mcp.html">MCP servers</a></li><li><a href="sandbox-image.html" aria-current="page">The sandbox image</a></li></ul>
 <p class="side-group">Reference</p><ul><li><a href="relay-api.html">The relay's API</a></li><li><a href="cloud.html">hura cloud</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="moon.html">moon</a></li></ul>
       </nav>
@@ -185,6 +185,23 @@ checkout:</p>
 already: Claude Code
 2.1.294 was released before an Agent SDK release paired with it, and the build
 refuses a Claude Code that no SDK release names (see below).</p>
+<h2 id="codex">Codex<a class="anchor" href="#codex" aria-label="Link to this section">#</a></h2>
+<p>The image also carries Codex, for a worktree that runs it rather than Claude
+Code (<a href="codex.html">Codex</a>). It comes from npm's <code>@openai/codex</code>, whose package
+carries the release binary for each platform and whose registry checks the
+download, into <code>/usr/local/lib/codex</code> with a link on <code>PATH</code>. Its version is
+resolved on the host and passed in as <code>CODEX_VERSION</code>, for the reason Claude
+Code's is, and <code>--build-arg CODEX_VERSION=0.179.0</code> pins one.</p>
+<p>Its configuration is in <code>/home/agent/.codex</code>: <code>config.toml</code> with hura's
+defaults (no sandbox of Codex's own, no update check, the working copy
+trusted, logins kept in files), and <code>hooks.json</code>, the same hooks as Claude
+Code's settings, which Codex reads in that shape, plus <code>PermissionRequest</code>,
+which Claude Code has no hook for. Codex runs a hook only once its hash is
+recorded, so the build records them, by the hashes the installed Codex reports
+(<code>codex-trust.mjs</code>); a terminal then starts with no warning about them. The seeder adds what depends on the
+worktree: how Codex signs in, its MCP servers and its skills. The image is
+labelled <code>hura.codex</code>, and a Codex worktree on an image without it pulls or
+rebuilds it as a chat on an image without a host does.</p>
 <h2 id="the-chat-agents-host">The chat agent's host<a class="anchor" href="#the-chat-agents-host" aria-label="Link to this section">#</a></h2>
 <p>A chat session's agent is not a terminal, and the image carries what runs it:
 <code>hura-agent</code>, in <code>/usr/local/lib/hura-agent</code> beside the Agent SDK, with a link
@@ -215,6 +232,14 @@ same way. Since the host comes from <code>hurad</code>, the revision is raised w
 host needs something new of the image (a newer Agent SDK, a tool it runs), not
 for every change to the host. A session already made keeps the host its sandbox
 was made with.</p>
+<p><strong>A Codex chat runs on the same host.</strong> Beside <code>hura-agent.mjs</code> is
+<code>hura-codex.mjs</code>, which <code>hurad</code> places with it for a Codex worktree: it runs
+<code>codex app-server</code>, the JSON-RPC server Codex's editor extensions use, and turns
+what it says into the Agent SDK's messages, so a conversation, its transcript
+and both apps' chat views are the same for either agent. A command Codex runs
+is a <code>Bash</code> call, a patch an <code>Edit</code> or a <code>Write</code> per file, its plan a
+<code>TodoWrite</code>, and its questions an <code>AskUserQuestion</code>. <code>HURA_AGENT_KIND=codex</code>,
+set by the seeder, picks it.</p>
 <p>Three things measured against Claude Code 2.1.289 rather than read in the SDK's
 types. Turn state (idle, running, waiting on you) is only sent when
 <code>CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS</code> is set, which the host sets. The
@@ -303,7 +328,7 @@ ISO instant.</p>
     </main>
 
     <aside class="docs-toc" aria-label="On this page">
-      <p class="toc-title">On this page</p><ul><li class="toc-2"><a href="#what-it-is-built-on">What it is built on</a></li><li class="toc-2"><a href="#published-images">Published images</a></li><li class="toc-2"><a href="#claude-codes-settings">Claude Code's settings</a></li><li class="toc-2"><a href="#the-agents-version">The agent's version</a></li><li class="toc-2"><a href="#the-chat-agents-host">The chat agent's host</a></li><li class="toc-2"><a href="#fonts">Fonts</a></li><li class="toc-2"><a href="#the-stand-in-az">The stand-in <code>az</code></a></li><li class="toc-2"><a href="#docker-inside-a-session">Docker inside a session</a></li><li class="toc-2"><a href="#the-sandbox-stays-up">The sandbox stays up</a></li><li class="toc-2"><a href="#toolchains">Toolchains</a></li><li class="toc-2"><a href="#the-status-line-and-why-the-image-has-one">The status line, and why the image has one</a></li></ul>
+      <p class="toc-title">On this page</p><ul><li class="toc-2"><a href="#what-it-is-built-on">What it is built on</a></li><li class="toc-2"><a href="#published-images">Published images</a></li><li class="toc-2"><a href="#claude-codes-settings">Claude Code's settings</a></li><li class="toc-2"><a href="#the-agents-version">The agent's version</a></li><li class="toc-2"><a href="#codex">Codex</a></li><li class="toc-2"><a href="#the-chat-agents-host">The chat agent's host</a></li><li class="toc-2"><a href="#fonts">Fonts</a></li><li class="toc-2"><a href="#the-stand-in-az">The stand-in <code>az</code></a></li><li class="toc-2"><a href="#docker-inside-a-session">Docker inside a session</a></li><li class="toc-2"><a href="#the-sandbox-stays-up">The sandbox stays up</a></li><li class="toc-2"><a href="#toolchains">Toolchains</a></li><li class="toc-2"><a href="#the-status-line-and-why-the-image-has-one">The status line, and why the image has one</a></li></ul>
     </aside>
   </div>
 

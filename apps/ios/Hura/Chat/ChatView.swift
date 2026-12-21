@@ -444,7 +444,7 @@ struct ChatView: View {
                 Text(notice)
             } else if chat.loaded {
                 Text("No messages yet").font(.headline).foregroundStyle(Color.ink)
-                Text("Send Claude a message below.")
+                Text("Send \(speaker) a message below.")
             } else {
                 Sprout(size: 20).foregroundStyle(Color.dim)
             }
@@ -470,7 +470,7 @@ struct ChatView: View {
     private var modeNote: some View {
         switch input {
         case .shell:
-            note(Label("Runs in the working copy. Claude sees what it prints with your next message.", glyph: .agentTerminal))
+            note(Label("Runs in the working copy. \(speaker) sees what it prints with your next message.", glyph: .agentTerminal))
         case let .command(_, known?, _) where suggestions.isEmpty:
             HStack(spacing: 6) {
                 Text("/\(known.name)")
@@ -509,12 +509,21 @@ struct ChatView: View {
 
     /// Claude Code's permission modes, in the desktop window's words, and
     /// shorter for the composer, where they share a line with the model.
-    static let modes: [(value: String, label: String, short: String, hint: String)] = [
-        ("auto", "Auto", "Auto", "Decides what to ask"),
-        ("default", "Ask", "Ask", "Before edits and commands"),
-        ("acceptEdits", "Accept Edits", "Edits", "Asks for the rest"),
-        ("plan", "Plan", "Plan", "Changes nothing"),
+    nonisolated static let modes: [(value: String, label: String, short: String)] = [
+        ("auto", "Auto", "Auto"),
+        ("default", "Ask", "Ask"),
+        ("acceptEdits", "Accept Edits", "Edits"),
+        ("plan", "Plan", "Plan"),
     ]
+
+    /// The modes `agent` has: Codex has no plan mode, which `hura-codex.mjs`
+    /// would ask in as Ask does.
+    nonisolated static func modes(for agent: String?) -> [(value: String, label: String, short: String)] {
+        agent == "codex" ? modes.filter { $0.value != "plan" } : modes
+    }
+
+    /// Who a message is said to, as the composer names it.
+    private var speaker: String { agent == "codex" ? "Codex" : "Claude" }
 
     /// A reasoning effort as Claude Code's `/effort` says it.
     static func effortName(_ e: String) -> String {
@@ -581,7 +590,7 @@ struct ChatView: View {
                     .frame(width: 36, height: 36)
                     .background(Color.stop, in: Circle())
             }
-            .accessibilityLabel("Stop Claude")
+            .accessibilityLabel("Stop \(speaker)")
         } else if steers {
             Button { send() } label: {
                 Round(symbol: "text.append", fill: .accentColor, dim: !canSend || sending)
@@ -662,7 +671,7 @@ struct ChatView: View {
             if let at = later { scheduleLine(at) }
             HStack(alignment: .bottom, spacing: 8) {
                 if !open { attachMenu }
-            TextField(later == nil ? "Message Claude" : "Message for later", text: $draft, axis: .vertical)
+            TextField(later == nil ? "Message \(speaker)" : "Message for later", text: $draft, axis: .vertical)
                 .lineLimit(1...6)
                 // A `!` command is code, and set as code.
                 .font(isShell ? Font.body.monospaced() : Font.body)
@@ -684,7 +693,7 @@ struct ChatView: View {
                 HStack(spacing: 6) {
                     attachMenu
                     ModelMenu(chat: chat, agent: agent)
-                    ModeMenu(chat: chat)
+                    ModeMenu(chat: chat, agent: agent)
                     Spacer(minLength: 0)
                     if chat.status == "compacting" {
                         Text("compacting").font(.caption).foregroundStyle(Color.dim).lineLimit(1)
@@ -1202,15 +1211,17 @@ private struct ModelLabel: View {
 /// The permission mode, a view of its own for the same reason as the model's.
 private struct ModeMenu: View {
     let chat: Chat
+    let agent: String?
 
     var body: some View {
-        let mode = ChatView.modes.first { $0.value == (chat.mode ?? "auto") }
+        let modes = ChatView.modes(for: agent)
+        let mode = modes.first { $0.value == (chat.mode ?? "auto") }
         return Menu {
             Picker("Permission mode", selection: Binding(get: { chat.mode ?? "auto" }, set: { m in
                 Task { do { try await chat.setMode(m) } catch { chat.error = error.userMessage } }
             })) {
-                ForEach(ChatView.modes, id: \.value) { m in
-                    Text("\(m.label) — \(m.hint)").tag(m.value)
+                ForEach(modes, id: \.value) { m in
+                    Text(m.label).tag(m.value)
                 }
             }
         } label: {

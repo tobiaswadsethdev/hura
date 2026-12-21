@@ -87,6 +87,9 @@ const BOX_MAX_HEIGHT: usize = 8;
 /// same glyph (`❯ commit this`). Only a cursor sitting on a *numbered option*
 /// indicates an open menu.
 const CURSOR: char = '❯';
+/// Codex's prompt and selection glyph, where Claude Code draws [`CURSOR`]:
+/// `› Ask Codex to do anything`. Measured, Codex 0.179.
+const CODEX_CURSOR: char = '›';
 
 /// Where a report came from. Kept because "the pane says waiting but the hooks
 /// say running" is the normal case, not an error, and being able to see which
@@ -161,7 +164,7 @@ pub fn parse_hook(json: &str) -> Option<HookStatus> {
 /// proceed?", so the wording varies with the tool while the menu does not.
 fn has_numbered_cursor(pane: &str) -> bool {
     pane.lines().any(|line| {
-        let Some((_, after)) = line.split_once(CURSOR) else {
+        let Some((_, after)) = line.split_once([CURSOR, CODEX_CURSOR]) else {
             return false;
         };
         let after = after.trim_start();
@@ -188,7 +191,10 @@ fn has_input_box(pane: &str) -> bool {
 
     rules.windows(2).any(|pair| {
         let (top, bottom) = (pair[0], pair[1]);
-        bottom - top <= BOX_MAX_HEIGHT && lines[top + 1..bottom].iter().any(|l| l.contains(CURSOR))
+        bottom - top <= BOX_MAX_HEIGHT
+            && lines[top + 1..bottom]
+                .iter()
+                .any(|l| l.contains(CURSOR) || l.trim_start().starts_with(CODEX_CURSOR))
     })
 }
 
@@ -225,6 +231,32 @@ fn map_hook_state(state: &str) -> Option<State> {
 fn detail(text: &str) -> Option<String> {
     let text = text.trim();
     (!text.is_empty()).then(|| text.to_string())
+}
+
+/// [`combine`] for an agent whose hooks say when it is waiting on you, which
+/// Codex's do (`PermissionRequest`) and Claude Code's do not: a fresh wait in
+/// the file is believed whatever the screen says. The screen says it too for
+/// the request captured (`codex-waiting-bash-permission.txt`), but Codex asks
+/// for more than commands, and the next hook to fire -- the tool starting, or
+/// the turn ending -- replaces the wait once the request is answered.
+pub fn combine_trusting_waits(
+    hook: Option<&HookStatus>,
+    pane: Option<PaneSignal>,
+    now: u64,
+) -> Option<Report> {
+    let fresh = hook.filter(|h| now.saturating_sub(h.at) <= HOOK_STALE_SECS);
+    if let Some(h) = fresh.filter(|h| h.state == "waiting")
+        && pane != Some(PaneSignal::Waiting)
+    {
+        return Some(Report {
+            state: State::Waiting,
+            detail: detail(&h.detail),
+            source: Source::Hook,
+            ask: None,
+            prompt: None,
+        });
+    }
+    combine(hook, pane, now)
 }
 
 /// Decide what to report from both sources.
@@ -312,6 +344,50 @@ mod tests {
     // input box is now matched by shape.
     const IDLE_ROTATED: &str = include_str!("../tests/panes/idle-rotated-hint.txt");
     const RUNNING_TRUNCATED: &str = include_str!("../tests/panes/running-truncated-hint.txt");
+
+    // Codex 0.179 under tmux at the image's size: idle at its input box, and
+    // working (retrying, against a key the API refused).
+    const CODEX_IDLE: &str = include_str!("../tests/panes/codex-idle.txt");
+    const CODEX_RUNNING: &str = include_str!("../tests/panes/codex-running.txt");
+    // And waiting on a command it asked to run, its first choice selected.
+    const CODEX_WAITING: &str = include_str!("../tests/panes/codex-waiting-bash-permission.txt");
+
+    #[test]
+    fn codexs_screens_are_read_by_the_same_markers() {
+        assert_eq!(scrape_pane(CODEX_IDLE), Some(PaneSignal::Idle));
+        assert_eq!(scrape_pane(CODEX_RUNNING), Some(PaneSignal::Running));
+        assert_eq!(scrape_pane(CODEX_WAITING), Some(PaneSignal::Waiting));
+        // The box alone, without the hint under it.
+        let bare = CODEX_IDLE.replace("? for shortcuts", "");
+        assert!(has_input_box(&bare));
+        assert!(has_numbered_cursor("› 1. Yes, proceed (y)"));
+    }
+
+    #[test]
+    fn a_codex_hook_saying_it_waits_is_believed_over_the_screen() {
+        let h = HookStatus {
+            state: "waiting".into(),
+            at: 1000,
+            detail: "Bash".into(),
+            ask: None,
+            prompt: None,
+        };
+        let r = combine_trusting_waits(Some(&h), Some(PaneSignal::Running), 1001).unwrap();
+        assert_eq!((r.state, r.source), (State::Waiting, Source::Hook));
+        assert_eq!(r.detail.as_deref(), Some("Bash"));
+        // Stale, it is not.
+        let r =
+            combine_trusting_waits(Some(&h), Some(PaneSignal::Idle), 1001 + HOOK_STALE_SECS + 1)
+                .unwrap();
+        assert_eq!(r.state, State::Idle);
+        // And Claude Code's is not, which says nothing when it waits.
+        assert_eq!(
+            combine(Some(&h), Some(PaneSignal::Running), 1001)
+                .unwrap()
+                .state,
+            State::Running
+        );
+    }
 
     #[test]
     fn every_specimen_is_classified_correctly() {

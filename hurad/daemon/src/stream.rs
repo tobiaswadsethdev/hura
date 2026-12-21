@@ -354,7 +354,8 @@ async fn chat(
                 };
             match lease.connect().await {
                 Ok(stream) => {
-                    match converse(id, stream, &mut attach, &mut held, out, input).await {
+                    let account = session.account.as_deref();
+                    match converse(id, stream, &mut attach, &mut held, out, input, account).await {
                         Conversed::ClientGone => return None,
                         // Talking, then not: the host stopped, and is starting
                         // again. The wait begins afresh.
@@ -424,8 +425,12 @@ async fn converse(
     held: &mut Vec<ChatCommand>,
     out: &mpsc::Sender<ServerFrame>,
     input: &mut mpsc::Receiver<ToChannel>,
+    account: Option<&str>,
 ) -> Conversed {
     use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _};
+    // The models the session's Claude Code offers, last kept for its account:
+    // what the next create form offers for it. See `agent_auth::keep_models`.
+    let mut kept: Option<Vec<String>> = None;
 
     let _ = stream.set_nodelay(true);
     let (read, mut write) = stream.into_split();
@@ -474,6 +479,20 @@ async fn converse(
                     match &frame {
                         ChatFrame::Replay { seq, .. } => attach.since = attach.since.max(*seq),
                         ChatFrame::Entry { entry } => attach.since = attach.since.max(entry.seq),
+                        ChatFrame::State { state } if !state.models.is_empty() => {
+                            let values: Vec<String> = state.models.iter().map(|m| m.value.clone()).collect();
+                            if let Some(account) = account.filter(|a| a.contains(':'))
+                                && kept.as_ref() != Some(&values)
+                            {
+                                kept = Some(values);
+                                let (account, models) = (account.to_string(), state.models.clone());
+                                tokio::task::spawn_blocking(move || {
+                                    if let Err(e) = hura_core::agent_auth::keep_models(&account, &models) {
+                                        eprintln!("hurad: could not keep {account}'s models: {e}");
+                                    }
+                                });
+                            }
+                        }
                         _ => {}
                     }
                     // Waited for rather than dropped: a replay is one large

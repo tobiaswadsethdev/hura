@@ -77,6 +77,10 @@ export const AGENT = "agent";
 
 const HURA = process.env.HURA_DIR ?? "/sandbox/.hura";
 const CLAUDE = process.env.HURA_CLAUDE ?? "/usr/local/bin/claude";
+/// Which agent the conversations are with: Claude Code through the Agent SDK,
+/// or Codex through `hura-codex.mjs`, which answers in the SDK's messages.
+/// Said by the seeder, from the session's record.
+const AGENT_KIND = process.env.HURA_AGENT_KIND === "codex" ? "codex" : "claude";
 const STATUS_HEARTBEAT_MS = 30_000;
 
 /// SDK messages that describe a moment rather than the conversation: kept out
@@ -499,11 +503,12 @@ export function describeAsk(request) {
 
 /// What a question or a plan asks, or null for a tool that acts.
 function askLine(tool, input) {
-  if (tool === "ExitPlanMode") return "Claude has a plan for you to review";
+  const who = AGENT_KIND === "codex" ? "Codex" : "Claude";
+  if (tool === "ExitPlanMode") return `${who} has a plan for you to review`;
   if (tool !== "AskUserQuestion") return null;
   const questions = Array.isArray(input.questions) ? input.questions : [];
   const first = questions[0]?.question;
-  if (typeof first !== "string" || !first.trim()) return "Claude has a question for you";
+  if (typeof first !== "string" || !first.trim()) return `${who} has a question for you`;
   const more = questions.length - 1;
   return more > 0 ? `${first.trim()} (+${more} more)` : first.trim();
 }
@@ -1251,7 +1256,7 @@ export class Host {
     let c = this.conversations.get(name);
     if (c) return c;
     const parent = fork?.conv ? this.conversations.get(fork.conv) : null;
-    const from = parent?.record.resumable ? { session: parent.record.session, at: fork.at || null } : null;
+    const from = parent?.record.resumable ? { session: parent.record.session, at: fork.at || null, conv: parent.name } : null;
     c = new Conversation(this, {
       name,
       session: randomUUID(),
@@ -1467,6 +1472,7 @@ class Conversation {
   }
 
   async start() {
+    if (AGENT_KIND === "codex") return this.#startCodex();
     const { query } = await import("@anthropic-ai/claude-agent-sdk");
     this.inbox = new Inbox();
     const options = {
@@ -1534,6 +1540,55 @@ class Conversation {
       .catch(() => {});
     q.supportedCommands()
       .then((commands) => this.#commands(slashCommands(commands)))
+      .catch(() => {});
+    this.#pump(q);
+  }
+
+  /// The same conversation with Codex. Its thread's id is Codex's to choose,
+  /// so the record's `session` is set to it once Codex has made the thread,
+  /// and a fork reads the transcript it forks from to find the turn `at` is in.
+  async #startCodex() {
+    const { query } = await import("./hura-codex.mjs");
+    if (this.host.review.on) throw new Error("A review runs on Claude Code, not Codex.");
+    this.inbox = new Inbox();
+    const fork = this.record.fork;
+    const options = {
+      cwd: this.host.cwd,
+      env: { ...process.env, HURA_CHAT: "1" },
+      stderr: (text) => log(`${this.name}: ${text.trimEnd()}`),
+      canUseTool: (tool, input, opts) => this.#ask(tool, input, opts),
+      onSession: (id) => {
+        this.record.session = id;
+        this.host.saveRegistry();
+      },
+      forkTranscript: fork?.conv ? path.join(this.host.dir, `${fork.conv}.jsonl`) : null,
+      // What `/review` with nothing after it looks at: the branch the work
+      // started from, as the session's record says.
+      reviewBase: readJson(path.join(this.host.hura, "meta.json"))?.base_branch ?? null,
+      ...sessionOptions(this.record),
+    };
+    if (this.mode) options.permissionMode = this.mode;
+    if (this.model) options.model = this.model;
+    if (this.effort) options.effort = this.effort;
+    const q = query({ prompt: this.inbox, options });
+    this.query = q;
+    this.charged = 0;
+    log(`${this.name}: started Codex${this.record.resumable ? " (resumed)" : ""}`);
+    this.changed();
+    q.supportedCommands()
+      .then((commands) => this.#commands(slashCommands(commands)))
+      .catch(() => {});
+    q.supportedModels()
+      .then((models) => {
+        this.models = models.map((m) => ({
+          value: m.value,
+          display_name: m.displayName,
+          description: m.description,
+          resolved: m.resolvedModel ?? null,
+          efforts: m.supportsEffort === false ? [] : (m.supportedEffortLevels ?? []),
+        }));
+        this.changed();
+      })
       .catch(() => {});
     this.#pump(q);
   }
@@ -1728,7 +1783,7 @@ class Conversation {
         // The effort it runs at, after the model's own limits: only a newer
         // Claude Code says, and a choice stands until it does.
         if (msg.effort !== undefined) this.effort = msg.effort;
-        this.version = msg.claude_code_version;
+        this.version = msg.claude_code_version ?? null;
         this.#commands(
           namedCommands(msg.slash_commands, this.commands),
           Array.isArray(msg.terminal_slash_commands) ? new Set(msg.terminal_slash_commands) : undefined,

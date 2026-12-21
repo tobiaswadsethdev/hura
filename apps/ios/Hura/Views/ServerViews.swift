@@ -1044,11 +1044,10 @@ struct SessionRow: View {
                             .accessibilityLabel("Worktree on the server, not isolated")
                     }
                     if let pull { PullMark(pull: pull) }
-                    // Another agent than the usual one says so; Claude Code,
-                    // nearly every row's, is not news.
-                    if session.agent != "claude" {
-                        AgentMark(agent: session.agent, size: 13).opacity(0.6)
-                    }
+                    // Which agent it runs, on every row, each mark as its maker
+                    // draws it: Claude's terracotta, OpenAI's in the text's
+                    // colour. As on the desktop.
+                    AgentMark(agent: session.agent, size: 13)
                 }
                 .font(.footnote)
                 .foregroundStyle(.dim)
