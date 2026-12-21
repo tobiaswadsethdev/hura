@@ -18,17 +18,21 @@ import {
   Agent,
   Branch,
   Integrations,
+  Model,
   Policy,
   Repo,
   Sandbox,
   Secret,
+  SessionName,
   Skill,
   Toolchain,
   Tracker,
   Unsandboxed,
 } from "../icons";
+import { modelName } from "./Chat";
 
 export function Facts({ session, usage }: { session: Session; usage: Usage | null }) {
+  const model = usage?.model ?? session.model;
   return (
     <div className="facts-pane">
       <section className="facts-task">
@@ -47,6 +51,9 @@ export function Facts({ session, usage }: { session: Session; usage: Usage | nul
 
       <section>
         <h4>{session.repo ? "Worktree" : "Chat"}</h4>
+        <Fact icon={SessionName} label="Name">
+          <span className="mono">{session.name}</span>
+        </Fact>
         {/* A chat has no repository, and its branch is only the empty one
             made for it to work in. */}
         {session.repo ? (
@@ -84,8 +91,15 @@ export function Facts({ session, usage }: { session: Session; usage: Usage | nul
         <h4>Given</h4>
         <Fact icon={Agent} label="Agent">
           <span className="mono">{session.agent}</span>
-          {usage?.model && <span className="quiet mono"> {usage.model}</span>}
         </Fact>
+        {/* What it runs on now, which a chat can change, else what it was
+            started on. */}
+        {model && (
+          <Fact icon={Model} label="Model">
+            {modelName(model)}
+            {modelName(model) !== model && <span className="quiet mono"> {model}</span>}
+          </Fact>
+        )}
         <Fact icon={Policy} label="Policy">
           {session.policy ? <span className="mono">{session.policy}</span> : <None>none recorded</None>}
         </Fact>

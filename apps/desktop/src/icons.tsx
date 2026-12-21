@@ -44,6 +44,7 @@ import {
   Layers,
   FlaskConical,
   Hammer,
+  Hash,
   ListChecks,
   ArrowDownToLine,
   ArrowLeft,
@@ -277,6 +278,9 @@ export const Policy = Shield;
 /// The session record -- what it was created with, and what it has spent.
 /// `Info` and not a document: it is a read-out, not a file.
 export const Record = Info;
+/// A session's name: the server's handle for it, which `hurad` and the URLs
+/// use, where the title is what a person reads.
+export const SessionName = Hash;
 /// What is listening in the sandbox, and the previews of it.
 export const Ports = Globe;
 
