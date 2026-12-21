@@ -19,6 +19,33 @@ pub struct Install {
     pub version: Option<String>,
 }
 
+/// An update the installed app's updater started this setup for. It runs
+/// whatever installer it fetched as `<it> /P /UPDATE /R /ARGS <the app's
+/// arguments>`: `/P` for a progress bar and nothing to click, `/R` to start
+/// the app again afterwards.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct Update {
+    /// Whether the installer starts the app again when it is done.
+    pub restart: bool,
+}
+
+/// The update `arguments` ask for, if they are the updater's and want
+/// something on screen. `/S` wants nothing on screen, and arguments without
+/// `/UPDATE` are a script's: both go to the NSIS installer as they are.
+///
+/// Only the installer's own options count, the ones before `/ARGS`. What
+/// follows it are the app's arguments, which the updater quotes whenever one
+/// holds a `/`. NSIS reads its options without regard to case, and so does
+/// this.
+fn update_from(arguments: &str) -> Option<Update> {
+    let options: Vec<&str> = arguments
+        .split_whitespace()
+        .take_while(|o| !o.eq_ignore_ascii_case("/ARGS"))
+        .collect();
+    let has = |wanted: &str| options.iter().any(|o| o.eq_ignore_ascii_case(wanted));
+    (has("/UPDATE") && !has("/S")).then(|| Update { restart: has("/R") })
+}
+
 /// A folder of this run's own under %TEMP%. Made fresh rather than reused, so
 /// nothing put there beforehand is run.
 pub fn scratch() -> io::Result<PathBuf> {
@@ -136,7 +163,7 @@ mod windows {
     use std::path::{Path, PathBuf};
     use std::process::Command;
 
-    use super::{BINARY, Install, PRODUCT, Unpacked};
+    use super::{BINARY, Install, PRODUCT, Unpacked, Update};
 
     /// What follows the program's name on the command line, exactly as it was
     /// typed. Not `args_os`: NSIS reads its own command line, and `/D=` takes a
@@ -159,6 +186,11 @@ mod windows {
 
     pub fn has_arguments() -> bool {
         !arguments().is_empty()
+    }
+
+    /// The update the app's updater started this setup for, if it did.
+    pub fn requested_update() -> Option<Update> {
+        super::update_from(&arguments().to_string_lossy())
     }
 
     /// Whether a process is running. One that cannot be asked about counts
@@ -306,17 +338,7 @@ mod windows {
         // command line as the path.
         let mut dir = OsString::from("/D=");
         dir.push(location);
-        let status = Command::new(&unpacked.exe)
-            .arg("/S")
-            .raw_arg(dir)
-            .status()
-            .map_err(|e| format!("Could not run the installer: {e}"))?;
-        if !status.success() {
-            return Err(match status.code() {
-                Some(code) => format!("The installer stopped with code {code}."),
-                None => "The installer stopped.".into(),
-            });
-        }
+        finished(Command::new(&unpacked.exe).arg("/S").raw_arg(dir))?;
         let exe = location.join(format!("{BINARY}.exe"));
         if !exe.is_file() {
             return Err(format!(
@@ -328,6 +350,31 @@ mod windows {
             let _ = std::fs::remove_file(link);
         }
         Ok(())
+    }
+
+    /// Updates as the app's updater asked: the NSIS installer with the
+    /// updater's own arguments, behind `/S` so that this window is the only
+    /// one on screen. In update mode the NSIS installer finds the app where
+    /// it is, leaves the shortcuts as they are, and with `/R` starts the app
+    /// again as it finishes.
+    pub fn update() -> Result<(), String> {
+        let unpacked =
+            Unpacked::new().map_err(|e| format!("Could not unpack the installer: {e}"))?;
+        finished(Command::new(&unpacked.exe).arg("/S").raw_arg(arguments()))
+    }
+
+    /// Runs the installer to the end, and says how it went.
+    fn finished(command: &mut Command) -> Result<(), String> {
+        let status = command
+            .status()
+            .map_err(|e| format!("Could not run the installer: {e}"))?;
+        if status.success() {
+            return Ok(());
+        }
+        Err(match status.code() {
+            Some(code) => format!("The installer stopped with code {code}."),
+            None => "The installer stopped.".into(),
+        })
     }
 }
 
@@ -343,6 +390,12 @@ mod elsewhere {
 
     pub fn has_arguments() -> bool {
         std::env::args_os().len() > 1
+    }
+
+    /// As on Windows, so that the update screens can be drawn here too.
+    pub fn requested_update() -> Option<Update> {
+        let arguments: Vec<String> = std::env::args().skip(1).collect();
+        update_from(&arguments.join(" "))
     }
 
     pub(super) fn alive(pid: u32) -> bool {
@@ -377,6 +430,10 @@ mod elsewhere {
     pub fn install(_location: &Path, _shortcut: bool) -> Result<(), String> {
         Err("This setup installs on Windows.".into())
     }
+
+    pub fn update() -> Result<(), String> {
+        Err("This setup installs on Windows.".into())
+    }
 }
 
 #[cfg(test)]
@@ -407,6 +464,31 @@ mod tests {
         assert_eq!(rest("setup.exe"), "");
         assert_eq!(rest(r#""unterminated"#), "");
         assert_eq!(rest(""), "");
+    }
+
+    #[test]
+    fn the_updater_s_arguments_are_an_update() {
+        let restarting = Some(Update { restart: true });
+        // Passive, which is the app's, and the basic UI, which adds nothing.
+        assert_eq!(update_from("/P /UPDATE /R /ARGS"), restarting);
+        assert_eq!(update_from("/UPDATE /R /ARGS"), restarting);
+        assert_eq!(update_from("/p /update /r /args"), restarting);
+        // Without restarting the app, the updater leaves out `/R` and `/ARGS`.
+        assert_eq!(update_from("/P /UPDATE"), Some(Update { restart: false }));
+        // The app's own arguments are not the installer's options.
+        assert_eq!(
+            update_from(r#"/P /UPDATE /ARGS "/S" "/R" --flag"#),
+            Some(Update { restart: false })
+        );
+    }
+
+    #[test]
+    fn a_quiet_update_and_a_script_are_not() {
+        assert_eq!(update_from("/S /UPDATE /R /ARGS"), None);
+        assert_eq!(update_from("/S"), None);
+        assert_eq!(update_from(r"/S /D=C:\My Apps\hura"), None);
+        assert_eq!(update_from("/P"), None);
+        assert_eq!(update_from(""), None);
     }
 
     #[test]
