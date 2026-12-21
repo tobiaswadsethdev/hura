@@ -1,0 +1,6 @@
+/* The app's Tailwind, told where the app is. This page's root is `setup/`, so
+   Tailwind would look for class names only in here, and the components it
+   takes from `src/` (the buttons, the switch, the rows) would draw with none
+   of their own. */
+@import "../src/tailwind.css";
+@source "../src";

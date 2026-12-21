@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "dev:setup": "vite --config vite.setup.config.ts",
+    "build:setup": "tsc --noEmit && vite build --config vite.setup.config.ts",
     "tauri": "tauri"
   },
   "dependencies": {

@@ -7,22 +7,27 @@
 #
 # Pairs are found by name: `@tauri-apps/api` is the `tauri` crate, and
 # `@tauri-apps/plugin-x` is `tauri-plugin-x`. The CLI is not a pair.
+#
+# Both crates that load the npm side are checked: the app's, and the Windows
+# setup's, whose page is built from the same package.json.
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 npm_lock="$root/apps/desktop/package-lock.json"
-cargo_lock="$root/apps/desktop/src-tauri/Cargo.lock"
 
-python3 - "$npm_lock" "$cargo_lock" <<'PY'
+python3 - "$npm_lock" \
+  "$root/apps/desktop/src-tauri/Cargo.lock" \
+  "$root/apps/desktop/setup/src-tauri/Cargo.lock" <<'PY'
 import json, re, sys
 
 npm = json.load(open(sys.argv[1]))["packages"]
 cargo = {}
-for block in open(sys.argv[2]).read().split("[[package]]"):
-    name = re.search(r'^name = "([^"]+)"', block, re.M)
-    version = re.search(r'^version = "([^"]+)"', block, re.M)
-    if name and version:
-        cargo.setdefault(name.group(1), set()).add(version.group(1))
+for lock in sys.argv[2:]:
+    for block in open(lock).read().split("[[package]]"):
+        name = re.search(r'^name = "([^"]+)"', block, re.M)
+        version = re.search(r'^version = "([^"]+)"', block, re.M)
+        if name and version:
+            cargo.setdefault(name.group(1), set()).add(version.group(1))
 
 def minor(v):
     return ".".join(v.split(".")[:2])

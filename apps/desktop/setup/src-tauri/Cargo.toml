@@ -1,0 +1,50 @@
+# The Windows setup: a small window in hura's own look that installs the
+# desktop app. It carries the NSIS installer `tauri build` makes for the app
+# and runs it silently, so what is installed, where, and how the app later
+# updates itself are all the NSIS installer's, unchanged. See
+# docs/install.md#windows.
+#
+# Its own workspace, as the app's crate is, and for the same reason: nothing
+# in the root workspace should need a GUI toolkit to build.
+[workspace]
+
+[package]
+name = "hura-setup"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.89"
+license = "Apache-2.0"
+description = "The hura desktop app's Windows setup"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+serde_json = "1"
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+
+[target.'cfg(windows)'.dependencies]
+# The folder picker behind Change. The system's own dialog, with the setup
+# window as its owner.
+rfd = "0.18"
+# Whether hura is installed already, and which version.
+windows-registry = "0.6"
+# The desktop, wherever it has been moved to (OneDrive often has it).
+dirs = "6"
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_Environment",
+  "Win32_System_Threading",
+] }
+
+# Small, since it is downloaded: the window is a few screens and the bulk of
+# the file is the installer it carries.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

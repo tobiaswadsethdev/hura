@@ -1,0 +1,120 @@
+/* The setup's own layout. Everything it is drawn with (the palette, the type,
+   the buttons, the switch, the rows) is the app's, from `src/style.css` and
+   `src/tailwind.css`; this only places it. */
+
+.setup { display: flex; flex-direction: column; height: 100%; }
+
+/* The title bar the window does not have: as tall as the app's on Windows
+   (`--topbar` on a frameless window), dragged to move the window, with the
+   caption buttons at its right. */
+.setup-head {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  height: 40px;
+}
+
+.setup-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 40px 32px;
+}
+
+/* The icon, with the glow at the pod's heart brought up while it installs:
+   blue for busy, as an agent at work is in the app. The icon's own blue
+   rather than `--working`, which is deeper on light, because the icon is the
+   same green in either palette. */
+.setup-mark { position: relative; width: 112px; height: 112px; margin-top: 4px; }
+.setup-mark img { display: block; width: 100%; height: 100%; user-select: none; }
+.setup-glow {
+  position: absolute;
+  inset: 30%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, #8ad8ff, transparent);
+  mix-blend-mode: screen;
+  opacity: 0;
+  transition: opacity 400ms;
+  pointer-events: none;
+}
+.setup-mark[data-busy] .setup-glow { animation: setup-glow 1.6s ease-in-out infinite; }
+@keyframes setup-glow {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 0.9; }
+}
+
+/* The name as the about screen sets it, larger: Grove's serif, with the
+   version in its chip beside it. */
+.setup-hero { display: flex; align-items: baseline; gap: 10px; margin-top: 14px; }
+.setup-name {
+  margin: 0;
+  font-family: var(--font-title);
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0;
+}
+.setup-line { margin: 8px 0 22px; color: var(--dim); font-size: 13px; text-align: center; }
+
+.setup-rows { width: 100%; }
+.setup-path {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.setup-note { margin: 12px 0 0; color: var(--dim); font-size: 12px; text-align: center; }
+
+/* What to press, the width of the rows and at the foot of the window: the
+   one button, the two once it is done, or the bar while it installs, which
+   takes the button's place so that nothing else moves. */
+.setup-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  margin-top: auto;
+}
+.setup-foot > * { flex: 1; }
+
+/* The app's update bar (`.update-progress`), with no length to show: the NSIS
+   installer says nothing while it runs, so a piece of it travels instead. */
+.setup-progress {
+  position: relative;
+  width: 100%;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.setup-progress > span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 30%;
+  border-radius: 2px;
+  background: var(--primary);
+  animation: setup-travel 1.3s ease-in-out infinite;
+}
+@keyframes setup-travel {
+  from { left: -30%; }
+  to { left: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .setup-mark[data-busy] .setup-glow { animation: none; opacity: 0.6; }
+  .setup-progress > span { animation: none; left: 0; width: 100%; opacity: 0.5; }
+}
+
+.setup-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+  text-align: center;
+}
+.setup-failed .error { margin: 0; font-size: 12px; }
+.setup-failed [data-slot="inline-button"] { font-size: 12px; }

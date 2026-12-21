@@ -263,13 +263,33 @@ the frontend from Vite's dev server, and that is what starts it; running
 too</a>, or Linux in WSL doing the work with the
 window out on Windows, which is the arrangement the server was first built
 for.</p>
-<p>Download the installer for the release you want from the <a href="https://github.com/tobiaswadsethdev/hura/releases">releases
-page</a> -- either of:</p>
-<div class="code"><pre><code>hura-desktop-vX.Y.Z-x86_64-pc-windows-msvc.msi          # Windows Installer
-hura-desktop-vX.Y.Z-x86_64-pc-windows-msvc-setup.exe    # the same application, NSIS</code></pre></div>
+<p>Download the setup for the release you want from the <a href="https://github.com/tobiaswadsethdev/hura/releases">releases
+page</a>. The other two files
+there install the same application:</p>
+<div class="code"><pre><code>hura-desktop-vX.Y.Z-x86_64-pc-windows-msvc-setup.exe    # the setup
+hura-desktop-vX.Y.Z-x86_64-pc-windows-msvc.msi          # Windows Installer, for managed installs
+hura-desktop-vX.Y.Z-x86_64-pc-windows-msvc-nsis.exe     # the NSIS installer on its own</code></pre></div>
+<p><strong>The setup is one window, in the app's own look.</strong> It shows where hura will
+go (<strong>Location</strong>: <code>%LOCALAPPDATA%\hura</code> unless <strong>Change</strong> picks another
+folder, and where it already is when it is installed) and whether to put a
+shortcut on the desktop (<strong>Desktop shortcut</strong>). <strong>Install</strong> installs it for
+this Windows account, without asking for an administrator; the button says
+<strong>Update</strong> or <strong>Reinstall</strong> when hura is there already, and an open hura is
+closed first. Then <strong>Open hura</strong>.</p>
+<p>Underneath, it is the NSIS installer. The setup carries it and runs it
+silently, so an install leaves behind exactly what the NSIS installer's would:
+the files, the Start menu and desktop shortcuts, the entry in Installed apps
+and the uninstaller. Updates run the NSIS installer on its own (see below), so
+nothing about them depends on the setup. If an install does not finish, <strong>Use
+the Standard Installer</strong> under the error opens the NSIS installer's own pages.</p>
+<p>Given any argument, the setup <em>is</em> the NSIS installer: <code>/S</code> installs silently,
+<code>/D=&lt;folder&gt;</code> (last, and unquoted even with spaces in it) chooses where, and the
+setup's exit code is the installer's. Like any windowed program, PowerShell
+does not wait for it unless told to:</p>
+<div class="code" data-lang="powershell"><pre><code class="language-powershell">Start-Process -Wait .\hura-desktop-vX.Y.Z-x86_64-pc-windows-msvc-setup.exe -ArgumentList '/S'</code></pre></div>
 <p>The desktop application is released on its own, under <code>desktop-vX.Y.Z</code> tags
 with a version of its own, so these are on a release of their own rather than
-beside <code>hurad</code>'s. Both are covered by that release's <code>SHA256SUMS</code>, as
+beside <code>hurad</code>'s. All three are covered by that release's <code>SHA256SUMS</code>, as
 <code>hurad</code>'s tarballs are by theirs, so an installer can be checked before it is
 run:</p>
 <div class="code" data-lang="powershell"><pre><code class="language-powershell">(Get-FileHash .\hura-desktop-vX.Y.Z-x86_64-pc-windows-msvc.msi -Algorithm SHA256).Hash.ToLower()</code></pre></div>
@@ -280,18 +300,24 @@ release workflow signs the installers when a certificate is in the repository's
 secrets (<code>WINDOWS_CERTIFICATE</code>, a base64 PFX, and
 <code>WINDOWS_CERTIFICATE_PASSWORD</code>), skipping it when there is none so that a fork
 can still cut a release.</p>
-<p>WebView2 is the only runtime it needs, and Windows 11 ships with it; on Windows
-10 the installer's own prompt or Microsoft's Evergreen bootstrapper supplies it.</p>
+<p>WebView2 is the only runtime it needs, and Windows 11 ships with it. On a
+Windows 10 without it the setup has no window of its own either, and opens the
+NSIS installer's pages instead, which install it; Microsoft's Evergreen
+bootstrapper is the other way.</p>
 <p>Building it there instead needs Rust, Node 22 or newer, and the MSVC build tools
 (the <em>Desktop development with C++</em> workload), then the same two commands as on
-Linux. CI checks on every change that the desktop crate and the libraries
-under it compile for Windows, and <code>hurad</code> with them.</p>
+Linux. That makes the NSIS installer and the MSI; the setup is built around
+the NSIS installer afterwards, as <a href="https://github.com/tobiaswadsethdev/hura/blob/main/CONTRIBUTING.md#the-desktop-app">CONTRIBUTING.md</a>
+describes. CI checks on every change that the desktop crate, the setup's and
+the libraries under them compile for Windows, and <code>hurad</code> with them.</p>
 <p><strong>The window updates itself, once you say so.</strong> It checks for a newer release
 at launch, on focus after a few hours, and from <em>check</em> on the about screen
 (the wordmark in the corner), and shows a badge when there is one; <em>install &amp;
 restart</em> downloads it, checks it against a signature made when the release was
-built, runs the installer and relaunches. It never does that without being
-clicked -- see <a href="desktop.html#keeping-it-current">the desktop app</a>.</p>
+built, runs the installer and relaunches. The installer it runs is the NSIS
+one, which shows its own small progress window for the few seconds it takes.
+It never does that without being clicked, as
+<a href="desktop.html#keeping-it-current">the desktop app</a> explains.</p>
 <p>Windows and the Mac: the Linux window is built from the tree, so there is
 nothing for an updater to fetch.</p>
 <h3 id="macos">macOS<a class="anchor" href="#macos" aria-label="Link to this section">#</a></h3>
