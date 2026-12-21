@@ -48,6 +48,8 @@ struct NewWorktreeView: View {
     @State private var base = ""
     @State private var policy = ""
     @State private var agentInterface = "chat"
+    /// Which agent: Claude Code unless Codex is chosen.
+    @State private var agent = "claude"
     /// "" for the agent's own default.
     @State private var startModel = ""
     /// Sent with the task, as a message's files are with a message.
@@ -130,6 +132,10 @@ struct NewWorktreeView: View {
             // says the base and the toolchains, and the project its own
             // defaults.
             .task(id: "\(server.id)/\(current?.name ?? "")") { await load() }
+            // Codex runs in a sandbox: choosing a worktree goes back to Claude Code.
+            .onChange(of: codexRefused) {
+                if codexRefused != nil, agent == "codex", let options { chooseAgent("claude", in: options) }
+            }
         }
     }
 
@@ -225,14 +231,14 @@ struct NewWorktreeView: View {
                 .accessibilityLabel("Agent: \(agentInterface == "terminal" ? "Terminal" : "Chat")")
                 // Only from a server that can start one on a model: an older
                 // one would drop the choice and start on the default.
-                if let models = options?.models(for: claudeAccount), !models.isEmpty {
+                if let models = options?.models(agent: agent, account: account), !models.isEmpty {
                     let chosen = models.first { $0.model == startModel }
                     ControlMenu(label: chosen?.label ?? "Model", systemImage: "cpu") {
-                        Picker("Model", selection: $startModel) {
-                            Text("Default").tag("")
-                            ForEach(models) { m in
-                                Text(m.summary.isEmpty ? m.label : "\(m.label), \(m.summary)").tag(m.model)
-                            }
+                        // The names alone: the description each model comes
+                        // with is more than a menu wants.
+                        Choice(title: "Default", note: nil, on: startModel.isEmpty) { startModel = "" }
+                        ForEach(models) { m in
+                            Choice(title: m.label, note: nil, on: m.model == startModel) { startModel = m.model }
                         }
                     }
                     .accessibilityLabel("Model: \(chosen?.label ?? "Default")")
@@ -378,21 +384,38 @@ struct NewWorktreeView: View {
         VStack(alignment: .leading, spacing: 0) {
             if model.servers.count > 1 { serverRow }
 
-            // Which Claude account it runs on: one of the Claude credentials
-            // at a time, the config file's or a signed-in one. A worktree has
-            // the server user's own.
-            if let options, !claudeChoices(options).isEmpty, !worktree {
-                DetailRow(glyph: .account, title: "Account") {
+            // Only from a server that runs more than one agent.
+            if let options, let agents = options.agents, agents.count > 1 {
+                DetailRow(glyph: .agent, title: "Agent") {
                     Menu {
-                        ForEach(claudeChoices(options), id: \.name) { p in
-                            Choice(title: Self.accountName(p.name), note: p.isDefault ? "Default" : nil,
-                                   on: p.name == claudeAccount) { chooseAccount(p.name, in: options) }
+                        ForEach(agents, id: \.self) { id in
+                            let refused = id == "codex" ? codexRefused : nil
+                            Choice(title: AgentMark.name(of: id), note: refused ?? AgentMark.maker(of: id),
+                                   on: id == agent) { chooseAgent(id, in: options) }
+                                .disabled(refused != nil)
                         }
                     } label: {
-                        MenuValue(text: claudeAccount.map(Self.accountName) ?? "None")
+                        MenuValue(text: AgentMark.name(of: agent))
                     }
                 }
-                .accessibilityLabel("Claude account: \(claudeAccount.map(Self.accountName) ?? "none")")
+                .accessibilityLabel("Agent: \(AgentMark.name(of: agent))")
+            }
+
+            // Which account the agent runs on: one of its credentials at a
+            // time, the config file's or a signed-in one. A worktree has the
+            // server user's own.
+            if let options, !options.accounts(of: agent).isEmpty, !worktree {
+                DetailRow(glyph: .account, title: "Account") {
+                    Menu {
+                        ForEach(options.accounts(of: agent), id: \.name) { p in
+                            Choice(title: Self.accountName(p.name), note: p.isDefault ? "Default" : nil,
+                                   on: p.name == account) { chooseAccount(p.name, in: options) }
+                        }
+                    } label: {
+                        MenuValue(text: account.map(Self.accountName) ?? "None")
+                    }
+                }
+                .accessibilityLabel("\(agent == "codex" ? "OpenAI" : "Claude") account: \(account.map(Self.accountName) ?? "none")")
             }
 
             if !chat {
@@ -463,7 +486,7 @@ struct NewWorktreeView: View {
     @ViewBuilder
     private var extras: some View {
         if let options, !worktree {
-            let credentials = options.providers.filter { $0.kind != ProviderChoice.claudeKind }
+            let credentials = options.providers.filter { !ProviderChoice.accountKinds.contains($0.kind) }
             let any = !options.toolchains.isEmpty || !credentials.isEmpty || options.providersError != nil
                 || !options.skills.isEmpty || !options.mcp.isEmpty
             if any {
@@ -478,7 +501,7 @@ struct NewWorktreeView: View {
                     }
                     if !credentials.isEmpty || options.providersError != nil {
                         PickRow(title: "Credentials", systemImage: "key") {
-                            // Not Claude's: the Account row chooses those.
+                            // Not an agent's: the Account row chooses those.
                             ForEach(credentials, id: \.name) { p in
                                 Pill(text: p.name, on: providers.contains(p.name)) { toggle(p.name, in: &providers) }
                                     .accessibilityHint(p.kind)
@@ -631,29 +654,45 @@ struct NewWorktreeView: View {
             : date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated).hour().minute())
     }
 
-    private func claudeChoices(_ options: NewOptions) -> [ProviderChoice] {
-        options.providers.filter { $0.kind == ProviderChoice.claudeKind }
-    }
-
-    /// The ticked Claude credential: the account the session runs on.
-    private var claudeAccount: String? {
+    /// The ticked credential of the agent's: the account the session runs on.
+    private var account: String? {
         guard let options else { return nil }
-        return claudeChoices(options).first { providers.contains($0.name) }?.name
+        return options.accounts(of: agent).first { providers.contains($0.name) }?.name
     }
 
     private func chooseAccount(_ name: String, in options: NewOptions) {
-        providers.subtract(claudeChoices(options).map(\.name))
+        providers.subtract(options.accounts(of: agent).map(\.name))
         if !name.isEmpty { providers.insert(name) }
         // A model this account does not have would be refused when it starts.
-        if !startModel.isEmpty && !options.models(for: name).contains(where: { $0.model == startModel }) {
+        if !startModel.isEmpty && !options.models(agent: agent, account: name).contains(where: { $0.model == startModel }) {
             startModel = ""
         }
     }
 
-    /// A Claude credential as the Account menu names it: a signed-in account by
-    /// its own name (`work` for `claude:work`), a config file's by its table's.
-    static func accountName(_ credential: String) -> String {
-        credential.hasPrefix("claude:") ? String(credential.dropFirst("claude:".count)) : credential
+    /// Why Codex can't be chosen here, when it can't: it runs in a sandbox,
+    /// and a review is Claude Code's.
+    private var codexRefused: String? {
+        if worktree && !chat { return "A worktree session runs Claude Code" }
+        if case .pull(_, true)? = origin { return "A review runs on Claude Code" }
+        return nil
+    }
+
+    /// Another agent is another account and another list of models: the last
+    /// one's go, and its own default account is ticked, as the server would.
+    private func chooseAgent(_ next: String, in options: NewOptions) {
+        guard next != agent else { return }
+        providers.subtract(options.accounts(of: agent).map(\.name))
+        providers = Set(options.withAccount(Array(providers), agent: next))
+        agent = next
+        startModel = ""
+    }
+
+    /// An agent's credential as the Account menu names it: a signed-in account
+    /// by its own name (`work` for `claude:work` or `codex:work`), a config
+    /// file's by its table's.
+    nonisolated static func accountName(_ credential: String) -> String {
+        guard let colon = credential.firstIndex(of: ":"), colon != credential.startIndex else { return credential }
+        return String(credential[credential.index(after: colon)...])
     }
 
     private func toggle(_ value: String, in set: inout Set<String>) {
@@ -690,7 +729,15 @@ struct NewWorktreeView: View {
             policy = chosen.policy
             base = chosen.base
             toolchains = Set(chosen.toolchains)
-            providers = Set(chosen.providers)
+            // A server that doesn't run the agent chosen on the last one
+            // starts on Claude Code; one that does is given its account.
+            if agent != "claude", o.agents?.contains(agent) != true { agent = "claude"; startModel = "" }
+            if agent == "claude" {
+                providers = Set(chosen.providers)
+            } else {
+                let claude = Set(o.accounts(of: "claude").map(\.name))
+                providers = Set(o.withAccount(chosen.providers.filter { !claude.contains($0) }, agent: agent))
+            }
             // Last, so nothing above can be changed before the defaults land.
             options = o
         } catch {
@@ -742,7 +789,10 @@ struct NewWorktreeView: View {
                                  toolchains: options.toolchains.map(\.name).filter(toolchains.contains),
                                  interface: agentInterface, ticket: ticketOrigin, pull: pullOrigin,
                                  worktree: worktree && !chat, model: startModel.isEmpty ? nil : startModel,
-                                 files: options.taskFiles == true ? attached : [])
+                                 files: options.taskFiles == true ? attached : [],
+                                 // Left out for Claude Code, so a server from
+                                 // before the choice gets the request it knows.
+                                 agent: agent == "claude" ? nil : agent)
         let target = server
         Task {
             defer { busy = false }
@@ -1071,11 +1121,9 @@ struct DraftDefaults: Equatable {
             providers = options.defaultProviders
         }
         // The default Claude account, when nothing above gives one of
-        // Claude's: the server would give it anyway, and the form should say so.
-        let claude = options.providers.filter { $0.kind == ProviderChoice.claudeKind }
-        if !claude.contains(where: { providers.contains($0.name) }), let fallback = claude.first(where: \.isDefault) {
-            providers.append(fallback.name)
-        }
+        // Claude's: a draft starts on Claude Code, and the server would give
+        // it anyway, so the form should say so.
+        providers = options.withAccount(providers, agent: "claude")
     }
 }
 

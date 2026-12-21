@@ -43,7 +43,7 @@
     <aside class="docs-side" id="docs-side">
       <nav aria-label="Documentation">
 <p class="side-group">Getting started</p><ul><li><a href="./">Overview</a></li><li><a href="install.html">Installing hura</a></li><li><a href="server.html">The server</a></li><li><a href="configuration.html">Configuration</a></li></ul>
-<p class="side-group">Using hura</p><ul><li><a href="desktop.html" aria-current="page">The desktop app</a></li><li><a href="ios.html">The iPhone app</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="tickets.html">Tickets and pull requests</a></li><li><a href="account.html">Your hura cloud account</a></li><li><a href="notifications.html">Notifications on a phone</a></li><li><a href="worktrees.html">Worktree sessions</a></li></ul>
+<p class="side-group">Using hura</p><ul><li><a href="desktop.html" aria-current="page">The desktop app</a></li><li><a href="ios.html">The iPhone app</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="tickets.html">Tickets and pull requests</a></li><li><a href="account.html">Your hura cloud account</a></li><li><a href="notifications.html">Notifications on a phone</a></li><li><a href="codex.html">Codex</a></li><li><a href="worktrees.html">Worktree sessions</a></li></ul>
 <p class="side-group">Sandboxes</p><ul><li><a href="policy.html">Policy</a></li><li><a href="git-hosts.html">Git hosts</a></li><li><a href="toolchains.html">Toolchains</a></li><li><a href="skills.html">Skills</a></li><li><a href="mcp.html">MCP servers</a></li><li><a href="sandbox-image.html">The sandbox image</a></li></ul>
 <p class="side-group">Reference</p><ul><li><a href="relay-api.html">The relay's API</a></li><li><a href="cloud.html">hura cloud</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="moon.html">moon</a></li></ul>
       </nav>
@@ -146,7 +146,7 @@ the <strong>worktrees</strong> in them; the middle is the selected worktree as a
 with what you have open in it as tabs; beside those, the <strong>panel</strong> carries what
 is true about that worktree; and at the window's right edge, when it is open,
 <strong>your tickets and pull requests</strong>, whatever is selected.</p>
-<p><img src="images/workspace.png" alt="The window: the hura and storefront projects and their worktrees down the left, docs-search working and relay-tls and price-rounding needing you; relay-tls open as a page, its title, state, branch and diff over the conversation, where the agent asks to edit relay/src/tls.ts with Allow, Allow and don&#x27;t ask again, and Decline; the Files tab of its panel beside it; and the pull requests waiting on you, yours and everyone else&#x27;s at the right edge" width="2560" height="1600" loading="lazy"></p>
+<p><img src="images/workspace.png" alt="The window: the hura and storefront projects and their worktrees down the left, each with its agent&#x27;s mark, docs-search working and relay-tls and price-rounding needing you; relay-tls open as a page, its title, state, branch and diff over the conversation, where the agent asks to edit relay/src/tls.ts with Allow, Allow and don&#x27;t ask again, and Decline; the Files tab of its panel beside it; and the pull requests waiting on you, yours and everyone else&#x27;s at the right edge" width="2560" height="1600" loading="lazy"></p>
 <p>Every edge between them drags.</p>
 <p><strong>A worktree is a page</strong>, in the shape a pull request's is. Along the top, a
 header says where you are -- the project, then the worktree; the project's name
@@ -208,9 +208,11 @@ it. Its <code>+</code>, shown when the row is pointed at, starts a worktree ther
 <p><strong>A worktree is a row, title first.</strong> Its state is a dot before the title and a
 word where its age would otherwise be (<em>Working</em>, <em>Needs you</em>, <em>Awaiting input</em>,
 <em>Plan to review</em>, <em>Failed</em>, <em>Setting up</em>). Under it is one quiet line: the branch
-when it says something, its pull request, the diff, and only the marks that are
-news -- a globe while something in the sandbox is listening, green while this
-machine previews it, and a mark for messages waiting to be said to it. One
+when it says something, its pull request, the diff, the marks that are news
+-- a globe while something in the sandbox is listening, green while this
+machine previews it, and a mark for messages waiting to be said to it -- and
+last, at the right edge, the mark of the agent it runs, Claude Code's or
+Codex's. One
 waiting on you says what it asks in an amber line under that. Only the selected
 one is drawn as a card. Pointed at, a row offers to snooze it, pin it or settle
 it; its menu has the rest (see <a href="#actions-are-in-menus">Actions are in menus</a>).</p>
@@ -914,7 +916,9 @@ machine. See <a href="configuration.html#editing-it-from-the-window">Configurati
 for what it does and does not touch, and why it edits the file rather than
 regenerating it. Above them, <strong>Claude accounts</strong> signs the server in to the
 Claude accounts a worktree can be started on, kept on the server for every
-window and phone connected to it.</p>
+window and phone connected to it, and <strong>ChatGPT accounts</strong> does the same for
+Codex: <strong>Sign in with ChatGPT</strong> shows a code to enter on the page it opens, and
+<strong>Done</strong> keeps the account once it has been.</p>
 <p><strong>Projects</strong> is what each project's new worktrees start with -- each choice
 either the server's default or the project's own -- kept with the project on
 the server, so every window starting a worktree there agrees. A new worktree's
@@ -973,13 +977,15 @@ in it, without the repository question -- the project is the standing answer
 to that one, and what is left is the part that differs between one worktree and
 the next. <strong>New Chat</strong> starts a session with no project and no code behind it:
 a conversation in a sandbox of its own.</p>
-<p><img src="images/new-worktree.png" alt="A new worktree in hura: &quot;What should we build in hura?&quot; over the task&#x27;s composer, with Chat, the account, the model and Now; under it where it runs (Sandbox, from main, under feature-work), and the toolchains, credentials, skills and MCP servers it will get" width="2560" height="1600" loading="lazy"></p>
+<p><img src="images/new-worktree.png" alt="A new worktree in hura: &quot;What should we build in hura?&quot; over the task&#x27;s composer, with Claude Code, Chat, the account, the model and Now; under it where it runs (Sandbox, from main, under feature-work), and the toolchains, credentials, skills and MCP servers it will get" width="2560" height="1600" loading="lazy"></p>
 <p><strong>A new worktree is a draft in the middle of the window</strong>, not a dialog. It asks
 <em>What should we build in</em> the project (a menu, to pick another, or <em>What should
 we talk about</em> for a chat), and under that is a composer for the task, which
 grows as it is typed and takes files as a message does. Its controls hold what
-differs, each with a default good enough to send on sight: the agent (Chat or
-Terminal), the Claude account it runs on, the model, and when it starts --
+differs, each with a default good enough to send on sight: the agent (<strong>Claude
+Code</strong> or <strong>Codex</strong>, on a server that runs both; see <a href="codex.html">Codex</a>), how
+you talk to it (<strong>Chat</strong> or <strong>Terminal</strong>), the account it runs on, the model,
+and when it starts --
 <strong>Now</strong>, <strong>When one is free</strong> (once fewer are running than the server's limit),
 <strong>At a time</strong>, or <strong>On a schedule</strong>, a new worktree each time it comes round;
 see <a href="server.html#queued-and-scheduled-sessions">the server</a>. Under the composer, as
@@ -987,7 +993,11 @@ pills: the server, a <strong>Sandbox</strong> or a <strong>Worktree</strong> on 
 (<a href="worktrees.html">Worktree sessions</a>), the base branch, the network policy and the
 name; and under those, rows of the toolchains, credentials, skills and MCP
 servers. A project's own defaults, from Settings, Projects, are what it starts
-with. Enter starts it, or schedules it. Started from a ticket or a pull
+with. The models offered for an account are the ones a chat on it last
+listed, which is the sandbox's own Claude Code or Codex signed in as that
+account; before any chat has, the ones the server's own <code>claude</code> or <code>codex</code>
+lists, which can be an older version, or for Codex signed out, and differ.
+Enter starts it, or schedules it. Started from a ticket or a pull
 request, the draft says which, and for a pull request whether its pushes update
 it or it is a review with no pushes.</p>
 <p>The repositories in the picker are the <strong>server's</strong>. A checkout only ever names

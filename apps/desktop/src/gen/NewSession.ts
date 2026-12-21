@@ -84,6 +84,12 @@ worktree: boolean,
  */
 model: string | null, 
 /**
+ * The agent the session runs, one of [`session::AGENTS`]. `None` is
+ * Claude Code, which is what a client that has never heard of the choice
+ * gets.
+ */
+agent?: string, 
+/**
  * Files sent with the task, as a chat message's are. A chat's host sends
  * them with the first message, pictures as pictures; a terminal agent is
  * told where they were saved.

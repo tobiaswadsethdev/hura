@@ -59,6 +59,19 @@ struct AdminTests {
         #expect(try JSONDecoder().decode(SettingsView.self, from: Data(old.utf8)).agents.isEmpty)
     }
 
+    /// Codex's sign-in is a device code: the code to type on the link's page
+    /// comes with the link, where Claude's has none.
+    @Test func readsCodexsDeviceCode() throws {
+        let raw = #"{"path":"/c.toml","present":true,"settings":{"branch_prefix":null,"base":null,"policy":null,"providers":null,"auto_update":null,"interface":null},"default_branch_prefix":"hura","agents":[{"agent":"claude","accounts":[],"pending":{"label":"work","link":"https://claude.com/cai/oauth/authorize","code":null},"can_sign_in":true},{"agent":"codex","accounts":[{"label":"plus","name":"codex:plus","default":true}],"pending":{"label":"team","link":"https://auth.openai.com/codex/device","code":"EZGF-G4UG3"},"can_sign_in":true}]}"#
+        let s = try JSONDecoder().decode(SettingsView.self, from: Data(raw.utf8))
+        #expect(s.agents.map(\.agent) == ["claude", "codex"])
+        #expect(s.agents[0].pending?.code == nil)
+        let codex = s.agents[1]
+        #expect(codex.accounts.map(\.name) == ["codex:plus"])
+        #expect(codex.pending?.label == "team" && codex.pending?.code == "EZGF-G4UG3")
+        #expect(codex.pending?.link == "https://auth.openai.com/codex/device")
+    }
+
     /// The steps are tagged by `do`, as the server's enum is.
     @Test func writesTheSignInSteps() throws {
         func json(_ op: AgentAuthOp) throws -> [String: String] {

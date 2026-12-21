@@ -1,0 +1,26 @@
+# Codex's configuration in a hura sandbox, as claude-settings.json is Claude
+# Code's. The seeder appends what depends on the session: the model provider
+# for a ChatGPT plan, and the MCP servers (see crates/hura-core/src/codex.rs).
+#
+# No sandbox of Codex's own: the microVM is the boundary, as it is for Claude
+# Code. In a terminal Codex asks only when it judges it should, as Claude
+# Code's `auto` does; a chat sets the approval policy per turn, from the mode
+# chosen in the window.
+approval_policy = "on-request"
+sandbox_mode = "danger-full-access"
+# The image's version is the image's business, as Claude Code's is.
+check_for_update_on_startup = false
+# Files rather than a keychain the sandbox does not have.
+cli_auth_credentials_store = "file"
+mcp_oauth_credentials_store = "file"
+
+[notice]
+hide_full_access_warning = true
+
+# The working copy is trusted, so the first thing a session shows is its task
+# rather than a question about the folder.
+[projects."/sandbox/repo"]
+trust_level = "trusted"
+
+[projects."/sandbox"]
+trust_level = "trusted"

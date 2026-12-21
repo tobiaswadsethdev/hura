@@ -59,6 +59,59 @@ struct WorkspaceTests {
         ])]))
     }
 
+    /// Codex is asked for by name; Claude Code by leaving the field out, so a
+    /// server from before the choice gets the request it knows.
+    @Test func sendsTheAgentOnlyForCodex() throws {
+        let claude = NewSession(project: nil, name: nil, repo: "r", task: "t", base: nil, policy: "standard",
+                                providers: [], toolchains: [], interface: nil)
+        #expect(try json(claude)["agent"] == nil)
+        var codex = claude
+        codex.agent = "codex"
+        #expect(try json(codex)["agent"] == .string("codex"))
+    }
+
+    /// The agents on offer and Codex's models; an older server says neither,
+    /// and offers no choice.
+    @Test func readsTheAgentsAndCodexsModels() throws {
+        let raw = """
+        {"policies":[],"toolchains":[],
+         "providers":[{"name":"github","kind":"oauth"},
+                      {"name":"claude:work","kind":"claude-code-oauth","default":true},
+                      {"name":"codex:plus","kind":"codex-chatgpt","default":true},
+                      {"name":"openai","kind":"openai-api-key"}],
+         "providers_error":null,"default_policy":"standard","default_providers":[],"default_base":null,
+         "skills":[],"mcp":[],"default_interface":"chat",
+         "models":[{"model":"opus","label":"Opus","summary":""}],
+         "agents":["claude","codex"],
+         "codex_models":[{"model":"gpt-5.5","label":"GPT-5.5","summary":"Frontier"}]}
+        """
+        let o = try JSONDecoder().decode(NewOptions.self, from: Data(raw.utf8))
+        #expect(o.agents == ["claude", "codex"])
+        #expect(o.models(agent: "codex", account: "codex:plus").map(\.model) == ["gpt-5.5"])
+        #expect(o.models(agent: "claude", account: "claude:work").map(\.model) == ["opus"])
+        #expect(o.accounts(of: "codex").map(\.name) == ["codex:plus", "openai"])
+        #expect(o.accounts(of: "claude").map(\.name) == ["claude:work"])
+        // Each agent's default account, unless one of its own is ticked.
+        #expect(o.withAccount(["github"], agent: "codex") == ["github", "codex:plus"])
+        #expect(o.withAccount(["openai"], agent: "codex") == ["openai"])
+        #expect(o.withAccount([], agent: "claude") == ["claude:work"])
+
+        // A Codex account with a list of its own, said by a chat on it, is
+        // offered that list; one without is offered the server's.
+        let said = raw.replacingOccurrences(of: #""agents":"#, with: #""account_models":{"codex:plus":[{"model":"gpt-6.1-terra","label":"GPT-6.1 Terra","summary":""}]},"agents":"#)
+        let o3 = try JSONDecoder().decode(NewOptions.self, from: Data(said.utf8))
+        #expect(o3.models(agent: "codex", account: "codex:plus").map(\.model) == ["gpt-6.1-terra"])
+        #expect(o3.models(agent: "codex", account: "openai").map(\.model) == ["gpt-5.5"])
+
+        let old = """
+        {"policies":[],"toolchains":[],"providers":[],"providers_error":null,"default_policy":"standard",
+         "default_providers":[],"default_base":null,"skills":[],"mcp":[],"default_interface":"chat"}
+        """
+        let o2 = try JSONDecoder().decode(NewOptions.self, from: Data(old.utf8))
+        #expect(o2.agents == nil)
+        #expect(o2.models(agent: "codex", account: nil).isEmpty)
+    }
+
     /// A session says where it runs; one from an older server says nothing
     /// and is a sandbox.
     @Test func readsWhereASessionRuns() throws {

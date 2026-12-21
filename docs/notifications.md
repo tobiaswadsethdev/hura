@@ -30,6 +30,9 @@ a notification, and that is all it can do. The relay stores only a hash of it.
 | A turn finishes: running or waiting, then idle | `claude_turn_finished` | `Claude finished and is waiting for you` |
 | A session fails | `claude_failed` | `The session failed` |
 
+A session running Codex says `Codex` where these say `Claude`: `Codex finished
+and is waiting for you`. The kinds keep their names, which are the relay's.
+
 The title is the session's name, and the subtitle is its project -- or, for a
 session filed under none, this machine's hostname. The phone puts its own name
 for the server in front, as `Mac · scope-creep`, because the server does not

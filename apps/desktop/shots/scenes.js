@@ -212,4 +212,24 @@ export const scenes = {
       await h.sleep(1000);
     },
   },
+
+  // A new worktree on Codex: the agent menu open over the draft, with Codex
+  // chosen, its ChatGPT account and its model beside it.
+  "new-worktree-codex": {
+    out: ["docs/images/new-worktree-codex.png"],
+    async run(h) {
+      await open(h, "relay-tls");
+      h.click(h.find("New Worktree"));
+      await h.until(() => h.find("Claude Code", "button"));
+      await h.sleep(500);
+      h.click(h.find("Claude Code", "button"));
+      await h.sleep(300);
+      // The item's own click: the harness's pointer sequence on a menu item
+      // never settles.
+      h.$$("[role=menuitemradio]").find((e) => e.textContent.trim().startsWith("Codex")).click();
+      await h.sleep(400);
+      h.click(h.find("Codex", "button"));
+      await h.sleep(600);
+    },
+  },
 };

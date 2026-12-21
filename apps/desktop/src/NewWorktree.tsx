@@ -12,6 +12,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { AgentMark, agentOf } from "./agents";
 import { api, messageOf } from "./api";
 import { AttachedFiles } from "./chat/Attached";
 import { type Attached, read, size, UPLOAD_BYTES } from "./chat/files";
@@ -57,14 +58,29 @@ import type { PullStart } from "./Pull";
 import { Pill } from "./Pill";
 import { CADENCES, type Cadence, otherClock, repeatOf } from "./repeats";
 
-/// The kind every Claude credential has, the config file's and the signed-in
-/// accounts alike.
-const CLAUDE_KIND = "claude-code-oauth";
+/// The credential kinds an agent's sign-in can be, the config file's and the
+/// signed-in accounts alike: a Claude token for Claude Code; a ChatGPT login
+/// or an OpenAI API key for Codex. As `session::agent_provider_types` says.
+const AGENT_KINDS: Record<string, string[]> = {
+  claude: ["claude-code-oauth"],
+  codex: ["codex-chatgpt", "openai-api-key"],
+};
 
-/// A Claude credential as the Account menu names it: a signed-in account by
-/// its own name (`work` for `claude:work`), a config file's by its table's.
+/// An agent's credential as the Account menu names it: a signed-in account by
+/// its own name (`work` for `claude:work` or `codex:work`), a config file's by
+/// its table's.
 function accountName(credential: string): string {
-  return credential.startsWith("claude:") ? credential.slice("claude:".length) : credential;
+  const colon = credential.indexOf(":");
+  return colon > 0 ? credential.slice(colon + 1) : credential;
+}
+
+/// `providers` with `agent`'s default account ticked, when none of its
+/// credentials is: the server would give it anyway, and the form should say so.
+function withAccount(providers: string[], agent: string, options: NewOptions): string[] {
+  const mine = options.providers.filter((p) => (AGENT_KINDS[agent] ?? []).includes(p.kind));
+  if (mine.some((p) => providers.includes(p.name))) return providers;
+  const fallback = mine.find((p) => p.default);
+  return fallback ? [...providers, fallback.name] : providers;
 }
 
 /// What a draft is in when it is in no project: a chat, with no repository
@@ -220,6 +236,8 @@ function Form({
   const [toolchains, setToolchains] = useState<string[]>([]);
   const [providers, setProviders] = useState<string[]>([]);
   const [agentInterface, setAgentInterface] = useState<Interface>("chat");
+  // Which agent: Claude Code unless you choose Codex.
+  const [agent, setAgent] = useState("claude");
   // `null` is the agent's own default, which is what a session got before
   // there was a choice.
   const [model, setModel] = useState<string | null>(null);
@@ -279,11 +297,8 @@ function Form({
       else setBase(picked?.branch || options.default_base || "");
     }
     const start = own.providers ?? (picked && picked.providers.length > 0 ? picked.providers : options.default_providers);
-    // The default Claude account, when nothing above gives one of Claude's:
-    // the server would give it anyway, and the form should say so.
-    const claude = options.providers.filter((p) => p.kind === CLAUDE_KIND);
-    const fallback = claude.some((p) => start.includes(p.name)) ? undefined : claude.find((p) => p.default);
-    setProviders(fallback ? [...start, fallback.name] : start);
+    setProviders(withAccount(start, agent, options));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [options, picked, fromPull]);
 
   useEffect(() => {
@@ -317,17 +332,38 @@ function Form({
     };
   }, [server, project?.path, fromPull]);
 
-  // The Claude account is one of the credentials, chosen on its own: the
-  // ticked Claude credential, and the models that account offers.
-  const claudeChoices = (options?.providers ?? []).filter((p) => p.kind === CLAUDE_KIND);
-  const account = claudeChoices.find((p) => providers.includes(p.name))?.name ?? null;
-  const models = (account && options?.account_models[account]) || options?.models || [];
+  // The agent's account is one of the credentials, chosen on its own: the
+  // ticked credential of the agent's, and the models that account offers.
+  // Either agent's account has its own list once a chat on it has said one.
+  const accountChoices = (options?.providers ?? []).filter((p) => (AGENT_KINDS[agent] ?? []).includes(p.kind));
+  const account = accountChoices.find((p) => providers.includes(p.name))?.name ?? null;
+  const modelsFor = (agent: string, account: string | null) =>
+    (account && options?.account_models[account]) ||
+    (agent === "codex" ? options?.codex_models : options?.models) ||
+    [];
+  const models = modelsFor(agent, account);
   const chooseAccount = (name: string) => {
-    setProviders([...providers.filter((n) => !claudeChoices.some((c) => c.name === n)), name]);
+    setProviders([...providers.filter((n) => !accountChoices.some((c) => c.name === n)), name]);
     // A model this account does not have would be refused when it starts.
-    const offered = options?.account_models[name] ?? options?.models ?? [];
+    const offered = modelsFor(agent, name);
     if (model !== null && !offered.some((m) => m.model === model)) setModel(null);
   };
+  // Another agent is another account and another list of models: the last
+  // one's go, and its own default account is ticked, as the server would.
+  const agents = options?.agents ?? [];
+  const chooseAgent = (next: string) => {
+    if (next === agent || !options) return;
+    const others = options.providers.filter((p) => (AGENT_KINDS[agent] ?? []).includes(p.kind)).map((p) => p.name);
+    setProviders(withAccount(providers.filter((n) => !others.includes(n)), next, options));
+    setAgent(next);
+    setModel(null);
+  };
+  // Codex runs in a sandbox, and a review is Claude Code's.
+  const codexRefused = worktree ? "A worktree session runs Claude Code" : fromPull?.mode === "review" ? "A review runs on Claude Code" : null;
+  useEffect(() => {
+    if (codexRefused && agent === "codex") chooseAgent("claude");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [codexRefused]);
 
   const toggle = (list: string[], set: (v: string[]) => void, value: string) =>
     set(list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
@@ -376,6 +412,9 @@ function Form({
         interface: agentInterface,
         worktree: worktree && !chat,
         model,
+        // Left out for Claude Code, so a server from before the choice gets
+        // the request it knows.
+        agent: agent === "claude" ? undefined : agent,
         files: files.map(({ name, mime, data }) => ({ name, mime, data })),
       };
       if (when === "now") {
@@ -555,6 +594,29 @@ function Form({
                   />
                 </>
               )}
+              {/* Only from a server that runs more than one agent. */}
+              {agents.length > 1 && (
+                <MenuControl
+                  icon={({ className }) => <AgentMark agent={agent} className={`size-3.5 ${className ?? ""}`} title={false} />}
+                  label={agentOf(agent).name}
+                  title="The agent this worktree runs"
+                  disabled={!options}
+                  items={() => [
+                    { heading: "Agent" },
+                    ...agents.map((id) => {
+                      const kind = agentOf(id);
+                      const refused = id === "codex" ? codexRefused : null;
+                      return {
+                        label: kind.name,
+                        hint: refused ?? kind.maker ?? undefined,
+                        checked: id === agent,
+                        disabled: Boolean(refused),
+                        run: () => chooseAgent(id),
+                      };
+                    }),
+                  ]}
+                />
+              )}
               <MenuControl
                 icon={Agent}
                 label={agentInterface === "terminal" ? "Terminal" : "Chat"}
@@ -563,7 +625,7 @@ function Form({
                 items={() =>
                   [
                     { value: "chat", label: "Chat", hint: "Drawn by this window" },
-                    { value: "terminal", label: "Terminal", hint: "Claude Code's own, in tmux" },
+                    { value: "terminal", label: "Terminal", hint: `${agentOf(agent).name}'s own, in tmux` },
                   ].map((o) => ({
                     label: o.label,
                     hint: o.hint,
@@ -572,16 +634,16 @@ function Form({
                   }))
                 }
               />
-              {/* Which Claude account the session runs on: one of the Claude
-                  credentials, the config file's or a signed-in one, at a time. */}
-              {claudeChoices.length > 0 && (
+              {/* Which account the agent runs on: one of its credentials, the
+                  config file's or a signed-in one, at a time. */}
+              {accountChoices.length > 0 && (
                 <MenuControl
                   icon={Account}
                   label={account ? accountName(account) : "No account"}
-                  title="The Claude account the agent runs on, decided when it starts"
+                  title={`The ${agent === "codex" ? "OpenAI" : "Claude"} account the agent runs on, decided when it starts`}
                   items={() => [
-                    { heading: "Claude account" },
-                    ...claudeChoices.map((p) => ({
+                    { heading: agent === "codex" ? "OpenAI account" : "Claude account" },
+                    ...accountChoices.map((p) => ({
                       label: accountName(p.name),
                       hint: p.default ? "Default" : p.name.includes(":") ? undefined : "From the config file",
                       checked: p.name === account,
@@ -600,13 +662,11 @@ function Form({
                   items={() => [
                     {
                       label: "Default",
-                      hint: "Whatever the agent starts on by itself",
                       checked: model === null,
                       run: () => setModel(null),
                     },
                     ...models.map((m) => ({
                       label: m.label,
-                      hint: m.summary,
                       checked: m.model === model,
                       run: () => setModel(m.model),
                     })),
@@ -879,8 +939,9 @@ function Extras({
   skills: string[];
   mine: string[];
 }) {
-  // Not Claude's: the Account control chooses those.
-  const credentials = options.providers.filter((p) => p.kind !== CLAUDE_KIND);
+  // Not an agent's: the Account control chooses those.
+  const accountKinds = Object.values(AGENT_KINDS).flat();
+  const credentials = options.providers.filter((p) => !accountKinds.includes(p.kind));
   const any =
     options.toolchains.length > 0 ||
     credentials.length > 0 ||
@@ -1026,8 +1087,6 @@ export async function reviewInBackground(server: string, project: Project, pull:
   ]);
   const own = project.defaults ?? {};
   const start = own.providers ?? (picked.providers.length > 0 ? picked.providers : options.default_providers);
-  const claude = options.providers.filter((p) => p.kind === CLAUDE_KIND);
-  const fallback = claude.some((c) => start.includes(c.name)) ? undefined : claude.find((c) => c.default);
   // The skills go up first, for the reason the form's submit gives.
   if (mine.length > 0) await api.uploadSkills(server);
   return api.create(server, {
@@ -1041,7 +1100,9 @@ export async function reviewInBackground(server: string, project: Project, pull:
     task: pullTask(pull, "background"),
     base: pull.base,
     policy: own.policy ?? options.default_policy,
-    providers: fallback ? [...start, fallback.name] : start,
+    // With the default Claude account when none of Claude's is given: a
+    // review runs on Claude Code.
+    providers: withAccount(start, "claude", options),
     toolchains: own.toolchains ?? picked.facts.toolchains,
     start: true,
     interface: "chat",

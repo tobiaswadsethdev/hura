@@ -169,6 +169,26 @@ already: Claude Code
 2.1.294 was released before an Agent SDK release paired with it, and the build
 refuses a Claude Code that no SDK release names (see below).
 
+## Codex
+
+The image also carries Codex, for a worktree that runs it rather than Claude
+Code ([codex.md](codex.md)). It comes from npm's `@openai/codex`, whose package
+carries the release binary for each platform and whose registry checks the
+download, into `/usr/local/lib/codex` with a link on `PATH`. Its version is
+resolved on the host and passed in as `CODEX_VERSION`, for the reason Claude
+Code's is, and `--build-arg CODEX_VERSION=0.179.0` pins one.
+
+Its configuration is in `/home/agent/.codex`: `config.toml` with hura's
+defaults (no sandbox of Codex's own, no update check, the working copy
+trusted, logins kept in files), and `hooks.json`, the same hooks as Claude
+Code's settings, which Codex reads in that shape, plus `PermissionRequest`,
+which Claude Code has no hook for. Codex runs a hook only once its hash is
+recorded, so the build records them, by the hashes the installed Codex reports
+(`codex-trust.mjs`); a terminal then starts with no warning about them. The seeder adds what depends on the
+worktree: how Codex signs in, its MCP servers and its skills. The image is
+labelled `hura.codex`, and a Codex worktree on an image without it pulls or
+rebuilds it as a chat on an image without a host does.
+
 ## The chat agent's host
 
 A chat session's agent is not a terminal, and the image carries what runs it:
@@ -203,6 +223,15 @@ same way. Since the host comes from `hurad`, the revision is raised when the
 host needs something new of the image (a newer Agent SDK, a tool it runs), not
 for every change to the host. A session already made keeps the host its sandbox
 was made with.
+
+**A Codex chat runs on the same host.** Beside `hura-agent.mjs` is
+`hura-codex.mjs`, which `hurad` places with it for a Codex worktree: it runs
+`codex app-server`, the JSON-RPC server Codex's editor extensions use, and turns
+what it says into the Agent SDK's messages, so a conversation, its transcript
+and both apps' chat views are the same for either agent. A command Codex runs
+is a `Bash` call, a patch an `Edit` or a `Write` per file, its plan a
+`TodoWrite`, and its questions an `AskUserQuestion`. `HURA_AGENT_KIND=codex`,
+set by the seeder, picks it.
 
 Three things measured against Claude Code 2.1.289 rather than read in the SDK's
 types. Turn state (idle, running, waiting on you) is only sent when

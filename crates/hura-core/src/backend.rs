@@ -189,6 +189,9 @@ pub trait Backend {
     /// that report its state. On the server the same hooks have to be handed
     /// to it, since the server user's settings do not have them.
     fn agent_command(&self, session: &Session) -> String {
+        if crate::session::is_codex(&session.agent) {
+            return crate::codex::command(&session.agent);
+        }
         session.agent.clone()
     }
 

@@ -350,8 +350,8 @@ fn plumbing(command: &str) -> bool {
     ) || command == "sleep infinity"
 }
 
-/// The agent and its tmux, the chat host, and the sandbox's own Docker Engine.
-/// A `node` running Claude Code or `hura-agent` is named for the script rather
+/// The agent (Claude Code or Codex) and its tmux, the chat host, and the
+/// sandbox's own Docker Engine. A `node` running Claude Code or `hura-agent` is named for the script rather
 /// than the interpreter, so every word is looked at: the image's host is
 /// `hura-agent`, and the one `hurad` places is run as `hura-agent.mjs`.
 fn protected(command: &str) -> bool {
@@ -359,7 +359,13 @@ fn protected(command: &str) -> bool {
         let base = w.rsplit('/').next().unwrap_or(w);
         matches!(
             base,
-            "claude" | "tmux" | "hura-agent" | "hura-agent.mjs" | "dockerd" | "containerd"
+            "claude"
+                | "codex"
+                | "tmux"
+                | "hura-agent"
+                | "hura-agent.mjs"
+                | "dockerd"
+                | "containerd"
         ) || base.starts_with("tmux:")
     })
 }

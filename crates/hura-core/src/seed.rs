@@ -308,7 +308,7 @@ pub fn detached_script(
 
     // Before the agent too, which reads its default effort when it starts.
     // Skipped when there is none to carry, like the steps either side.
-    let effort = if effort.is_empty() {
+    let effort = if effort.is_empty() || crate::session::is_codex(&session.agent) {
         String::new()
     } else {
         format!("step effort\n{}", effort.script())
@@ -319,7 +319,15 @@ pub fn detached_script(
     // sandbox without tools. Its own step so the state file says which part of
     // the seeding failed, and skipped entirely when none are configured, so an
     // ordinary session's script is exactly what it was.
-    let mcp = if session.mcp.is_empty() {
+    // Codex's sign-in, MCP servers and skills, in its own step: see
+    // `crate::codex`. Its MCP servers are registered there rather than by
+    // the step below, which speaks Claude Code's command.
+    let codex = if crate::session::is_codex(&session.agent) {
+        format!("step codex\n{}", crate::codex::setup_script(&session.mcp))
+    } else {
+        String::new()
+    };
+    let mcp = if session.mcp.is_empty() || !codex.is_empty() {
         String::new()
     } else {
         format!("step mcp\n{}", crate::mcp::register_script(&session.mcp))
@@ -360,7 +368,7 @@ step clone
 step branch
 step meta
 {write_meta}
-{skills}{effort}{mcp}{agent}trap - EXIT INT TERM
+{skills}{effort}{codex}{mcp}{agent}trap - EXIT INT TERM
 say done
 "#,
         hura = sh_quote(&paths.hura),
@@ -370,6 +378,7 @@ say done
         write_meta = meta_write_command(&meta, &paths),
         skills = skills,
         effort = effort,
+        codex = codex,
         mcp = mcp,
         agent = agent,
     )
@@ -660,10 +669,10 @@ pub fn resume_check(backend: &dyn Backend, session: &Session) -> String {
 pub fn launch_agent_script(backend: &dyn Backend, session: &Session, resume: bool) -> String {
     let paths = backend.paths(session);
     let agent = agent_on_model(backend, session);
-    let launch = if resume {
-        format!("{agent} --continue")
-    } else {
-        agent
+    let launch = match (resume, crate::session::is_codex(&session.agent)) {
+        (true, true) => crate::codex::resume(&agent),
+        (true, false) => format!("{agent} --continue"),
+        (false, _) => agent,
     };
     format!(
         r#"set -eu

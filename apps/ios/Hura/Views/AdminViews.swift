@@ -307,8 +307,8 @@ struct ServerSettingsView: View {
     /// The defaults in the server's config file.
     @ViewBuilder
     private func serverSections(_ view: SettingsView) -> some View {
-                if let claude = view.agents.first(where: { $0.agent == "claude" }) {
-                    ClaudeAccountsSection(server: server, auth: claude) { agents in
+                ForEach(view.agents.filter { $0.agent == "claude" || $0.agent == "codex" }, id: \.agent) { auth in
+                    AgentAccountsSection(server: server, auth: auth) { agents in
                         self.view?.agents = agents
                     }
                 }
@@ -429,12 +429,15 @@ struct ServerSettingsView: View {
     }
 }
 
-/// The Claude accounts the server is signed in to, each a credential a session
-/// is given when it starts, and the rows that add one. The server runs
-/// `claude setup-token` and hands back its link; this opens it, takes the code
-/// the page shows, and sends that back. No token comes to the phone. Done at
-/// once rather than with Save, since accounts aren't in the config file.
-private struct ClaudeAccountsSection: View {
+/// The accounts the server is signed in to for an agent, each a credential a
+/// session is given when it starts, and the rows that add one. For Claude the
+/// server runs `claude setup-token` and hands back its link; this opens it,
+/// takes the code the page shows, and sends that back. For Codex it runs
+/// `codex login --device-auth`, whose page takes the code this shows instead,
+/// and Done asks the server whether that has happened. No token comes to the
+/// phone. Done at once rather than with Save, since accounts aren't in the
+/// config file.
+private struct AgentAccountsSection: View {
     let server: Server
     let auth: AgentAuth
     let changed: ([AgentAuth]) -> Void
@@ -445,6 +448,8 @@ private struct ClaudeAccountsSection: View {
     @State private var pasting = false
     @State private var busy = false
     @State private var failed: String?
+
+    private var codex: Bool { auth.agent == "codex" }
 
     var body: some View {
         Section {
@@ -472,7 +477,26 @@ private struct ClaudeAccountsSection: View {
                     .disabled(busy || auth.pending != nil)
                 }
             }
-            if let pending = auth.pending, let link = URL(string: pending.link) {
+            if codex, let pending = auth.pending, let link = URL(string: pending.link) {
+                Button("Open the sign-in page for \(pending.label)") { openURL(link) }
+                if let code = pending.code {
+                    LabeledContent("Code") {
+                        Text(code)
+                            .font(.body.monospaced().weight(.semibold))
+                            .foregroundStyle(.ink)
+                            .textSelection(.enabled)
+                    }
+                    Button("Copy the Code") { UIPasteboard.general.string = code }
+                }
+                HStack {
+                    Button("Done") { act(.finish(code: "")) }.disabled(busy)
+                    if busy {
+                        Spacer()
+                        Sprout().foregroundStyle(Color.dim)
+                    }
+                }
+                Button("Cancel", role: .cancel) { act(.cancel) }.disabled(busy)
+            } else if let pending = auth.pending, let link = URL(string: pending.link) {
                 Button("Open the sign-in page for \(pending.label)") { openURL(link) }
                 HStack {
                     TextField("Paste the code", text: $code)
@@ -491,7 +515,12 @@ private struct ClaudeAccountsSection: View {
                           text: $label)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                if pasting || !auth.canSignIn {
+                if codex {
+                    Button(auth.accounts.isEmpty ? "Sign In with ChatGPT" : "Add an Account") {
+                        act(.begin(label: trimmed(label)))
+                    }
+                    .disabled(busy || trimmed(label).isEmpty || !auth.canSignIn)
+                } else if pasting || !auth.canSignIn {
                     HStack {
                         SecureField("sk-ant-oat01-…", text: $token)
                             .textInputAutocapitalization(.never)
@@ -514,7 +543,7 @@ private struct ClaudeAccountsSection: View {
                 }
             }
         } header: {
-            Text("Claude accounts")
+            Text(codex ? "ChatGPT accounts" : "Claude accounts")
         } footer: {
             Text(footer)
         }
@@ -522,6 +551,7 @@ private struct ClaudeAccountsSection: View {
     }
 
     private var footer: String {
+        if codex { return codexFooter }
         if let pending = auth.pending {
             return "Sign in on the page with the account that should be \(pending.label), then paste the code it shows. A code works once."
         }
@@ -530,6 +560,17 @@ private struct ClaudeAccountsSection: View {
             return "claude isn't installed on the server to sign in with. Paste a token from claude setup-token run anywhere else. \(pick)"
         }
         return auth.accounts.isEmpty ? "Sign in with your Pro or Max plan. \(pick)" : pick
+    }
+
+    private var codexFooter: String {
+        if let pending = auth.pending {
+            return "Enter \(pending.code ?? "the code") on the page, signed in with the ChatGPT account that should be \(pending.label), then choose Done."
+        }
+        let pick = "Each is a credential, codex:name, picked when a Codex session starts; one given none of them gets the default. Kept on the server; tokens can't be shown again."
+        if !auth.canSignIn {
+            return "codex isn't installed on the server to sign in with. Install it there with npm install -g @openai/codex. \(pick)"
+        }
+        return auth.accounts.isEmpty ? "Sign in with your ChatGPT plan, for Codex. \(pick)" : pick
     }
 
     private func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }

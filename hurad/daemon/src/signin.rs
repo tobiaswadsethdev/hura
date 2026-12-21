@@ -1,4 +1,5 @@
-//! Signing the server in for an agent: `claude setup-token`, run for a client.
+//! Signing the server in for an agent: `claude setup-token`, or
+//! `codex login --device-auth`, run for a client.
 //!
 //! The command is made for a person at a terminal. It prints a link, waits for
 //! the code the linked page shows, and prints the token. Here it runs under a
@@ -7,6 +8,13 @@
 //! laptop that is not the server -- and [`finish`] types the code in and reads
 //! the token back out, into [`agent_auth`]'s file. The token is never in a
 //! reply.
+//!
+//! Codex's goes the other way round. `codex login --device-auth` prints a link
+//! and a one-time code, both of which a client shows; the person types the
+//! code on the link's page, and the command ends by itself, having written the
+//! login to the `CODEX_HOME` it was given, a directory of this sign-in's own.
+//! That login is then the account's (see [`hura_core::chatgpt`]). [`finish`]
+//! for Codex waits for that end rather than typing anything.
 //!
 //! **Its own browser is kept shut.** Left alone the command opens one on the
 //! server, which on a headless machine fails and on the person's own Mac is a
@@ -51,6 +59,10 @@ struct Pending {
     /// The account the token is stored as.
     label: String,
     link: String,
+    /// What to type on the link's page: Codex's sign-in has one.
+    code: Option<String>,
+    /// Where Codex's sign-in writes its login, removed with it.
+    home: Option<std::path::PathBuf>,
     started: Instant,
     child: Box<dyn Child + Send + Sync>,
     writer: Box<dyn std::io::Write + Send>,
@@ -75,6 +87,19 @@ impl Drop for Pending {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+        if let Some(home) = &self.home {
+            let _ = std::fs::remove_dir_all(home);
+        }
+    }
+}
+
+impl Pending {
+    /// The login Codex's sign-in wrote, once it has, stored as the account's.
+    /// `None` while it has not written one.
+    fn harvest(&self) -> Option<Result<(), String>> {
+        let file = self.home.as_ref()?.join("auth.json");
+        let login = std::fs::read_to_string(file).ok()?;
+        Some(agent_auth::store(&self.agent, &self.label, &login))
     }
 }
 
@@ -91,12 +116,20 @@ pub fn pending(agent: &str) -> Option<agent_auth::PendingSignIn> {
     let mut slot = PENDING.lock().ok()?;
     let p = slot.as_mut()?;
     if p.started.elapsed() > ABANDONED || p.exited() {
+        // A Codex sign-in ends by itself once its code is entered: its login
+        // is kept whichever client asks next.
+        if p.exited()
+            && let Some(Err(e)) = p.harvest()
+        {
+            eprintln!("hurad: could not keep the {} sign-in: {e}", p.agent);
+        }
         *slot = None;
         return None;
     }
     (p.agent == agent).then(|| agent_auth::PendingSignIn {
         label: p.label.clone(),
         link: p.link.clone(),
+        code: p.code.clone(),
     })
 }
 
@@ -117,19 +150,14 @@ pub fn begin(agent: &str, label: &str) -> Result<(), String> {
     // now rather than after the person has signed in.
     let label = agent_auth::label(label)?;
     cancel();
+    if agent == "codex" {
+        return begin_codex(label);
+    }
     let claude = agent_auth::claude().ok_or(
         "`claude` is not installed on the server, so it cannot sign in from here; \
          run `claude setup-token` somewhere it is and paste the token instead",
     )?;
 
-    let pair = NativePtySystem::default()
-        .openpty(PtySize {
-            rows: 50,
-            cols: COLS,
-            pixel_width: 0,
-            pixel_height: 0,
-        })
-        .map_err(|e| format!("could not open a terminal for `claude`: {e}"))?;
     let mut command = CommandBuilder::new(&claude);
     command.arg("setup-token");
     command.cwd(std::env::temp_dir());
@@ -139,46 +167,18 @@ pub fn begin(agent: &str, label: &str) -> Result<(), String> {
     if !cfg!(windows) {
         command.env("BROWSER", "true");
     }
-    let child = pair
-        .slave
-        .spawn_command(command)
-        .map_err(|e| format!("could not run `claude setup-token`: {e}"))?;
-    // The child's now; a copy held here would keep the reader from ever
-    // seeing the end.
-    drop(pair.slave);
-    let mut reader = pair
-        .master
-        .try_clone_reader()
-        .map_err(|e| format!("could not read `claude`: {e}"))?;
-    let writer = pair
-        .master
-        .take_writer()
-        .map_err(|e| format!("could not write to `claude`: {e}"))?;
-
-    let screen = Arc::new(Mutex::new(Vec::new()));
-    {
-        let screen = screen.clone();
-        std::thread::spawn(move || {
-            let mut buf = [0u8; 8192];
-            while let Ok(n) = reader.read(&mut buf) {
-                if n == 0 {
-                    break;
-                }
-                if let Ok(mut s) = screen.lock() {
-                    s.extend_from_slice(&buf[..n]);
-                }
-            }
-        });
-    }
+    let (child, writer, master, screen) = spawn(command, "claude setup-token")?;
 
     let mut p = Pending {
         agent: agent.to_string(),
         label,
         link: String::new(),
+        code: None,
+        home: None,
         started: Instant::now(),
         child,
         writer,
-        _master: pair.master,
+        _master: master,
         screen,
     };
     let link = wait(LINK_WAIT, || {
@@ -207,10 +207,160 @@ pub fn begin(agent: &str, label: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A command under a pty: the process, what types into it, the pty itself,
+/// and everything it has drawn.
+type Spawned = (
+    Box<dyn Child + Send + Sync>,
+    Box<dyn std::io::Write + Send>,
+    Box<dyn MasterPty + Send>,
+    Arc<Mutex<Vec<u8>>>,
+);
+
+/// Run `command` under a pty of its own, everything it draws kept as it
+/// arrives.
+fn spawn(command: CommandBuilder, what: &str) -> Result<Spawned, String> {
+    let pair = NativePtySystem::default()
+        .openpty(PtySize {
+            rows: 50,
+            cols: COLS,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .map_err(|e| format!("could not open a terminal for `{what}`: {e}"))?;
+    let child = pair
+        .slave
+        .spawn_command(command)
+        .map_err(|e| format!("could not run `{what}`: {e}"))?;
+    drop(pair.slave);
+    let mut reader = pair
+        .master
+        .try_clone_reader()
+        .map_err(|e| format!("could not read `{what}`: {e}"))?;
+    let writer = pair
+        .master
+        .take_writer()
+        .map_err(|e| format!("could not write to `{what}`: {e}"))?;
+    let screen = Arc::new(Mutex::new(Vec::new()));
+    {
+        let screen = screen.clone();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 8192];
+            while let Ok(n) = reader.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                if let Ok(mut s) = screen.lock() {
+                    s.extend_from_slice(&buf[..n]);
+                }
+            }
+        });
+    }
+    Ok((child, writer, pair.master, screen))
+}
+
+/// [`begin`] for Codex: `codex login --device-auth`, in a `CODEX_HOME` of
+/// this sign-in's own that keeps its login in a file rather than the
+/// server's keychain, read for the link and the code.
+fn begin_codex(label: String) -> Result<(), String> {
+    let codex = agent_auth::codex().ok_or(
+        "`codex` is not installed on the server, so it cannot sign in to ChatGPT; \
+         install it with `npm install -g @openai/codex`",
+    )?;
+    let home = agent_auth::dir()
+        .join("codex")
+        .join(format!(".signin-{label}"));
+    let _ = std::fs::remove_dir_all(&home);
+    hura_core::state::private_dir(&home).map_err(|e| format!("{}: {e}", home.display()))?;
+    std::fs::write(
+        home.join("config.toml"),
+        "cli_auth_credentials_store = \"file\"\n",
+    )
+    .map_err(|e| format!("could not prepare the sign-in: {e}"))?;
+    let mut command = CommandBuilder::new(&codex);
+    command.args(["login", "--device-auth"]);
+    command.cwd(std::env::temp_dir());
+    command.env("TERM", "xterm-256color");
+    command.env("CODEX_HOME", &home);
+    if !cfg!(windows) {
+        command.env("BROWSER", "true");
+    }
+    let (child, writer, master, screen) = spawn(command, "codex login")?;
+    let mut p = Pending {
+        agent: "codex".to_string(),
+        label,
+        link: String::new(),
+        code: None,
+        home: Some(home),
+        started: Instant::now(),
+        child,
+        writer,
+        _master: master,
+        screen,
+    };
+    let (link, code) = wait(LINK_WAIT, || {
+        if let Some(found) = output::device(&p.plain()) {
+            return Some(Ok(found));
+        }
+        p.exited().then(|| {
+            Err(format!(
+                "`codex login` stopped before it gave a code: {}",
+                output::tail(&p.plain())
+            ))
+        })
+    })
+    .unwrap_or_else(|| {
+        Err(format!(
+            "`codex login` gave no code in {}s: {}",
+            LINK_WAIT.as_secs(),
+            output::tail(&p.plain())
+        ))
+    })?;
+    p.link = link;
+    p.code = Some(code);
+    *PENDING
+        .lock()
+        .map_err(|_| "the sign-in state is poisoned")? = Some(p);
+    Ok(())
+}
+
+/// [`finish`] for Codex: wait a little for the sign-in to end, now that its
+/// code has been entered, and keep the login it wrote. One still waiting is
+/// put back, since the code may not have been entered yet.
+fn finish_codex() -> Result<(), String> {
+    let mut slot = PENDING
+        .lock()
+        .map_err(|_| "the sign-in state is poisoned")?;
+    let mut p = slot
+        .take()
+        .filter(|p| p.agent == "codex")
+        .ok_or("no sign-in is under way; start one again")?;
+    drop(slot);
+    let ended = wait(TOKEN_WAIT, || p.exited().then_some(()));
+    if ended.is_none() {
+        *PENDING
+            .lock()
+            .map_err(|_| "the sign-in state is poisoned")? = Some(p);
+        return Err("ChatGPT has not said yet that the code was entered; enter it on the page, then try again".into());
+    }
+    match p.harvest() {
+        Some(stored) => stored,
+        None => Err(format!(
+            "`codex login` ended without signing in: {}",
+            output::tail(&p.plain())
+        )),
+    }
+}
+
 /// Type the code the sign-in page showed into the sign-in under way for
 /// `agent`, and store the token it answers with. Ends the sign-in, whatever
 /// the answer: a code is good once, so one that failed means starting again.
+///
+/// For Codex, whose page takes a code rather than showing one, see
+/// [`finish_codex`].
 pub fn finish(agent: &str, code: &str) -> Result<(), String> {
+    if agent == "codex" {
+        return finish_codex();
+    }
     let code = code.trim();
     if code.is_empty() {
         return Err("paste the code the sign-in page showed".into());
@@ -319,6 +469,28 @@ pub fn learn_models(agent: &str, label: &str, again: bool) {
 pub fn learn_stale_models() {
     for (agent, label) in agent_auth::stale_in(&agent_auth::dir()) {
         learn_models(&agent, &label, false);
+    }
+    // Codex's, which are not an account's: one list, from the server's own
+    // `codex`.
+    if hura_core::codex::models_stale() {
+        let key = ("codex".to_string(), String::new());
+        {
+            let Ok(mut learning) = LEARNING.lock() else {
+                return;
+            };
+            if learning.contains(&key) {
+                return;
+            }
+            learning.push(key.clone());
+        }
+        std::thread::spawn(move || {
+            if let Err(e) = hura_core::codex::learn_models() {
+                eprintln!("hurad: could not learn Codex's models: {e}");
+            }
+            if let Ok(mut learning) = LEARNING.lock() {
+                learning.retain(|k| k != &key);
+            }
+        });
     }
 }
 

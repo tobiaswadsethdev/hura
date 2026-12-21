@@ -216,16 +216,16 @@ export function SessionsPage({ server }: { server: string }) {
         {view && draft && (
           <>
             {view.agents
-              .filter((a) => a.agent === "claude")
+              .filter((a) => a.agent === "claude" || a.agent === "codex")
               .map((auth) => (
                 <SettingsSection
                   key={auth.agent}
-                  title="Claude accounts"
+                  title={auth.agent === "codex" ? "ChatGPT accounts" : "Claude accounts"}
                   description={
                     <>
                       Kept on this server, for every window and phone connected to it. Each is a credential,{" "}
-                      <code>claude:name</code>, picked when a worktree starts; one given none of them gets the
-                      default.
+                      <code>{auth.agent}:name</code>, picked when a {auth.agent === "codex" ? "Codex " : ""}worktree
+                      starts; one given none of them gets the default.
                     </>
                   }
                 >
@@ -412,9 +412,12 @@ export function SessionsPage({ server }: { server: string }) {
 }
 
 /// The accounts the server is signed in to for an agent, each a credential a
-/// worktree is given when it starts, and the row that adds one. The server
-/// runs `claude setup-token` and hands back its link; this opens it, takes the
-/// code the page shows, and sends that back. No token ever comes here. Done at
+/// worktree is given when it starts, and the row that adds one. For Claude the
+/// server runs `claude setup-token` and hands back its link; this opens it,
+/// takes the code the page shows, and sends that back. For Codex it runs
+/// `codex login --device-auth`, whose page takes the code this shows instead,
+/// and Done asks the server whether that has happened. No token ever comes
+/// here. Done at
 /// once rather than with Save, because an account is not in the config file
 /// Save writes.
 function AgentAccounts({
@@ -462,6 +465,7 @@ function AgentAccounts({
     }
   };
 
+  const codex = auth.agent === "codex";
   const failed = (row: string) =>
     error?.label === row ? <span className="text-destructive-foreground">{error.message}</span> : undefined;
   const pending = auth.pending;
@@ -484,7 +488,7 @@ function AgentAccounts({
           }
           description={
             <>
-              Claude subscription, offered as <code>{a.name}</code>.
+              {codex ? "ChatGPT plan" : "Claude subscription"}, offered as <code>{a.name}</code>.
             </>
           }
           status={failed(a.label)}
@@ -512,7 +516,31 @@ function AgentAccounts({
         />
       ))}
 
-      {pending ? (
+      {pending && codex ? (
+        <SettingsRow
+          title={`Signing in ${pending.label}`}
+          description={
+            <>
+              Enter <code className="font-semibold">{pending.code}</code> on the page that opened, signed in with the
+              ChatGPT account that should be {pending.label}, then choose Done.{" "}
+              <a href={pending.link} className="underline underline-offset-2">
+                Open it again
+              </a>
+            </>
+          }
+          status={failed("")}
+          control={
+            <>
+              <Button size="sm" disabled={busy !== null} onClick={() => void act({ do: "finish", code: "" }, "")}>
+                {busy === "" ? "Signing in…" : "Done"}
+              </Button>
+              <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => void act({ do: "cancel" }, "")}>
+                Cancel
+              </Button>
+            </>
+          }
+        />
+      ) : pending ? (
         <SettingsRow
           title={`Signing in ${pending.label}`}
           description={
@@ -552,7 +580,18 @@ function AgentAccounts({
         <SettingsRow
           title={auth.accounts.length === 0 ? "Sign in" : "Add an account"}
           description={
-            !auth.can_sign_in ? (
+            codex && !auth.can_sign_in ? (
+              <>
+                <code>codex</code> isn't installed on the server to sign in with. Install it there with{" "}
+                <code>npm install -g @openai/codex</code>.
+              </>
+            ) : codex ? (
+              auth.accounts.length === 0 ? (
+                "Your ChatGPT plan, for Codex, under a name of your choosing."
+              ) : (
+                "Another ChatGPT account, under a name of its own."
+              )
+            ) : !auth.can_sign_in ? (
               <>
                 <code>claude</code> isn't installed on the server to sign in with. Paste a token from{" "}
                 <code>claude setup-token</code> run anywhere else.
@@ -575,7 +614,11 @@ function AgentAccounts({
                 aria-label="Account name"
                 onChange={(e) => setLabel(e.target.value)}
               />
-              {pasting || !auth.can_sign_in ? (
+              {codex ? (
+                <Button size="sm" disabled={busy !== null || name === "" || !auth.can_sign_in} onClick={() => void act({ do: "begin", label: name }, "")}>
+                  {busy === "" ? "Starting…" : "Sign in with ChatGPT"}
+                </Button>
+              ) : pasting || !auth.can_sign_in ? (
                 <>
                   <Input
                     className="w-44"

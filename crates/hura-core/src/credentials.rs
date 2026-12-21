@@ -81,11 +81,19 @@ pub enum Kind {
     NugetFeed,
     /// A login to a private container registry, for `docker pull`.
     DockerRegistry,
+    /// An OpenAI API key, for Codex billed per token.
+    OpenAiApiKey,
+    /// A ChatGPT plan's access token, for Codex through the ChatGPT backend.
+    /// What a Codex account signed in on the server is; see
+    /// [`crate::agent_auth`].
+    CodexChatGpt,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 6] = [
+    pub const ALL: [Kind; 8] = [
         Kind::ClaudeOauth,
+        Kind::OpenAiApiKey,
+        Kind::CodexChatGpt,
         Kind::AzureDevOpsPat,
         Kind::GitHub,
         Kind::AzureCli,
@@ -104,6 +112,8 @@ impl Kind {
             Kind::AzureCli => "azure-cli",
             Kind::NugetFeed => "nuget-feed",
             Kind::DockerRegistry => "docker-registry",
+            Kind::OpenAiApiKey => "openai-api-key",
+            Kind::CodexChatGpt => "codex-chatgpt",
         }
     }
 
@@ -118,6 +128,8 @@ impl Kind {
         match self {
             Kind::ClaudeOauth => &["api.anthropic.com", "platform.claude.com"],
             Kind::AzureDevOpsPat => &["dev.azure.com"],
+            Kind::OpenAiApiKey => &["api.openai.com"],
+            Kind::CodexChatGpt => &["chatgpt.com"],
             Kind::GitHub | Kind::AzureCli | Kind::NugetFeed | Kind::DockerRegistry => &[],
         }
     }
@@ -133,6 +145,8 @@ impl Kind {
             Kind::AzureCli => AZURE_TOKEN_ENV,
             Kind::NugetFeed => NUGET_CREDENTIALS_ENV,
             Kind::DockerRegistry => DOCKER_AUTH_CONFIG_ENV,
+            Kind::OpenAiApiKey => "OPENAI_API_KEY",
+            Kind::CodexChatGpt => CODEX_TOKEN_ENV,
         }
     }
 
@@ -142,6 +156,8 @@ impl Kind {
     fn prefix(self) -> &'static str {
         match self {
             Kind::ClaudeOauth => "sk-ant-oat01-hura",
+            Kind::OpenAiApiKey => "sk-proj-hura",
+            Kind::CodexChatGpt => "hura-codex-",
             Kind::AzureDevOpsPat | Kind::GitHub | Kind::NugetFeed | Kind::DockerRegistry => {
                 "hura-cred-"
             }
@@ -149,6 +165,11 @@ impl Kind {
         }
     }
 }
+
+/// The variable a ChatGPT access token's placeholder is in. Codex reads it as
+/// the bearer of the model provider the seeder configures, whose requests go
+/// to `chatgpt.com`; see `seed::codex_config`.
+pub const CODEX_TOKEN_ENV: &str = "HURA_CODEX_TOKEN";
 
 /// The variable a GitHub credential's git placeholder is in: the whole Basic
 /// credential, so `Authorization: Basic $HURA_GITHUB_BASIC` is the header git

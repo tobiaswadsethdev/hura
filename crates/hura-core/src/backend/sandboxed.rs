@@ -107,14 +107,21 @@ impl Sandboxed {
                 })?;
             named.push(c.clone());
         }
-        if !named
-            .iter()
-            .any(|c| c.kind == crate::credentials::Kind::ClaudeOauth)
+        // The agent's own default account, unless it was given one of its
+        // credentials by name: a Claude token for Claude Code, a ChatGPT
+        // login or an OpenAI key for Codex.
+        let agent = if draft.agent.is_empty() {
+            "claude"
+        } else {
+            draft.agent.as_str()
+        };
+        let kinds = crate::session::agent_provider_types(agent);
+        if !named.iter().any(|c| kinds.contains(&c.kind.name()))
             && let Some(default) = self
                 .settings
                 .agent_auth
                 .as_deref()
-                .and_then(|dir| crate::agent_auth::default_in(dir, "claude"))
+                .and_then(|dir| crate::agent_auth::default_in(dir, agent))
         {
             named.push(default);
         }
@@ -417,9 +424,10 @@ impl Backend for Sandboxed {
                 session.providers.push(c.name.clone());
             }
         }
+        let kinds = crate::session::agent_provider_types(&session.agent);
         session.account = chosen
             .iter()
-            .find(|(c, _)| c.kind == crate::credentials::Kind::ClaudeOauth)
+            .find(|(c, _)| kinds.contains(&c.kind.name()))
             .map(|(c, _)| c.name.clone());
 
         self.client.create(&CreateOpts {
@@ -485,6 +493,12 @@ impl Backend for Sandboxed {
             })?;
         }
         self.impose_lists(&session.sandbox, warnings)?;
+        if crate::session::is_codex(&session.agent)
+            && let Some(rule) = crate::codex::model_rule(&resolved.rules)
+        {
+            self.add(&session.sandbox, &rule)
+                .map_err(|e| Error::Local(format!("OpenAI could not be opened for Codex: {e}")))?;
+        }
         for rule in mcp::rules(&session.mcp) {
             if let Err(e) = self.add(&session.sandbox, &rule) {
                 warnings.push(format!(
@@ -622,12 +636,19 @@ impl Backend for Sandboxed {
     }
 
     fn providers(&self) -> Result<Vec<ProviderChoice>> {
-        let default = self
+        // Each agent's default account: Claude's and Codex's.
+        let defaults: Vec<String> = self
             .settings
             .agent_auth
             .as_deref()
-            .and_then(|dir| crate::agent_auth::default_in(dir, "claude"))
-            .map(|c| c.name);
+            .map(|dir| {
+                crate::agent_auth::AGENTS
+                    .iter()
+                    .filter_map(|agent| crate::agent_auth::default_in(dir, agent))
+                    .map(|c| c.name)
+                    .collect()
+            })
+            .unwrap_or_default();
         Ok(self
             .settings
             .credentials
@@ -636,7 +657,7 @@ impl Backend for Sandboxed {
             .map(|c| ProviderChoice {
                 name: c.name.clone(),
                 kind: c.kind.name().to_string(),
-                default: default.as_deref() == Some(c.name.as_str()),
+                default: defaults.contains(&c.name),
                 host: c.github_host().map(str::to_string),
             })
             .collect())
@@ -888,6 +909,7 @@ mod tests {
             interface: crate::chat::Interface::Terminal,
             worktree: false,
             model: None,
+            agent: String::new(),
             files: Vec::new(),
         }
     }

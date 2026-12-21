@@ -101,6 +101,29 @@ RUN set -eu; \
     test "$installed" = "$version" \
         || { echo "wanted claude $version, got $installed" >&2; exit 1; }
 
+# Codex, OpenAI's agent, for a session that runs it rather than Claude Code,
+# at a version the image pins for the reason Claude Code's is.
+#
+# From npm, whose package carries the release binary for each platform as an
+# optional dependency and whose registry checks the download's integrity.
+# `hura image build` resolves `latest` on the host and passes it in, as it
+# does Claude Code's, so a rebuild is not answered from a cached layer. Its
+# own prefix, root-owned, linked onto PATH at /usr/local/bin like `claude`.
+ARG CODEX_VERSION=latest
+RUN set -eu; \
+    version="$CODEX_VERSION"; \
+    if [ "$version" = latest ]; then version="$(npm view @openai/codex version)"; fi; \
+    case "$version" in \
+        [0-9]*.[0-9]*.[0-9]*) ;; \
+        *) echo "not a codex version: $version" >&2; exit 1 ;; \
+    esac; \
+    npm install --prefix /usr/local/lib/codex --no-save --no-audit --no-fund \
+        "@openai/codex@$version"; \
+    ln -s /usr/local/lib/codex/node_modules/.bin/codex /usr/local/bin/codex; \
+    installed="$(codex --version | awk '{print $NF}')"; \
+    test "$installed" = "$version" \
+        || { echo "wanted codex $version, got $installed" >&2; exit 1; }
+
 # The sandbox runtime sets ANTHROPIC_API_KEY to a sentinel in every exec, for an
 # Anthropic integration of its own that hura does not use. A tmux server keeps
 # the environment it started with, so whichever exec starts it, the agent in it
@@ -220,6 +243,11 @@ RUN mkdir -p /sandbox \
 COPY hura-status /usr/local/bin/hura-status
 COPY hura-usage /usr/local/bin/hura-usage
 COPY claude-settings.json /home/agent/.claude/settings.json
+# Codex's: hura's defaults, and the same hooks, which Codex reads in Claude
+# Code's shape. Copied rather than linked, since the seeder appends to the
+# configuration.
+COPY codex-config.toml /home/agent/.codex/config.toml
+COPY codex-hooks.json /home/agent/.codex/hooks.json
 
 # `az` is not the Azure CLI. It answers `az account get-access-token`, and
 # only that, with the placeholder of a session's `azure-cli` credential, so
@@ -230,7 +258,14 @@ COPY az /usr/local/bin/az
 
 RUN chmod 0755 /usr/local/bin/hura-status /usr/local/bin/hura-usage /usr/local/bin/az \
     && chmod 0644 /home/agent/.claude/settings.json \
-    && chown -R agent:agent /home/agent/.claude
+    && chown -R agent:agent /home/agent/.claude \
+    && chmod 0644 /home/agent/.codex/config.toml /home/agent/.codex/hooks.json \
+    && chown -R agent:agent /home/agent/.codex
+
+# Codex's hooks recorded as trusted, by the hashes the installed Codex reports
+# for them; see codex-trust.mjs. Run as the agent, whose configuration it is.
+COPY codex-trust.mjs /tmp/codex-trust.mjs
+RUN su agent -s /bin/sh -c 'node /tmp/codex-trust.mjs' && rm -f /tmp/codex-trust.mjs
 
 # The chat agent: Claude Code driven through the Agent SDK, by a host process
 # that lives in here rather than on the machine outside.
@@ -247,6 +282,7 @@ RUN chmod 0755 /usr/local/bin/hura-status /usr/local/bin/hura-usage /usr/local/b
 # keeps an accident from rewriting the process that answers its permission
 # prompts rather than a determined agent; the VM is the boundary.
 COPY hura-agent.mjs /usr/local/lib/hura-agent/hura-agent.mjs
+COPY hura-codex.mjs /usr/local/lib/hura-agent/hura-codex.mjs
 RUN set -eu; \
     claude_version="$(claude --version | awk '{print $1}')"; \
     sdk="$(npm view '@anthropic-ai/claude-agent-sdk@>=0.0.0' claudeCodeVersion 2>/dev/null \
@@ -265,6 +301,6 @@ RUN set -eu; \
 # `hura.chat-host` is the revision of hura-agent.mjs above, kept in step with
 # `CHAT_HOST` in image.rs: raise both when the host gains something a client
 # relies on, and every image below it is replaced.
-LABEL hura.chat="1" hura.chat-host="1" hura.azure="1"
+LABEL hura.chat="1" hura.chat-host="1" hura.azure="1" hura.codex="1"
 
 USER agent

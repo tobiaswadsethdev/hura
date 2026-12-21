@@ -274,16 +274,53 @@ pub fn unique_name(base: &str, taken: &[String]) -> String {
     base.to_string()
 }
 
-/// The credential kind carrying an agent's sign-in.
+/// The agents a session can run, by the name its record has: Claude Code,
+/// and OpenAI's Codex. The first is what a session runs unless it asks for
+/// another, and what every record from before there was a choice names.
+pub const AGENTS: [&str; 2] = ["claude", "codex"];
+
+/// The agent a request asks for, checked: `None` or nothing typed is Claude
+/// Code.
+pub fn agent_named(asked: Option<&str>) -> Result<String, String> {
+    match asked.map(str::trim).filter(|a| !a.is_empty()) {
+        None => Ok(default_agent()),
+        Some(a) => {
+            let a = a.to_ascii_lowercase();
+            if AGENTS.contains(&a.as_str()) {
+                Ok(a)
+            } else {
+                Err(format!(
+                    "there is no agent called `{a}`; it is one of {}",
+                    AGENTS.join(", ")
+                ))
+            }
+        }
+    }
+}
+
+/// Whether a session runs Codex rather than Claude Code.
+pub fn is_codex(agent: &str) -> bool {
+    agent == "codex"
+}
+
+/// The credential kinds carrying an agent's sign-in, the one an account of its
+/// is first.
 ///
 /// Used to preselect a provider in the create form: a session started without
 /// the agent's credential comes up to a login prompt, which is a poor way to
-/// find out. `None` for an agent whose credentials hura knows nothing about.
-pub fn agent_provider_type(agent: &str) -> Option<&'static str> {
+/// find out. Empty for an agent whose credentials hura knows nothing about.
+pub fn agent_provider_types(agent: &str) -> &'static [&'static str] {
     match agent {
-        "claude" => Some("claude-code-oauth"),
-        _ => None,
+        "claude" => &["claude-code-oauth"],
+        "codex" => &["codex-chatgpt", "openai-api-key"],
+        _ => &[],
     }
+}
+
+/// The credential kind an account of the agent's is. See
+/// [`agent_provider_types`].
+pub fn agent_provider_type(agent: &str) -> Option<&'static str> {
+    agent_provider_types(agent).first().copied()
 }
 
 /// Validate a session name against both our rules and the runtime's.
@@ -565,6 +602,8 @@ pub struct Session {
     /// a registry endpoint no template grants.
     #[serde(default)]
     pub toolchains: Vec<String>,
+    /// Which agent the session runs: one of [`AGENTS`]. Claude Code on a
+    /// record from before there was a choice.
     #[serde(default = "default_agent")]
     pub agent: String,
     /// Whether the agent is a terminal or a chat. A record from before there
@@ -602,7 +641,7 @@ pub struct Session {
     pub failure: Option<String>,
 }
 
-fn default_agent() -> String {
+pub fn default_agent() -> String {
     "claude".to_string()
 }
 
@@ -866,9 +905,18 @@ mod tests {
     }
 
     #[test]
+    fn an_agent_is_one_hura_knows() {
+        assert_eq!(agent_named(None).unwrap(), "claude");
+        assert_eq!(agent_named(Some(" ")).unwrap(), "claude");
+        assert_eq!(agent_named(Some("Codex")).unwrap(), "codex");
+        assert!(agent_named(Some("copilot")).is_err());
+    }
+
+    #[test]
     fn knows_which_provider_type_carries_the_agent_credential() {
         assert_eq!(agent_provider_type("claude"), Some("claude-code-oauth"));
-        assert_eq!(agent_provider_type("codex"), None);
+        assert_eq!(agent_provider_type("codex"), Some("codex-chatgpt"));
+        assert_eq!(agent_provider_type("copilot"), None);
     }
 
     #[test]

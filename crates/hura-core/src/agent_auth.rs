@@ -43,8 +43,14 @@ use crate::credentials::{Credential, Kind, Source};
 use crate::seed::sh_quote;
 
 /// The agents a server can be signed in to, by the name a session's record
-/// gives its agent. One today.
-pub const AGENTS: [&str; 1] = ["claude"];
+/// gives its agent: Claude, with a subscription token, and Codex, with a
+/// ChatGPT plan's login (see [`crate::chatgpt`]).
+pub const AGENTS: [&str; 2] = ["claude", "codex"];
+
+/// How often the runtime asks again for a Codex account's access token. The
+/// answer is refreshed on the server an hour before it expires
+/// ([`crate::chatgpt`]), so one kept this long is never stale.
+const CODEX_REFRESH: &str = "30m";
 
 /// What a `setup-token` token starts with. Checked on the way in, so a code
 /// pasted into the token's place, or a console API key, is refused here
@@ -70,13 +76,22 @@ pub struct Account {
     pub default: bool,
 }
 
-/// A sign-in under way, waiting on the code from its link.
+/// A sign-in under way.
+///
+/// Claude's waits on the code its link's page shows, which a client sends
+/// back with [`AgentAuthOp::Finish`]. Codex's goes the other way: `code` is
+/// what to type on the link's page, and the sign-in ends by itself once it has
+/// been, which a client asks after with [`AgentAuthOp::Finish`] too.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PendingSignIn {
     /// The account it signs in: a new one, or one signed in again.
     pub label: String,
     pub link: String,
+    /// The one-time code to enter on the link's page, for a sign-in that
+    /// shows one. `None` for Claude's, whose page shows the code instead.
+    #[serde(default)]
+    pub code: Option<String>,
 }
 
 /// The accounts the server has for an agent, and how a client can add one.
@@ -93,8 +108,8 @@ pub struct AgentAuth {
     /// client's: two windows on one server see the same.
     #[serde(default)]
     pub pending: Option<PendingSignIn>,
-    /// Whether `claude` is on the server, which a sign-in runs. Without it a
-    /// token can still be pasted.
+    /// Whether the agent's command (`claude`, `codex`) is on the server,
+    /// which a sign-in runs. Without it Claude's token can still be pasted.
     #[serde(default)]
     pub can_sign_in: bool,
 }
@@ -107,7 +122,9 @@ pub enum AgentAuthOp {
     /// Start signing in the account `label`, new or not: the answer's
     /// `pending` has the link to open.
     Begin { label: String },
-    /// The code the sign-in page showed. Ends the sign-in either way.
+    /// The code the sign-in page showed. Ends the sign-in either way. For a
+    /// sign-in with its own `code` (Codex's), sent empty once that code has
+    /// been entered, to wait for the sign-in to end.
     Finish { code: String },
     /// Stop one under way.
     Cancel,
@@ -218,6 +235,12 @@ pub fn store(agent: &str, label: &str, token: &str) -> Result<(), String> {
 fn store_in(dir: &Path, agent: &str, label: &str, token: &str) -> Result<(), String> {
     let path = agent_dir(dir, agent)?.join(self::label(label)?);
     let token = token.trim();
+    if agent == "codex" {
+        // A ChatGPT login, as `codex login` writes it.
+        crate::chatgpt::parse(token)?;
+        return crate::state::write_private(&path, token)
+            .map_err(|e| format!("could not store the login: {e}"));
+    }
     if !token.starts_with(TOKEN_PREFIX) {
         return Err(format!(
             "that is not a Claude subscription token, which starts with {TOKEN_PREFIX}"
@@ -273,7 +296,7 @@ pub fn credentials_in(dir: &Path) -> Vec<Credential> {
             let agent_dir = agent_dir(dir, agent).expect("an agent from the list");
             accounts_in(dir, agent)
                 .into_iter()
-                .map(move |a| credential_at(&a.name, &agent_dir.join(&a.label)))
+                .map(move |a| credential_at(agent, &a.name, &agent_dir.join(&a.label)))
         })
         .collect()
 }
@@ -283,10 +306,32 @@ pub fn credentials_in(dir: &Path) -> Vec<Credential> {
 pub fn default_in(dir: &Path, agent: &str) -> Option<Credential> {
     let agent_dir = agent_dir(dir, agent).ok()?;
     let (_, default) = accounts_at(&agent_dir);
-    default.map(|label| credential_at(&credential_name(agent, &label), &agent_dir.join(label)))
+    default.map(|label| {
+        credential_at(
+            agent,
+            &credential_name(agent, &label),
+            &agent_dir.join(label),
+        )
+    })
 }
 
-fn credential_at(name: &str, path: &Path) -> Credential {
+fn credential_at(agent: &str, name: &str, path: &Path) -> Credential {
+    if agent == "codex" {
+        // The access token, refreshed when it is close to expiring, by this
+        // server's own binary: see `crate::chatgpt`.
+        let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("hurad"));
+        let mut c = Credential::value(
+            name,
+            Kind::CodexChatGpt,
+            Source::Command(format!(
+                "{} agent-token codex {}",
+                sh_quote(&crate::host::script_path(&exe)),
+                sh_quote(&crate::host::script_path(path))
+            )),
+        );
+        c.refresh = Some(CODEX_REFRESH.to_string());
+        return c;
+    }
     // `script_path` because on Windows the runtime runs this through Git
     // Bash, which wants forward slashes; see `credentials::for_this_host`.
     Credential::value(
@@ -298,6 +343,10 @@ fn credential_at(name: &str, path: &Path) -> Credential {
         )),
     )
 }
+
+/// The agents whose accounts are asked which models they offer. Codex's are
+/// the same for every plan, and a chat asks Codex itself.
+const LEARNS_MODELS: [&str; 1] = ["claude"];
 
 /// How long an account's model list is believed before it is asked again.
 pub const MODELS_FRESH: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
@@ -322,7 +371,18 @@ struct Learnt {
     /// Seconds since the epoch.
     at: u64,
     models: Vec<crate::ops::ModelChoice>,
+    /// Said by a session's own Claude Code, the image's, rather than learnt
+    /// by asking the `claude` on the server, which can be an older one with
+    /// fewer models (measured: 2.1.308 there listed no Mythos 5.2, which the
+    /// image's 2.1.354 offered the same account). See [`keep_models_in`].
+    #[serde(default)]
+    from_session: bool,
 }
+
+/// How long a list a session said is believed before the server's own
+/// `claude` is asked instead: every chat on the account says it again, so
+/// this is only reached by an account no chat has used for a week.
+const SESSION_MODELS_FRESH: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 60 * 60);
 
 fn now() -> u64 {
     std::time::SystemTime::now()
@@ -337,6 +397,8 @@ fn now() -> u64 {
 pub fn account_models_in(
     dir: &Path,
 ) -> std::collections::BTreeMap<String, Vec<crate::ops::ModelChoice>> {
+    // Every agent's: a Codex account has a list once a chat on it has said
+    // one, though the server never asks for it (see `keep_models_in`).
     AGENTS
         .iter()
         .flat_map(|agent| {
@@ -357,13 +419,19 @@ fn read_learnt(agent_dir: &Path, label: &str) -> Option<Learnt> {
 /// The accounts whose model list is missing or older than [`MODELS_FRESH`],
 /// as (agent, label).
 pub fn stale_in(dir: &Path) -> Vec<(String, String)> {
-    AGENTS
+    LEARNS_MODELS
         .iter()
         .flat_map(|agent| {
             let agent_dir = agent_dir(dir, agent).expect("an agent from the list");
             accounts_in(dir, agent).into_iter().filter_map(move |a| {
-                let fresh = read_learnt(&agent_dir, &a.label)
-                    .is_some_and(|l| now().saturating_sub(l.at) < MODELS_FRESH.as_secs());
+                let fresh = read_learnt(&agent_dir, &a.label).is_some_and(|l| {
+                    let fresh_for = if l.from_session {
+                        SESSION_MODELS_FRESH
+                    } else {
+                        MODELS_FRESH
+                    };
+                    now().saturating_sub(l.at) < fresh_for.as_secs()
+                });
                 (!fresh).then(|| (agent.to_string(), a.label))
             })
         })
@@ -396,11 +464,72 @@ pub fn learn_models_in(
     let learnt = Learnt {
         at: now(),
         models: models.clone(),
+        from_session: false,
     };
     let json = serde_json::to_string(&learnt).map_err(|e| e.to_string())?;
     crate::state::write_private(&models_path(&agent_dir, &label), &json)
         .map_err(|e| format!("could not keep the account's models: {e}"))?;
     Ok(models)
+}
+
+/// Keep the models a session's agent offers the account it runs on, as a chat
+/// says them, for the next create form: the image's Claude Code or Codex,
+/// signed in as that account, is the one the session will run, so its list
+/// is the one to offer. `false` when
+/// it is the list already kept, which is the usual case.
+pub fn keep_models(account: &str, models: &[crate::chat::ChatModel]) -> Result<bool, String> {
+    keep_models_in(&dir(), account, models)
+}
+
+pub fn keep_models_in(
+    dir: &Path,
+    account: &str,
+    models: &[crate::chat::ChatModel],
+) -> Result<bool, String> {
+    // A Codex account's too: a plan offers what a signed-out `codex` does
+    // not (measured, 0.179: a plan hides GPT-5.6-Sol and -Terra, which
+    // `codex::learn_models` lists), and the server cannot ask as the account
+    // without spending the refresh token `crate::chatgpt` keeps.
+    let Some((agent, label)) = account.split_once(':') else {
+        return Ok(false);
+    };
+    if !AGENTS.contains(&agent) {
+        return Ok(false);
+    }
+    let agent_dir = agent_dir(dir, agent)?;
+    let label = self::label(label)?;
+    let models: Vec<crate::ops::ModelChoice> = models
+        .iter()
+        .filter(|m| m.value != "default")
+        .filter(|m| crate::ops::clean_model(Some(m.value.clone())).is_ok_and(|v| v.is_some()))
+        .map(|m| crate::ops::ModelChoice {
+            model: m.value.clone(),
+            label: if m.display_name.is_empty() {
+                m.value.clone()
+            } else {
+                m.display_name.clone()
+            },
+            summary: m.description.clone(),
+        })
+        .collect();
+    if models.is_empty() {
+        return Ok(false);
+    }
+    let kept = read_learnt(&agent_dir, &label);
+    if kept.as_ref().is_some_and(|k| {
+        k.from_session && k.models == models && now().saturating_sub(k.at) < MODELS_FRESH.as_secs()
+    }) {
+        return Ok(false);
+    }
+    let learnt = Learnt {
+        at: now(),
+        models,
+        from_session: true,
+    };
+    let json = serde_json::to_string(&learnt).map_err(|e| e.to_string())?;
+    crate::state::write_private(&models_path(&agent_dir, &label), &json)
+        .map_err(|e| format!("could not keep the account's models: {e}"))?;
+    Ok(true)
 }
 
 /// What `claude` on the server needs to run as a signed-in account: its token,
@@ -586,19 +715,39 @@ pub fn view(agent: &str) -> AgentAuth {
         agent: agent.to_string(),
         accounts: accounts(agent),
         pending: None,
-        can_sign_in: claude().is_some(),
+        can_sign_in: command(agent).is_some(),
     }
+}
+
+/// The command a sign-in for `agent` runs, when it is on the server.
+pub fn command(agent: &str) -> Option<PathBuf> {
+    match agent {
+        "codex" => codex(),
+        _ => claude(),
+    }
+}
+
+/// The `codex` command on the server, which a Codex sign-in runs.
+pub fn codex() -> Option<PathBuf> {
+    find_tool(if cfg!(windows) {
+        &["codex.exe", "codex.cmd"]
+    } else {
+        &["codex"]
+    })
 }
 
 /// The `claude` command on the server, the one a sign-in, the model list and
 /// naming run: on [`crate::host::search_path`], so a server started by a
 /// service manager finds it in `~/.local/bin` too.
 pub fn claude() -> Option<PathBuf> {
-    let names: &[&str] = if cfg!(windows) {
+    find_tool(if cfg!(windows) {
         &["claude.exe", "claude.cmd"]
     } else {
         &["claude"]
-    };
+    })
+}
+
+fn find_tool(names: &[&str]) -> Option<PathBuf> {
     std::env::split_paths(&crate::host::search_path())
         .flat_map(|dir| names.iter().map(move |n| dir.join(n)))
         .find(|p| p.is_file())
@@ -662,6 +811,32 @@ pub mod output {
             .split(|c: char| c.is_whitespace())
             .find(|w| w.starts_with("https://") && w.contains("/oauth/authorize?"))
             .map(str::to_string)
+    }
+
+    /// The link and the one-time code `codex login --device-auth` prints.
+    pub fn device(plain: &str) -> Option<(String, String)> {
+        let link = plain
+            .split(|c: char| c.is_whitespace())
+            .find(|w| w.starts_with("https://") && w.contains("/device"))?
+            .to_string();
+        let code = plain[plain.find(&link)? + link.len()..]
+            .split(|c: char| c.is_whitespace())
+            .find(|w| is_device_code(w))?
+            .to_string();
+        Some((link, code))
+    }
+
+    /// `EZGF-G4UG3`: capitals and digits either side of a dash.
+    fn is_device_code(word: &str) -> bool {
+        let Some((a, b)) = word.split_once('-') else {
+            return false;
+        };
+        let part = |p: &str| {
+            (3..=8).contains(&p.len())
+                && p.chars()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+        };
+        part(a) && part(b)
     }
 
     /// The token, once the command has printed it.
@@ -831,6 +1006,7 @@ mod tests {
                 label: "Mythos 5.2".into(),
                 summary: String::new(),
             }],
+            from_session: false,
         };
         let write = |label: &str, l: Learnt| {
             std::fs::write(
@@ -857,6 +1033,59 @@ mod tests {
             account_models_in(&dir).keys().collect::<Vec<_>>(),
             ["claude:personal"]
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// What a session's Claude Code offers is kept as its account's list,
+    /// over the older one the server's own `claude` learnt, and believed for
+    /// a week rather than a day.
+    #[test]
+    fn a_sessions_models_are_kept_for_its_account() {
+        let dir = temp("kept");
+        store_in(&dir, "claude", "work", TOKEN).unwrap();
+        let chat = |value: &str, name: &str| crate::chat::ChatModel {
+            value: value.into(),
+            display_name: name.into(),
+            description: String::new(),
+            resolved: None,
+            efforts: Vec::new(),
+        };
+        let said = [
+            chat("default", "Default"),
+            chat("opus", "Opus 5.5"),
+            chat("claude-mythos-5-2", "Mythos 5.2"),
+        ];
+        assert!(keep_models_in(&dir, "claude:work", &said).unwrap());
+        assert!(
+            !keep_models_in(&dir, "claude:work", &said).unwrap(),
+            "the same list again"
+        );
+        let kept: Vec<_> = account_models_in(&dir)["claude:work"]
+            .iter()
+            .map(|m| m.label.clone())
+            .collect();
+        assert_eq!(kept, ["Opus 5.5", "Mythos 5.2"]);
+        assert!(stale_in(&dir).is_empty());
+        // A config file's credential, which is no account, keeps nothing.
+        assert!(!keep_models_in(&dir, "my-token", &said).unwrap());
+        assert!(!keep_models_in(&dir, "copilot:work", &said).unwrap());
+        // A Codex account's, as its plan offers them, though the server
+        // never asks for one: it is not stale for want of one.
+        let login = r#"{"tokens":{"access_token":"a","refresh_token":"r"}}"#;
+        store_in(&dir, "codex", "personal", login).unwrap();
+        assert!(
+            keep_models_in(
+                &dir,
+                "codex:personal",
+                &[chat("gpt-6.1-terra", "GPT-6.1 Terra")]
+            )
+            .unwrap()
+        );
+        assert_eq!(
+            account_models_in(&dir)["codex:personal"][0].label,
+            "GPT-6.1 Terra"
+        );
+        assert!(stale_in(&dir).is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -895,7 +1124,11 @@ mod tests {
 
     #[test]
     fn the_credential_reads_the_file_on_the_host() {
-        let c = credential_at("claude:work", Path::new("/state/agent-auth/claude/work"));
+        let c = credential_at(
+            "claude",
+            "claude:work",
+            Path::new("/state/agent-auth/claude/work"),
+        );
         assert_eq!(c.kind, Kind::ClaudeOauth);
         let grant = c.grant("hura-a");
         assert_eq!(grant.env[0].0, "CLAUDE_CODE_OAUTH_TOKEN");
@@ -904,6 +1137,62 @@ mod tests {
             sbx_client::SecretSource::Command(
                 "tr -d '\\r\\n' < '/state/agent-auth/claude/work'".into()
             )
+        );
+    }
+
+    #[test]
+    fn a_codex_account_is_a_chatgpt_login_refreshed_by_the_server() {
+        let c = credential_at(
+            "codex",
+            "codex:work",
+            Path::new("/state/agent-auth/codex/work"),
+        );
+        assert_eq!(c.kind, Kind::CodexChatGpt);
+        assert_eq!(c.refresh.as_deref(), Some(CODEX_REFRESH));
+        let grant = c.grant("hura-a");
+        assert_eq!(grant.env[0].0, "HURA_CODEX_TOKEN");
+        assert_eq!(grant.secrets[0].hosts, ["chatgpt.com"]);
+        let sbx_client::SecretSource::Command(cmd) = &grant.secrets[0].source else {
+            panic!("a command");
+        };
+        assert!(
+            cmd.ends_with(" agent-token codex '/state/agent-auth/codex/work'"),
+            "{cmd}"
+        );
+
+        let dir = std::env::temp_dir().join(format!("hura-codex-auth-{}", std::process::id()));
+        assert!(
+            store_in(&dir, "codex", "work", "sk-ant-oat01-x").is_err(),
+            "a Claude token is no login"
+        );
+        let login = r#"{"tokens":{"access_token":"a","refresh_token":"r","account_id":"x"}}"#;
+        store_in(&dir, "codex", "work", login).unwrap();
+        assert_eq!(accounts_in(&dir, "codex")[0].name, "codex:work");
+        assert_eq!(default_in(&dir, "codex").unwrap().kind, Kind::CodexChatGpt);
+        assert!(
+            stale_in(&dir).is_empty(),
+            "Codex's models are not asked per account"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn finds_the_device_link_and_code_codex_prints() {
+        // As codex 0.179's `login --device-auth` prints them.
+        let screen = "Welcome to Codex [v\u{1b}[90m0.179.0\u{1b}[0m]\n\n\
+            1. Open this link in your browser and sign in to your account\n   \u{1b}[94mhttps://auth.openai.com/codex/device\u{1b}[0m\n\n\
+            2. Enter this one-time code \u{1b}[90m(expires in 15 minutes)\u{1b}[0m\n   \u{1b}[94mEZGF-G4UG3\u{1b}[0m\n";
+        let plain = output::plain(screen);
+        assert_eq!(
+            output::device(&plain),
+            Some((
+                "https://auth.openai.com/codex/device".to_string(),
+                "EZGF-G4UG3".to_string()
+            ))
+        );
+        assert_eq!(
+            output::device("https://auth.openai.com/codex/device and nothing yet"),
+            None
         );
     }
 

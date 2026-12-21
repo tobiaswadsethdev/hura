@@ -42,6 +42,9 @@ url  = "http://host.docker.internal:9001/mcp"
 transport = "http"                        # or "sse"; http is the default
 ```
 
+A worktree running [Codex](codex.md) is given the `http` ones. Codex has no
+SSE transport, so an `sse` server is left out of it, and its seed log says so.
+
 **A managed entry has no url, and that is the point.** `hurad` publishes the
 container on `127.0.0.1:<port>` and derives its url,
 `http://host.docker.internal:<port>/mcp`, from the same port, so the two
