@@ -335,10 +335,21 @@ conversation, drawn by the window, rather than Claude Code's terminal. Your
 messages on the right; each of the agent's turns headed by its mark and its
 name, its replies as markdown and its steps hanging from a timeline. Every tool
 call is one card: what it ran in the header, what came back underneath. A
-command shows its output, an edit shows its diff, the todo list is a checklist,
-and what a subagent did sits inside the call that started it. The steps between
+command shows its output, an edit shows its diff (one for each change, when it
+made several at once), the plan is a checklist,
+and what a subagent did sits inside the call that started it. Claude Code
+adds and ticks off its plan a task at a time: each of those rows says what it
+did (**Add task**, **Start**, **Finish**), opens on the whole plan as it then
+stood, and the latest one is open. The steps between
 two things Claude said fold into one row saying what they came to, and one
-click opens them; thinking is folded away the same way. The reply is drawn as
+click opens them; thinking is folded away the same way. A code review's
+findings are not one of those steps: their card stands on its own, open, with
+each finding numbered as the agent refers to it, the file and line it is
+about, what is wrong and how it goes wrong.
+
+![A code review's turn: the steps folded into one row, then the Review card open with three numbered findings, each with its file and line, its category and verdict, what is wrong and how it goes wrong, and Claude's reply under it referring to them by number](images/findings.png)
+
+The reply is drawn as
 it is written, and a code block in it has a button that copies it.
 
 ![The docs-search conversation: your message, Claude Code's reply under its name, a folded run of steps and a test command still running, a message queued for after the turn, and the composer with two background commands on it; beside it the Git tab, two commits ahead of the remote, with the commit box and the staged and changed files](images/chat.png)

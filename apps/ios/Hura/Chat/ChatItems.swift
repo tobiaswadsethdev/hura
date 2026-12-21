@@ -11,6 +11,9 @@ struct ToolCall: Equatable {
     /// When Claude made the call, which is when it started, by the sandbox's
     /// clock.
     var at: Date? = nil
+    /// For a TaskCreate or TaskUpdate call, the task list as it stood once it
+    /// was made: see `TaskList.fill`.
+    var tasks: TaskList? = nil
 
     var failed: Bool { result?.isError == true }
     /// Claude Code reports a tool cut short by Esc as an error; it's not one.
@@ -18,6 +21,65 @@ struct ToolCall: Equatable {
         guard failed, let text = result?.text else { return false }
         return text.contains("interrupted by user") || text.contains("The user doesn't want to proceed")
             || text.contains("doesn't want to take this action")
+    }
+}
+
+/// The task list Claude Code keeps with TaskCreate and TaskUpdate, which took
+/// over from TodoWrite's: TodoWrite sent the whole list each time, these send
+/// a task at a time. As the desktop's `taskLists` in `chat/transcript.ts`.
+struct TaskList: Equatable {
+    struct Task: Equatable {
+        var id: String
+        var subject: String
+        var status: String
+    }
+
+    var list: [Task]
+    /// The last such call, whose card opens by itself: the plan where it now
+    /// stands, once.
+    var latest: Bool
+    /// The task the call was about, which an update names only by its id.
+    var subject: String
+
+    /// Each task call in `items` with the list as it stood after it. A task's
+    /// id is in what TaskCreate answered ("Task #3 created successfully"); a
+    /// call that failed, or has no answer yet, changes nothing.
+    static func fill(_ items: [ChatItem]) -> [ChatItem] {
+        var tasks: [Task] = []
+        var last: Int?
+        var out = items
+        for (i, item) in items.enumerated() {
+            guard case .tool(let id, var call) = item, call.name == "TaskCreate" || call.name == "TaskUpdate" else { continue }
+            let input = call.input
+            let taskID: String = switch input["taskId"] {
+            case let .string(s)?: s
+            case let .number(n)?: String(Int(n))
+            default: ""
+            }
+            let subject = input["subject"]?.string ?? tasks.first { $0.id == taskID }?.subject ?? ""
+            if let result = call.result, !call.failed {
+                if call.name == "TaskCreate" {
+                    if let text = result.text, let r = text.range(of: #"#\w+"#, options: .regularExpression) {
+                        tasks.append(Task(id: String(text[r].dropFirst()), subject: subject, status: "pending"))
+                    }
+                } else if let at = tasks.firstIndex(where: { $0.id == taskID }) {
+                    if input["status"]?.string == "deleted" {
+                        tasks.remove(at: at)
+                    } else {
+                        if let s = input["subject"]?.string, !s.isEmpty { tasks[at].subject = s }
+                        if let s = input["status"]?.string, !s.isEmpty { tasks[at].status = s }
+                    }
+                }
+            }
+            call.tasks = TaskList(list: tasks, latest: false, subject: subject)
+            out[i] = .tool(id: id, call: call)
+            last = i
+        }
+        if let last, case .tool(let id, var call) = out[last] {
+            call.tasks?.latest = true
+            out[last] = .tool(id: id, call: call)
+        }
+        return out
     }
 }
 
@@ -74,13 +136,13 @@ enum ChatItem: Identifiable, Equatable {
 
     /// One of a turn's steps, to be folded with the others: what the agent
     /// did and thought on the way. Not what it said, which is read rather
-    /// than opened; not what you said or ran, not a failure, and not a plan
-    /// or a question, which wait on you or are what you answered. As the
-    /// desktop's `isStep` in `transcript.ts`.
+    /// than opened; not what you said or ran, not a failure, and not a plan,
+    /// a question or a review's findings, which wait on you or are said to
+    /// you. As the desktop's `isStep` in `transcript.ts`.
     private var isStep: Bool {
         switch self {
         case .thinking: true
-        case let .tool(_, call): call.name != "ExitPlanMode" && call.name != "AskUserQuestion"
+        case let .tool(_, call): !["ExitPlanMode", "AskUserQuestion", "ReportFindings"].contains(call.name)
         case let .notice(_, _, isError): !isError
         default: false
         }
@@ -170,7 +232,7 @@ enum ChatItem: Identifiable, Equatable {
                 case "Grep", "Glob": add("search")
                 case "WebFetch", "WebSearch": add("web")
                 case "Task", "Agent": add("agent")
-                case "TodoWrite": add("todo")
+                case "TodoWrite", "TaskCreate", "TaskUpdate": add("todo")
                 default: add("tool")
                 }
             default: continue
@@ -328,7 +390,7 @@ enum ChatItem: Identifiable, Equatable {
         if interrupted, let last = entries.last {
             items.append(.notice(id: "\(last.seq).stopped", text: "Stopped", isError: false))
         }
-        return (items, held.map { .prompt(id: $0.id, prompt: $0.prompt) })
+        return (TaskList.fill(items), held.map { .prompt(id: $0.id, prompt: $0.prompt) })
     }
 }
 
@@ -362,8 +424,22 @@ struct ToolLabel: Equatable {
         case "Task", "Agent": return ToolLabel(icon: .agent, verb: "Agent", subject: input["description"]?.string ?? "")
         case "SubagentHandback": return ToolLabel(icon: .reply, verb: "Report", subject: "")
         case "TodoWrite": return ToolLabel(icon: .todos, verb: "Update todos", subject: "")
+        case "TaskCreate": return ToolLabel(icon: .todos, verb: "Add task", subject: input["subject"]?.string ?? "")
+        case "TaskUpdate":
+            let verb = switch input["status"]?.string {
+            case "in_progress": "Start"
+            case "completed": "Finish"
+            case "deleted": "Drop"
+            default: "Update task"
+            }
+            return ToolLabel(icon: .todos, verb: verb, subject: input["subject"]?.string ?? call.tasks?.subject ?? "")
         case "ExitPlanMode": return ToolLabel(icon: .plan, verb: "Plan", subject: "")
         case "AskUserQuestion": return ToolLabel(icon: .question, verb: "Ask", subject: "")
+        case "ReportFindings":
+            var n = 0
+            if case let .array(list)? = input["findings"] { n = list.count }
+            return ToolLabel(icon: .todos, verb: "Review",
+                             subject: n == 0 ? "no findings" : n == 1 ? "1 finding" : "\(n) findings")
         default:
             let parts = call.name.components(separatedBy: "__")
             if parts.count >= 3, parts[0] == "mcp" {

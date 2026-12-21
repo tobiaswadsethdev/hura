@@ -346,6 +346,50 @@ struct MarkdownImageTests {
     }
 }
 
+/// A review's findings are said to you, as a plan is: they stay out of the
+/// fold around them, where the agent's talk of "finding 2" would point at
+/// something shut away, and their row counts them.
+@Test func aReviewsFindingsStayOutOfTheFold() {
+    func tool(_ id: String, _ name: String, _ input: JSONValue = .object([:])) -> ChatItem {
+        .tool(id: id, call: ToolCall(id: id, name: name, input: input, inputTruncated: false, result: nil))
+    }
+    let two: JSONValue = .object(["findings": .array([
+        .object(["file": .string("/sandbox/repo/a.rs"), "summary": .string("one")]),
+        .object(["file": .string("/sandbox/repo/b.rs"), "summary": .string("two")]),
+    ])])
+    let items = ChatItem.group([
+        tool("1", "Read"), tool("2", "Grep"), tool("3", "ReportFindings", two), tool("4", "Read"), tool("5", "Bash"),
+    ], working: false).map(\.id)
+    #expect(items == ["1.steps", "3", "4.steps"])
+    let call = ToolCall(id: "3", name: "ReportFindings", input: two, inputTruncated: false, result: nil)
+    #expect(ToolLabel.of(call, cwd: "/sandbox/repo") == ToolLabel(icon: .todos, verb: "Review", subject: "2 findings"))
+}
+
+/// The plan Claude Code keeps a task at a time is drawn whole: each task call
+/// carries the list as it left it, an update knows the task it names only by
+/// id, a failed call changes nothing, and only the last opens.
+@Test func aTaskCallCarriesThePlanAsItLeftIt() {
+    func call(_ id: String, _ name: String, _ input: [String: JSONValue], _ answer: String, failed: Bool = false) -> ChatItem {
+        .tool(id: id, call: ToolCall(id: id, name: name, input: .object(input), inputTruncated: false,
+                                     result: TranscriptBlock(type: "tool_result", text: answer, isError: failed)))
+    }
+    let items = TaskList.fill([
+        call("1", "TaskCreate", ["subject": .string("Read the flag")], "Task #1 created successfully: Read the flag"),
+        call("2", "TaskCreate", ["subject": .string("Test it")], "Task #2 created successfully: Test it"),
+        call("3", "TaskUpdate", ["taskId": .string("1"), "status": .string("completed")], "Updated task #1 status"),
+        call("4", "TaskUpdate", ["taskId": .string("2"), "status": .string("deleted")], "No such task", failed: true),
+    ])
+    func tasks(_ i: Int) -> TaskList? { if case let .tool(_, c) = items[i] { c.tasks } else { nil } }
+    #expect(tasks(0)?.list.map(\.subject) == ["Read the flag"])
+    #expect(tasks(2)?.subject == "Read the flag")
+    #expect(tasks(2)?.list.map(\.status) == ["completed", "pending"])
+    #expect(tasks(3)?.list.count == 2, "a failed call changes nothing")
+    #expect(items.indices.map { tasks($0)?.latest == true } == [false, false, false, true])
+    if case let .tool(_, c) = items[2] {
+        #expect(ToolLabel.of(c, cwd: "/r") == ToolLabel(icon: .todos, verb: "Finish", subject: "Read the flag"))
+    }
+}
+
 /// A search result is found where it is drawn: the row itself, the folded
 /// turn it is in, and the last row before an entry that draws nothing here.
 @Test func aSearchResultIsFoundWhereItIsDrawn() {
