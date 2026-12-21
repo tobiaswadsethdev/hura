@@ -21,6 +21,7 @@ import { Busy, Forget, NotText, Send } from "../icons";
 import type { Against } from "../gen/Against";
 import type { FileDiff as Sides } from "../gen/FileDiff";
 import { useReview } from "../review";
+import { GUTTER, PickedButton } from "./Picked";
 import { showSides } from "./sides";
 
 export function FileDiffPane({
@@ -41,6 +42,9 @@ export function FileDiffPane({
   const [error, setError] = useState<string | null>(null);
   const [editor, setEditor] = useState<monaco.editor.ICodeEditor | null>(null);
   const [writing, setWriting] = useState<{ line: number; excerpt: string } | null>(null);
+  // Words picked out on the modified side, which the button beside them
+  // would comment on: where they end, for the button, and what they say.
+  const [picked, setPicked] = useState<{ line: number; end: number; column: number; text: string } | null>(null);
   const [draft, setDraft] = useState("");
 
   const load = useCallback(() => {
@@ -60,18 +64,34 @@ export function FileDiffPane({
     // A comment is written against the *modified* side: the line you are
     // objecting to is the one that is there now, and it is the one the stored
     // line number means. A file that is gone has no such line.
+    //
+    // A press on a line number is for that line. A press in the text is for
+    // selecting, and leaves the focus where it is; words picked out are
+    // commented on from the button beside them, with what they say as the
+    // excerpt.
     const right = shown.now;
     const clicked = right?.onMouseDown((e) => {
       const line = e.target.position?.lineNumber;
       const model = right.getModel();
-      if (!line || !model) return;
+      if (!line || !model || !GUTTER.has(e.target.type)) return;
+      setPicked(null);
       setWriting({ line, excerpt: model.getLineContent(line) });
       setDraft("");
+    });
+    const selected = right?.onDidChangeCursorSelection(({ selection: s }) => {
+      const text = s.isEmpty() ? "" : (right.getModel()?.getValueInRange(s) ?? "");
+      setPicked(
+        text.trim()
+          ? { line: s.startLineNumber, end: s.endLineNumber, column: s.endColumn, text }
+          : null,
+      );
     });
 
     setEditor(right);
     return () => {
       clicked?.dispose();
+      selected?.dispose();
+      setPicked(null);
       shown.dispose();
       setEditor(null);
     };
@@ -128,6 +148,18 @@ export function FileDiffPane({
       </header>
       {error && <p className="error">{error}</p>}
       <div className="monaco" ref={host} />
+      {editor && picked && !writing && (
+        <PickedButton
+          editor={editor}
+          line={picked.end}
+          column={picked.column}
+          onComment={() => {
+            setWriting({ line: picked.line, excerpt: picked.text });
+            setDraft("");
+            setPicked(null);
+          }}
+        />
+      )}
 
       {writing && (
         <div className="composer">

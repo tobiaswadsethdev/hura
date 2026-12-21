@@ -1230,6 +1230,10 @@ def cloud(method, path, body):
         if op == "pull_files": return {"ok": pull_files}
         if op == "pull_file": return {"ok": pull_file((body.get("file") or {}))}
         if op == "pull_commits": return {"ok": pull_commits}
+        if op == "pull_line_comment":
+            # Taken and said on stderr, so a run can see what the page sent.
+            print(f"pull_line_comment {json.dumps(body.get('on'))} {body.get('body')!r}", file=sys.stderr, flush=True)
+            return {"ok": None}
         if op == "pull_commit_files":
             one = pull_commit_files(body.get("from"), body.get("to"))
             return {"ok": one} if one else {"error": "github: no such commit"}

@@ -195,7 +195,8 @@ is no project to put one in.</p>
 <p><strong>The foot says where you are</strong>: your initials (from your hura cloud account),
 the server by name, and whether it answers -- <em>Connected</em>, <em>Connecting…</em> or <em>Not
 reachable</em>, with a dot in the states' colours. A click opens a menu of the
-paired servers, to switch between them, then <strong>Pair a Server…</strong>, <strong>Search
+paired servers, to switch between them (each opens on the worktree you last
+had open there), then <strong>Pair a Server…</strong>, <strong>Search
 Conversations</strong>, <strong>Usage</strong>, <strong>Integrations</strong>, <strong>Settings</strong>, and <strong>Account</strong> (or
 <strong>Sign In to hura cloud…</strong>). Beside it are <strong>Tickets</strong> and <strong>Pull Requests</strong>, two
 toggles with their counts; the pull requests' count turns amber, and counts
@@ -1151,8 +1152,11 @@ them.</p>
 <h2 id="reviewing-and-telling-the-agent">Reviewing, and telling the agent<a class="anchor" href="#reviewing-and-telling-the-agent" aria-label="Link to this section">#</a></h2>
 <p>The comments are the half with no equivalent in a code host. They are not going
 to a pull request; they are going to an agent that is <strong>still running</strong>. Click
-any line of a file's diff to write one; it is marked in the margin, listed
-under the diff with a bin to remove it, and the review waits until it is sent.</p>
+a line's number in a file's diff to write one about that line, or select words
+in it and click <strong>Comment</strong> beside them to write one about those, which are
+quoted to the agent in place of the line; a click in the text only selects. A
+remark is marked in the margin, listed under the diff with a bin to remove it,
+and the review waits until it is sent.</p>
 <p>The whole review is the <strong>Review</strong> section at the foot of the <strong>Git</strong> tab: every
 remark under its file and line, which opens that diff, with <strong>Send Review to the
 Agent</strong> under them. A diff tab's own remarks end with the same button and say

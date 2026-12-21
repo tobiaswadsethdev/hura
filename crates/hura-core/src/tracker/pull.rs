@@ -298,7 +298,8 @@ pub struct PullComment {
     pub deletable: bool,
 }
 
-/// A line of one of its files, for a comment that starts a thread there.
+/// A line of one of its files, or a run of them, or words picked out on
+/// them, for a comment that starts a thread there.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PullLine {
@@ -309,6 +310,28 @@ pub struct PullLine {
     /// On the file as it was: a line the pull request removes.
     #[serde(default)]
     pub old: bool,
+    /// The last line, for a comment on several.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub end_line: Option<u32>,
+    /// Words picked out: the column they start at on `line` and the one
+    /// after they end on the last line, counted from one. Azure DevOps
+    /// marks just those; GitHub only takes whole lines, so it is given
+    /// `text` quoted at the top of the comment instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub columns: Option<(u32, u32)>,
+    /// What the picked-out words say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub text: Option<String>,
+}
+
+impl PullLine {
+    /// The last line it is on, never before the first.
+    fn last(&self) -> u32 {
+        self.end_line.unwrap_or(self.line).max(self.line)
+    }
 }
 
 /// A review to publish in one go: what it says as a whole, its verdict, and
@@ -975,7 +998,7 @@ pub fn pull_comment(
     Ok(())
 }
 
-/// Start a thread on one line of one of its files.
+/// Start a thread on lines of one of its files.
 ///
 /// On the pull request's head as it is now: GitHub wants the commit named,
 /// and a line in a file that has moved on since is outdated from the start.
@@ -992,6 +1015,9 @@ pub fn pull_line_comment(
     let path = on.path.trim_start_matches('/');
     if path.is_empty() || path.chars().any(char::is_control) || on.line == 0 {
         return Err(format!("`{}:{}` is not a line of a file", on.path, on.line));
+    }
+    if on.end_line.is_some_and(|end| end < on.line) {
+        return Err(format!("`{}:{}` ends before it starts", on.path, on.line));
     }
     let (source, token) = connect(stored, id)?;
     match source.kind {
@@ -1010,39 +1036,64 @@ pub fn pull_line_comment(
                 "POST",
                 &format!("{api}/repos/{owner}/{name}/pulls/{n}/comments"),
                 &auth,
-                Some(&json!({
-                    "body": body,
-                    "commit_id": head,
-                    "path": path,
-                    "line": on.line,
-                    "side": if on.old { "LEFT" } else { "RIGHT" },
-                })),
+                Some(&github_line_comment(body, &head, path, on)),
             )?;
         }
         Kind::AzureDevOps => {
             let auth = azure_auth(token);
             let pr = azure_pull(source, &auth, id)?;
             let at = AzureAt::of(source, &pr)?;
-            let spot = json!({ "line": on.line, "offset": 1 });
-            let (start, end) = if on.old {
-                ("leftFileStart", "leftFileEnd")
-            } else {
-                ("rightFileStart", "rightFileEnd")
-            };
             send(
                 "POST",
                 &at.pull_url(id, "threads", ""),
                 &auth,
-                Some(&json!({
-                    "comments": [{ "content": body, "parentCommentId": 0, "commentType": 1 }],
-                    "status": 1,
-                    "threadContext": { "filePath": format!("/{path}"), start: spot, end: spot },
-                })),
+                Some(&azure_line_thread(body, path, on)),
             )?;
         }
         Kind::Jira | Kind::Fizzy => unreachable!("connect refuses trackers without pull requests"),
     }
     Ok(())
+}
+
+/// GitHub's request for a comment on lines. The words picked out, which it
+/// has no way to mark, are quoted at the top.
+fn github_line_comment(body: &str, head: &str, path: &str, on: &PullLine) -> Value {
+    let body = match on.text.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        Some(text) => {
+            let quoted: Vec<String> = text.lines().map(|l| format!("> {l}")).collect();
+            format!("{}\n\n{body}", quoted.join("\n"))
+        }
+        None => body.to_string(),
+    };
+    let side = if on.old { "LEFT" } else { "RIGHT" };
+    let mut out = json!({ "body": body, "commit_id": head, "path": path, "side": side });
+    let end = on.last();
+    if end > on.line {
+        out["start_line"] = json!(on.line);
+        out["start_side"] = json!(side);
+    }
+    out["line"] = json!(end);
+    out
+}
+
+/// Azure DevOps' thread for a comment on lines, or on the words picked out
+/// on them.
+fn azure_line_thread(body: &str, path: &str, on: &PullLine) -> Value {
+    let (from, to) = on.columns.unwrap_or((1, 1));
+    let (start, end) = if on.old {
+        ("leftFileStart", "leftFileEnd")
+    } else {
+        ("rightFileStart", "rightFileEnd")
+    };
+    json!({
+        "comments": [{ "content": body, "parentCommentId": 0, "commentType": 1 }],
+        "status": 1,
+        "threadContext": {
+            "filePath": format!("/{path}"),
+            start: { "line": on.line, "offset": from.max(1) },
+            end: { "line": on.last(), "offset": to.max(1) },
+        },
+    })
 }
 
 /// Which of a pull request's comments a [`PullComment::id`] names, checked,
@@ -4827,6 +4878,83 @@ mod tests {
             json!({ "line": 6, "offset": 1 })
         );
         assert_eq!(t["comments"][0]["content"], "said d1");
+    }
+
+    fn line(line: u32, end_line: Option<u32>) -> PullLine {
+        PullLine {
+            path: "src/a.rs".into(),
+            line,
+            old: false,
+            end_line,
+            columns: None,
+            text: None,
+        }
+    }
+
+    #[test]
+    fn a_github_line_comment_spans_its_lines() {
+        let one = github_line_comment("hm", "abc1234", "src/a.rs", &line(4, None));
+        assert_eq!(one["line"], 4);
+        assert_eq!(one["side"], "RIGHT");
+        assert!(one.get("start_line").is_none());
+        assert_eq!(one["body"], "hm");
+
+        let more = github_line_comment(
+            "hm",
+            "abc1234",
+            "src/a.rs",
+            &PullLine {
+                old: true,
+                ..line(4, Some(6))
+            },
+        );
+        assert_eq!(more["start_line"], 4);
+        assert_eq!(more["start_side"], "LEFT");
+        assert_eq!(more["line"], 6);
+    }
+
+    #[test]
+    fn github_is_given_the_words_picked_out_quoted() {
+        let on = PullLine {
+            columns: Some((8, 13)),
+            text: Some("round\ntotal".into()),
+            ..line(4, Some(5))
+        };
+        let c = github_line_comment("Why here?", "abc1234", "src/a.rs", &on);
+        assert_eq!(c["body"], "> round\n> total\n\nWhy here?");
+    }
+
+    #[test]
+    fn an_azure_line_thread_marks_the_words_picked_out() {
+        let whole = azure_line_thread("hm", "src/a.rs", &line(4, Some(6)));
+        assert_eq!(whole["threadContext"]["filePath"], "/src/a.rs");
+        assert_eq!(
+            whole["threadContext"]["rightFileStart"],
+            json!({ "line": 4, "offset": 1 })
+        );
+        assert_eq!(
+            whole["threadContext"]["rightFileEnd"],
+            json!({ "line": 6, "offset": 1 })
+        );
+
+        let words = azure_line_thread(
+            "hm",
+            "src/a.rs",
+            &PullLine {
+                columns: Some((8, 13)),
+                old: true,
+                ..line(4, None)
+            },
+        );
+        assert_eq!(
+            words["threadContext"]["leftFileStart"],
+            json!({ "line": 4, "offset": 8 })
+        );
+        assert_eq!(
+            words["threadContext"]["leftFileEnd"],
+            json!({ "line": 4, "offset": 13 })
+        );
+        assert_eq!(words["comments"][0]["content"], "hm");
     }
 
     #[test]

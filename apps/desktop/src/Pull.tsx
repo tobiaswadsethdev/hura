@@ -20,6 +20,7 @@
 // out of the way while the files are read, and each tab keeps its place.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import * as monaco from "monaco-editor/editor/editor.api";
 
 import { api, messageOf } from "./api";
@@ -28,7 +29,7 @@ import { Remembered } from "./cache";
 import { useConfirm } from "./Confirm";
 import type { MenuItem } from "./ContextMenu";
 import { ChatPane } from "./panes/Chat";
-import { type Drafts, DraftZones, ReviewBar, useDrafts, WholeDrafts } from "./Drafts";
+import { type Drafts, DraftZones, ReviewBar, useDrafts, visible, WholeDrafts } from "./Drafts";
 import { Empty, Waiting } from "./Empty";
 import { FileIcon, Folder } from "./fileIcons";
 import type { FileDiff } from "./gen/FileDiff";
@@ -100,6 +101,7 @@ import {
   Steady,
   useOrder,
 } from "./Page";
+import { GUTTER, PickedButton } from "./panes/Picked";
 import { showSides } from "./panes/sides";
 import { ago, Nobody, when, Who } from "./Ticket";
 import { MarkdownBox } from "./TicketEdit";
@@ -2654,16 +2656,108 @@ function FileSection({
   );
 }
 
-/// A line number in either margin, which is what is clicked to comment on a
-/// line: a click in the text is for selecting it.
-const GUTTER = new Set([
-  monaco.editor.MouseTargetType.GUTTER_LINE_NUMBERS,
-  monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN,
-  monaco.editor.MouseTargetType.GUTTER_LINE_DECORATIONS,
-]);
-
 /// A diff's text as GitHub sets it on a pull request: 12px, in 24px rows.
 const GITHUB_DIFF = { fontSize: 12, lineHeight: 24 } as const;
+
+/// What a comment being written is on: lines of one side, and the words
+/// picked out on them when it is not whole lines.
+type Spot = {
+  editor: monaco.editor.ICodeEditor;
+  line: number;
+  end: number;
+  old: boolean;
+  /// Where the words start on `line` and the column after they end on `end`.
+  columns?: [number, number];
+  text?: string;
+  /// The first line, to show what it is on.
+  excerpt: string;
+};
+
+/// What a selection in one of the editors is on. One that ends at the start
+/// of a line, as dragging down the line numbers does, is of the lines before
+/// it; one that takes each line from its start to its end is of those lines.
+function spotOf(editor: monaco.editor.ICodeEditor, old: boolean, s: monaco.Selection): Spot | null {
+  const model = editor.getModel();
+  if (!model || s.isEmpty()) return null;
+  const end = s.endColumn === 1 && s.endLineNumber > s.startLineNumber ? s.endLineNumber - 1 : s.endLineNumber;
+  const excerpt = model.getLineContent(s.startLineNumber);
+  const whole =
+    s.startColumn <= model.getLineFirstNonWhitespaceColumn(s.startLineNumber) &&
+    (end < s.endLineNumber || s.endColumn >= model.getLineMaxColumn(end));
+  if (whole) return { editor, line: s.startLineNumber, end, old, excerpt };
+  const text = model.getValueInRange(s);
+  if (!text.trim()) return null;
+  return { editor, line: s.startLineNumber, end, old, columns: [s.startColumn, s.endColumn], text, excerpt };
+}
+
+/// Words as a Markdown quote, for somewhere that only takes whole lines.
+const quote = (text: string) =>
+  text
+    .trim()
+    .split("\n")
+    .map((l) => `> ${l}`)
+    .join("\n");
+
+function spotName(w: Spot): string {
+  const lines = w.end > w.line ? `Lines ${w.line}–${w.end}` : `Line ${w.line}`;
+  return `${lines}${w.old ? " as it was" : ""}`;
+}
+
+/// Something drawn between an editor's lines, after `after`: a Monaco view
+/// zone as tall as what is in it, as a draft's card is.
+function LineZone({
+  editor,
+  after,
+  children,
+}: {
+  editor: monaco.editor.ICodeEditor;
+  after: number;
+  children: React.ReactNode;
+}) {
+  const [node] = useState(() => {
+    const n = document.createElement("div");
+    n.className = "draft-zone";
+    // Monaco takes a press in its lines for itself, and the focus with it.
+    for (const type of ["mousedown", "pointerdown", "click", "dblclick", "contextmenu"]) {
+      n.addEventListener(type, (e) => e.stopPropagation());
+    }
+    return n;
+  });
+  const [width, setWidth] = useState(() => visible(editor));
+  useEffect(() => {
+    setWidth(visible(editor));
+    const sub = editor.onDidLayoutChange(() => setWidth(visible(editor)));
+    return () => sub.dispose();
+  }, [editor]);
+  useEffect(() => {
+    const zone: monaco.editor.IViewZone = { afterLineNumber: after, heightInPx: 160, domNode: node };
+    let id = "";
+    editor.changeViewZones((acc) => {
+      id = acc.addZone(zone);
+    });
+    // On the next frame, as a draft's zone is: laid out inside the
+    // observer's callback, it would resize what it observes.
+    const seen = new ResizeObserver(() =>
+      requestAnimationFrame(() => {
+        const h = (node.firstElementChild as HTMLElement | null)?.offsetHeight;
+        if (!h || Math.abs(h + 8 - (zone.heightInPx ?? 0)) < 2) return;
+        zone.heightInPx = h + 8;
+        editor.changeViewZones((a) => a.layoutZone(id));
+      }),
+    );
+    if (node.firstElementChild) seen.observe(node.firstElementChild);
+    return () => {
+      seen.disconnect();
+      editor.changeViewZones((a) => a.removeZone(id));
+    };
+  }, [editor, after, node]);
+  return createPortal(
+    <div className="draft-zone-card" style={{ width }}>
+      {children}
+    </div>,
+    node,
+  );
+}
 
 function FileSides({
   tracker,
@@ -2697,9 +2791,9 @@ function FileSides({
   const [now, setNow] = useState<monaco.editor.ICodeEditor | null>(null);
   // The side as it was, for a draft on a line the pull request removes.
   const [was, setWas] = useState<monaco.editor.ICodeEditor | null>(null);
-  const [writing, setWriting] = useState<{ line: number; old: boolean; excerpt: string } | null>(
-    null,
-  );
+  const [writing, setWriting] = useState<Spot | null>(null);
+  // Words picked out, which the button beside them would comment on.
+  const [picked, setPicked] = useState<Spot | null>(null);
   const [draft, setDraft] = useState("");
   const host = useRef<HTMLDivElement>(null);
   const compose = useRef<HTMLDivElement>(null);
@@ -2778,18 +2872,36 @@ function FileSides({
         [shown.now, false],
         [shown.was, true],
       ] as const
-    ).flatMap(([editor, old]) =>
-      editor
-        ? [
-            editor.onMouseDown((e) => {
-              const at = e.target.position?.lineNumber;
-              const model = editor.getModel();
-              if (!writes || !at || !model || !GUTTER.has(e.target.type)) return;
-              setWriting({ line: at, old, excerpt: model.getLineContent(at) });
-            }),
-          ]
-        : [],
-    );
+    ).flatMap(([editor, old]) => {
+      if (!editor || !writes) return [];
+      // A press on the line numbers selects that line, and a drag down them
+      // the lines it passes, as Monaco does; let go, a comment starts on
+      // them. In the text, a selection offers the button beside it.
+      let fromGutter = false;
+      return [
+        editor.onMouseDown((e) => {
+          if (!GUTTER.has(e.target.type) || !e.target.position) return;
+          fromGutter = true;
+          setPicked(null);
+          window.addEventListener(
+            "mouseup",
+            () =>
+              requestAnimationFrame(() => {
+                fromGutter = false;
+                const at = editor.getSelection();
+                const spot = at && spotOf(editor, old, at);
+                if (spot) setWriting({ ...spot, columns: undefined, text: undefined });
+              }),
+            { once: true },
+          );
+        }),
+        editor.onDidChangeCursorSelection((e) => {
+          if (fromGutter) return;
+          const spot = spotOf(editor, old, e.selection);
+          setPicked((p) => (spot ? spot : p?.editor === editor ? null : p));
+        }),
+      ];
+    });
     setNow(shown.now ?? shown.was);
     setWas(shown.now ? shown.was : null);
     return () => {
@@ -2798,6 +2910,8 @@ function FileSides({
       sized();
       setNow(null);
       setWas(null);
+      setWriting(null);
+      setPicked(null);
       shown.dispose();
     };
   }, [sides, file.path, unfold, writes]);
@@ -2848,25 +2962,44 @@ function FileSides({
     scroll.scrollTo({ top: scroll.scrollTop + offset + at - 160 });
   }, [now, line, jumpAt]);
 
-  // Under an editor as tall as the panel, so brought up to be seen.
+  // Under the line it is on, which may be at the bottom of the scroll.
   useEffect(() => {
-    if (writing) compose.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    if (!writing) return;
+    requestAnimationFrame(() => compose.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
   }, [writing]);
 
-  /// The line being written about, as a draft of your own in the review
-  /// rather than a comment straight onto the pull request.
+  const write = (spot: Spot) => {
+    setPicked(null);
+    setWriting(spot);
+  };
+
+  /// The lines being written about, as a draft of your own in the review
+  /// rather than a comment straight onto the pull request. A draft is on
+  /// lines, so the words picked out go at the top of it, quoted.
   const keep = () => {
     if (!writing) return;
+    const body = writing.text ? `${quote(writing.text)}\n\n${draft}` : draft;
     void drafts
-      .change({ do: "add", path: bare(file.path), line: writing.line, side: writing.old ? "old" : "new", body: draft })
+      .change({
+        do: "add",
+        path: bare(file.path),
+        line: writing.line,
+        ...(writing.end > writing.line ? { end_line: writing.end } : {}),
+        side: writing.old ? "old" : "new",
+        body,
+      })
       .then((ok) => ok && (setWriting(null), setDraft("")));
   };
 
   const send = () => {
     if (!writing || !onLineComment) return;
-    void onLineComment(draft, { path: file.path, line: writing.line, old: writing.old }).then(
-      (ok) => ok && (setWriting(null), setDraft("")),
-    );
+    const on: PullLine = { path: file.path, line: writing.line, old: writing.old };
+    if (writing.end > writing.line) on.end_line = writing.end;
+    if (writing.columns && writing.text) {
+      on.columns = writing.columns;
+      on.text = writing.text;
+    }
+    void onLineComment(draft, on).then((ok) => ok && (setWriting(null), setDraft("")));
   };
 
   if (error) return <p className="error">{error}</p>;
@@ -2895,58 +3028,65 @@ function FileSides({
           change={drafts.change}
         />
       )}
+      {picked && !writing && (
+        <PickedButton
+          editor={picked.editor}
+          line={picked.end}
+          column={picked.columns ? picked.columns[1] : (picked.editor.getModel()?.getLineMaxColumn(picked.end) ?? 1)}
+          onComment={() => write(picked)}
+        />
+      )}
       {writing && (
-        <div
-          ref={compose}
-          className="comment-compose pull-line-compose"
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && draft.trim() && !talk.working) {
-              e.preventDefault();
-              send();
-            }
-            if (e.key === "Escape") {
-              e.preventDefault();
-              setWriting(null);
-            }
-          }}
-        >
-          <p className="pull-line-at">
-            <span className="hint">
-              Line {writing.line}
-              {writing.old && " as it was"}
-            </span>
-            <code>{writing.excerpt.trim()}</code>
-          </p>
-          <MarkdownBox
-            rows={3}
-            autoFocus
-            placeholder="Comment on this line, in Markdown. Ctrl+Enter sends it."
-            value={{ text: draft, lost: [] }}
-            onChange={setDraft}
-          />
-          <div className="comment-compose-actions">
-            <button className="quiet" onClick={() => setWriting(null)}>
-              Cancel
-            </button>
-            {drafts.review && (
-              <button
-                className="quiet"
-                disabled={drafts.working !== null || draft.trim().length === 0}
-                title="Kept with the review's drafts, and published with them"
-                onClick={keep}
-              >
-                {drafts.working === "add" ? "…" : "Add to the Review"}
+        <LineZone editor={writing.editor} after={writing.end}>
+          <div
+            ref={compose}
+            className="comment-compose pull-line-compose"
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && draft.trim() && !talk.working) {
+                e.preventDefault();
+                send();
+              }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                setWriting(null);
+              }
+            }}
+          >
+            <p className="pull-line-at">
+              <span className="hint">{spotName(writing)}</span>
+              <code>{(writing.text ?? writing.excerpt).trim()}</code>
+            </p>
+            <MarkdownBox
+              rows={3}
+              autoFocus
+              placeholder={`Comment on ${writing.text ? "what is selected" : writing.end > writing.line ? "these lines" : "this line"}, in Markdown. Ctrl+Enter sends it.`}
+              value={{ text: draft, lost: [] }}
+              onChange={setDraft}
+            />
+            <div className="comment-compose-actions">
+              <button className="quiet" onClick={() => setWriting(null)}>
+                Cancel
               </button>
-            )}
-            <button
-              className="go"
-              disabled={talk.working !== null || draft.trim().length === 0}
-              onClick={send}
-            >
-              {talk.working === "line" ? "…" : "Comment"}
-            </button>
+              {drafts.review && (
+                <button
+                  className="quiet"
+                  disabled={drafts.working !== null || draft.trim().length === 0}
+                  title="Kept with the review's drafts, and published with them"
+                  onClick={keep}
+                >
+                  {drafts.working === "add" ? "…" : "Add to the Review"}
+                </button>
+              )}
+              <button
+                className="go"
+                disabled={talk.working !== null || draft.trim().length === 0}
+                onClick={send}
+              >
+                {talk.working === "line" ? "…" : "Comment"}
+              </button>
+            </div>
           </div>
-        </div>
+        </LineZone>
       )}
       {threads.length > 0 && (
         <ol className="timeline pull-file-threads">

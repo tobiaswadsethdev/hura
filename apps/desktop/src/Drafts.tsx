@@ -527,7 +527,7 @@ export function WholeDrafts({ pull, drafts: { review, working, change } }: { pul
 }
 
 /// How wide the code an editor shows is, past its margin and scrollbar.
-function visible(editor: monaco.editor.ICodeEditor): number {
+export function visible(editor: monaco.editor.ICodeEditor): number {
   const l = editor.getLayoutInfo();
   return Math.max(200, l.contentWidth - l.verticalScrollbarWidth - 8);
 }
