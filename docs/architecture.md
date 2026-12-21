@@ -49,7 +49,7 @@ ship has its own version and its own releases:
 | | ships as | version in | tagged |
 | --- | --- | --- | --- |
 | `hurad/` | the server: `install.sh`, `hurad update` | `Cargo.toml` (`[workspace.package]`) | `hurad-vX.Y.Z` |
-| `apps/desktop/` | the desktop app: Windows installers, a Mac disk image | `apps/desktop/src-tauri/tauri.conf.json` and four more | `desktop-vX.Y.Z` |
+| `apps/desktop/` | the desktop app: a Windows setup and installers, a Mac disk image | `apps/desktop/src-tauri/tauri.conf.json` and four more | `desktop-vX.Y.Z` |
 | `apps/ios/` | the iPhone app, through TestFlight | `apps/ios/Config/Version.xcconfig` | `ios-vX.Y.Z`, and `ios-vX.Y.Z+N` per upload |
 | `services/` | hura cloud and the push relay, deployed from `main` | -- | -- |
 | `crates/` | the libraries the server, hura cloud and the desktop app share | hurad's | -- |
@@ -75,6 +75,7 @@ Inside that, the crates and an application:
 | `services/cloud/src/relay` | the push relay, which holds the APNs key, served by hura cloud under `/relay`. See [relay-api.md](relay-api.md) |
 | `services/relay` | the relay's old address: a Cloudflare Worker that forwards to hura cloud, until nothing uses it |
 | `apps/desktop` | Tauri v2 and React. Deliberately *not* a workspace member: `cargo build --workspace` would otherwise need a GUI toolkit installed to check that a session store reconciles |
+| `apps/desktop/setup` | the Windows setup: a second, small Tauri window drawn with the app's own `src/`, which carries the NSIS installer and runs it silently. Its own workspace, for the same reason |
 
 ## Where things live
 

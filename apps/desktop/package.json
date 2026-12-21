@@ -1,11 +1,13 @@
 {
   "name": "hura-desktop",
   "private": true,
-  "version": "0.84.0",
+  "version": "0.85.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "dev:setup": "vite --config vite.setup.config.ts",
+    "build:setup": "tsc --noEmit && vite build --config vite.setup.config.ts",
     "tauri": "tauri"
   },
   "dependencies": {

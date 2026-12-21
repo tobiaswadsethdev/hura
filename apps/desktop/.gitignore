@@ -2,3 +2,7 @@ dist/
 node_modules/
 src-tauri/target/
 src-tauri/gen/schemas/
+# the Windows setup's page and crate
+dist-setup/
+setup/src-tauri/target/
+setup/src-tauri/gen/schemas/
