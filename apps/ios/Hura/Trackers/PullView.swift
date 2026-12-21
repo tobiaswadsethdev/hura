@@ -1215,37 +1215,60 @@ struct PullFileDiffView: View {
 
     private var threads: [PullThread] { store.threads(on: file.path) }
     @Environment(DraftsStore.self) private var drafts: DraftsStore?
+    /// Folded shut from its header, as among the rest of the files.
+    @State private var shut = false
 
     var body: some View {
-        Loaded(value: diff, error: error) { diff in
+        Loaded(value: diff, error: error, canvas: false) { diff in
             if diff.binary {
                 ContentUnavailableView("Binary file", image: Glyph.binary.name,
                                        description: Text("There's no diff to show."))
             } else if let model {
                 VStack(spacing: 0) {
-                    Text(file.oldPath.map { "\($0) → \(file.path)" } ?? "\(diff.originalLabel) → \(diff.modifiedLabel)")
-                        .font(.caption)
-                        .foregroundStyle(.dim)
-                        .lineLimit(1)
-                        .truncationMode(.head)
-                        .frame(maxWidth: .infinity)
-                        .padding(6)
-                        .background(.bar)
-                    DiffLines(model: model, jump: $jump, tap: { line in
-                        commenting = LineTarget(file: file, line: line)
-                    }) { line, layout in
-                        PullRemarks(line: line, layout: layout, path: file.path, threads: threads, drafts: drafts) {
-                            listing = true
+                    // The header it has in Files Changed.
+                    DiffFileHeader(path: file.path, shut: shut, additions: file.additions ?? model.added,
+                                   deletions: file.deletions ?? model.removed) {
+                        shut.toggle()
+                    } extras: {
+                        // Its threads, open ones in the warning colour, as in Files Changed.
+                        if !threads.isEmpty {
+                            let open = threads.filter { !$0.resolved }.count
+                            Button { listing = true } label: {
+                                Label("\(open > 0 ? open : threads.count)", glyph: .reviewComment)
+                                    .labelStyle(.titleAndIcon)
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(open > 0 ? Color.warn : Color.dim)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("\(threads.count) threads, \(open) open")
                         }
+                    } actions: {
+                        if !threads.isEmpty { Button("Threads", glyph: .reviewComment) { listing = true } }
+                        Button("Copy Path", systemImage: "doc.on.doc") { UIPasteboard.general.string = barePath(file.path) }
                     }
-                    // Compared again, its folds are in other places.
-                    .id(hideWhitespace)
+                    if shut {
+                        Spacer()
+                    } else {
+                        DiffLines(model: model, jump: $jump, tap: { line in
+                            commenting = LineTarget(file: file, line: line)
+                        }) { line, layout in
+                            PullRemarks(line: line, layout: layout, path: file.path, threads: threads, drafts: drafts) {
+                                listing = true
+                            }
+                        }
+                        // Compared again, its folds are in other places.
+                        .id(hideWhitespace)
+                    }
                 }
             }
         }
+        .groveCanvas()
         .navigationTitle((file.path as NSString).lastPathComponent)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            DiffTitle(title: (file.path as NSString).lastPathComponent,
+                      under: file.oldPath.map { "\(barePath($0)) → \(barePath(file.path))" }
+                          ?? diff.map { "\($0.originalLabel) → \($0.modifiedLabel)" })
             ToolbarItemGroup(placement: .primaryAction) {
                 if (model?.changes.count ?? 0) > 1 {
                     Button("Previous Change", systemImage: "chevron.up") { jump = model?.step(-1, from: jump) }
@@ -1256,9 +1279,8 @@ struct PullFileDiffView: View {
                 }
                 Menu {
                     DiffStyleMenu()
-                    Button("Copy Path", systemImage: "doc.on.doc") { UIPasteboard.general.string = file.path }
                 } label: {
-                    Label("View", systemImage: "textformat.size")
+                    Label("View", systemImage: "gearshape")
                 }
             }
         }

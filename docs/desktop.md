@@ -412,9 +412,10 @@ belongs in a shell tab. A session whose image predates this lists the slash
 commands by name alone, and has no `!`.
 
 **Every message says when it was sent and whether Claude has read it.** The
-time sits under it, and each new day starts with a line naming it. One tick
-means the sandbox has the message; two mean Claude Code has taken it into a
-turn. A message sent while the agent is working keeps its one tick (*queued*,
+time sits under it, and each new day starts with a line naming it. A message
+shows as soon as it is sent, with its time and no tick until the sandbox has
+it. One tick means the sandbox has the message; two mean Claude Code has
+taken it into a turn. A message sent while the agent is working keeps its one tick (*queued*,
 on hover) and waits at the bottom, under the turn in progress, until that turn ends: that is when Claude
 Code reads it, not when it arrives. Once read it takes its place in the
 conversation there, right before the reply to it, so the conversation reads

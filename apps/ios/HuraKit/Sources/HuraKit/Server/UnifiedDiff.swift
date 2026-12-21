@@ -65,6 +65,14 @@ public enum UnifiedDiff {
         return out
     }
 
+    /// A file's own lines, with no other side to compare them with: each
+    /// unchanged, and numbered once, on the side a diff numbers what a file
+    /// has now. What a file's screen draws with a diff's rows, so a file reads
+    /// as its diffs do.
+    public static func plain(_ text: String) -> [Line] {
+        split(text).enumerated().map { Line(kind: .same, old: nil, new: $0.offset + 1, text: $0.element) }
+    }
+
     /// The changes with `context` unchanged lines around each, and the rest
     /// folded.
     public static func pieces(_ lines: [Line], context: Int = 3) -> [Piece] {

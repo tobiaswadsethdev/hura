@@ -13,58 +13,63 @@ struct FactsPane: View {
 
     var body: some View {
         List {
-            if let session {
-                Section("Task") {
-                    if session.task.isEmpty {
-                        Text("Started at a prompt, with no task").foregroundStyle(.secondary)
-                    } else {
-                        Text(session.task).font(.callout).textSelection(.enabled)
-                    }
-                }
-                progress
-                Section(session.isChatOnly ? "Chat" : "Worktree") {
-                    // A chat has no repository, and its branch is only the
-                    // empty one made for it to work in.
-                    if session.isChatOnly {
-                        LabeledContent("Repository") {
-                            Text("None: a chat, in an empty directory").font(.footnote).foregroundStyle(.secondary)
+            Group {
+                if let session {
+                    Section("Task") {
+                        if session.task.isEmpty {
+                            Text("Started at a prompt, with no task").foregroundStyle(.secondary)
+                        } else {
+                            Text(session.task).font(.callout).textSelection(.enabled)
                         }
-                    } else {
-                        LabeledContent("Branch") {
-                            VStack(alignment: .trailing) {
-                                Text(session.workBranch).font(.footnote)
-                                Text("from \(session.baseBranch ?? "the remote's default")").font(.caption).foregroundStyle(.secondary)
+                    }
+                    progress
+                    Section(session.isChatOnly ? "Chat" : "Worktree") {
+                        // A chat has no repository, and its branch is only the
+                        // empty one made for it to work in.
+                        if session.isChatOnly {
+                            LabeledContent("Repository") {
+                                Text("None: a chat, in an empty directory").font(.footnote).foregroundStyle(.secondary)
+                            }
+                        } else {
+                            LabeledContent("Branch") {
+                                VStack(alignment: .trailing) {
+                                    Text(session.workBranch).font(.footnote)
+                                    Text("from \(session.baseBranch ?? "the remote's default")").font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            LabeledContent("Repository") {
+                                Text(repoName(session.repo)).font(.footnote)
                             }
                         }
-                        LabeledContent("Repository") {
-                            Text(repoName(session.repo)).font(.footnote)
+                        if session.isWorktree {
+                            LabeledContent("Runs") {
+                                Label("On the server, not isolated", glyph: .unsandboxed)
+                                    .labelStyle(.titleAndIcon)
+                                    .foregroundStyle(Color.warn)
+                            }
+                            if let dir = session.workdir {
+                                LabeledContent("Directory") { Text(dir).font(.footnote.monospaced()) }
+                            }
+                        } else if !session.sandbox.isEmpty {
+                            LabeledContent("Sandbox") { Text(session.sandbox).font(.footnote) }
                         }
                     }
-                    if session.isWorktree {
-                        LabeledContent("Runs") {
-                            Label("On the server, not isolated", glyph: .unsandboxed)
-                                .labelStyle(.titleAndIcon)
-                                .foregroundStyle(Color.warn)
+                    Section("Given") {
+                        LabeledContent("Agent") {
+                            Text([session.agent, usage?.model].compactMap { $0 }.joined(separator: " · ")).font(.footnote)
                         }
-                        if let dir = session.workdir {
-                            LabeledContent("Directory") { Text(dir).font(.footnote.monospaced()) }
-                        }
-                    } else if !session.sandbox.isEmpty {
-                        LabeledContent("Sandbox") { Text(session.sandbox).font(.footnote) }
+                        LabeledContent("Policy", value: session.policy ?? "none recorded")
+                        LabeledContent("Toolchains", value: list(session.toolchains))
+                        LabeledContent("Providers", value: list(session.providers))
+                        LabeledContent("Skills", value: list(session.skills))
+                        LabeledContent("MCP", value: list(session.mcp))
                     }
-                }
-                Section("Given") {
-                    LabeledContent("Agent") {
-                        Text([session.agent, usage?.model].compactMap { $0 }.joined(separator: " · ")).font(.footnote)
-                    }
-                    LabeledContent("Policy", value: session.policy ?? "none recorded")
-                    LabeledContent("Toolchains", value: list(session.toolchains))
-                    LabeledContent("Providers", value: list(session.providers))
-                    LabeledContent("Skills", value: list(session.skills))
-                    LabeledContent("MCP", value: list(session.mcp))
                 }
             }
+            .listRowBackground(Color.cardTint)
         }
+        // On the dock's canvas (`DockView`), not the system's background.
+        .scrollContentBackground(.hidden)
         .task {
             while !Task.isCancelled {
                 if let poll = try? await server.api.poll(name) { usage = poll.usage }

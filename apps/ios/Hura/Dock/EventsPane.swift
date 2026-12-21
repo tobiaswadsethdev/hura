@@ -20,30 +20,35 @@ struct EventsPane: View {
     @State private var asking: Asking?
 
     var body: some View {
-        Loaded(value: feed, error: error) { feed in
+        Loaded(value: feed, error: error, canvas: false) { feed in
             List {
-                Section {
-                    Picker("Show", selection: $mode) {
-                        ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                Group {
+                    Section {
+                        Picker("Show", selection: $mode) {
+                            ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        Picker("Filter", selection: $filter) {
+                            ForEach(Filter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
                     }
-                    .pickerStyle(.segmented)
-                    Picker("Filter", selection: $filter) {
-                        ForEach(Filter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    .listRowSeparator(.hidden)
+                    if feed.isEmpty {
+                        Text("Nothing yet. Decisions show here as the sandbox makes them.").foregroundStyle(.secondary)
+                    } else if mode == .endpoints {
+                        ForEach(groups(feed)) { g in endpointRow(g) }
+                    } else {
+                        ForEach(Array(feed.filter(passes).enumerated()), id: \.offset) { _, e in
+                            logRow(e)
+                        }
                     }
-                    .pickerStyle(.segmented)
                 }
-                .listRowSeparator(.hidden)
-                if feed.isEmpty {
-                    Text("Nothing yet. Decisions show here as the sandbox makes them.").foregroundStyle(.secondary)
-                } else if mode == .endpoints {
-                    ForEach(groups(feed)) { g in endpointRow(g) }
-                } else {
-                    ForEach(Array(feed.filter(passes).enumerated()), id: \.offset) { _, e in
-                        logRow(e)
-                    }
-                }
+                .listRowBackground(Color.clear)
             }
             .listStyle(.plain)
+            // On the dock's canvas (`DockView`), not the system's background.
+            .scrollContentBackground(.hidden)
         }
         .task {
             while !Task.isCancelled {

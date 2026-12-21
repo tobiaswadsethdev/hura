@@ -88,9 +88,11 @@ import {
   typed,
 } from "../chat/commands";
 import { AttachedFiles } from "../chat/Attached";
-import { type Attached, read, size, UPLOAD_BYTES } from "../chat/files";
-import { Found, Items, OpenAgent, Unpin } from "../chat/Items";
-import { arrived, build, group, type Item, locate, settle, turnStart } from "../chat/transcript";
+import { type Attached, read, sentAs, size, UPLOAD_BYTES } from "../chat/files";
+import type { ChatFile } from "../gen/ChatFile";
+import { Found, Items, ItemView, type Launch, OpenAgent, Sending, Unpin } from "../chat/Items";
+import { useGlide, useSmoothText } from "../chat/smooth";
+import { arrived, build, group, type Item, locate, sameDay, settle, turnStart } from "../chat/transcript";
 import { Since, Ticking } from "../chat/elapsed";
 import { readDraft, writeDraft } from "../chat/drafts";
 import { useFitHeight } from "../chat/fit";
@@ -286,17 +288,19 @@ function Writing({ live, entries }: { live: Live; entries: ChatEntry[] }) {
   const done = arrived(entries, live.id);
   const blocks = live.blocks.slice(done).filter(Boolean);
   if (!blocks.length) return null;
+  // Keyed by the block's place in the message, which stays put as the blocks
+  // before it arrive whole, so a block keeps how much of it has been let out.
   return (
     <>
       {blocks.map((b, i) =>
         b.type === "text" ? (
-          <Markdown key={i} text={b.text} />
+          <SmoothMarkdown key={`${live.id}.${done + i}`} text={b.text} />
         ) : b.type === "thinking" ? (
-          <p key={i} className="chat-note dim">
+          <p key={`${live.id}.${done + i}`} className="chat-note dim">
             Thinking…
           </p>
         ) : b.type === "tool_use" ? (
-          <p key={i} className="chat-note dim">
+          <p key={`${live.id}.${done + i}`} className="chat-note dim">
             {b.name}…
           </p>
         ) : null,
@@ -304,6 +308,38 @@ function Writing({ live, entries }: { live: Live; entries: ChatEntry[] }) {
     </>
   );
 }
+
+/// Text being written, let out at an even pace: see `chat/smooth.ts`.
+function SmoothMarkdown({ text }: { text: string }) {
+  return <Markdown text={useSmoothText(text)} />;
+}
+
+/// A message you have sent that the host has not yet said it has: drawn at
+/// once, its words and files rising out of the composer from where each was,
+/// rather than a moment later when it comes back. `after` is the last entry there was when it was sent, so only a
+/// prompt after it can be its copy; `behind`, whether a turn was running,
+/// which is where the copy will be drawn (with the queued messages, or
+/// at the end of the conversation).
+type Outgoing = {
+  id: number;
+  text: string;
+  files: ChatFile[];
+  at: number;
+  from: Launch | null;
+  filesFrom: Launch | null;
+  after: number;
+  behind: boolean;
+  landed: boolean;
+};
+/// Where the parts of a message were in the composer as it was sent.
+type Launched = { text: Launch | null; files: Launch | null };
+
+/// How long a message on its way is waited for before it is taken to have
+/// been lost, and the bubble goes. The banner says why, when the host does.
+const SENDING_MS = 20_000;
+/// How long the bubble takes to rise into place: the transcript's copy
+/// takes its place only after, so the move is not cut short.
+const LANDING_MS = 480;
 
 /// Claude Code's permission modes, in the words the window uses for them.
 /// Stop the turn and say it now, rather than after the turn: T3 Code's steer,
@@ -551,7 +587,9 @@ function Composer({
   files: Attached[];
   onAttach: (files: File[]) => void;
   onRemove: (key: string) => void;
-  onSent: () => void;
+  /// A message sent, with where its text and files were in the box, for them
+  /// to rise from.
+  onSent: (text: string, files: Attached[], from: Launched) => void;
   /// Keep a message on the server to say at a time: what the clock button
   /// does instead of sending. Throws to leave the text where it is.
   /// With `repeat`, said again and again: see `repeats.ts`.
@@ -607,6 +645,8 @@ function Composer({
   // And how often after that, when the server can repeat it.
   const [again, setAgain] = useState<"once" | "daily" | "weekdays" | "weekly" | "hourly">("once");
   const box = useRef<HTMLTextAreaElement>(null);
+  /// The card, for where the files waiting in it are as they are sent.
+  const card = useRef<HTMLDivElement>(null);
   const shade = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const listId = useId();
@@ -785,8 +825,26 @@ function Composer({
       text: t,
       files: files.length ? files.map(({ name, mime, data }) => ({ name, mime, data })) : undefined,
     });
+    const from: Launched = { text: null, files: null };
+    const el = box.current;
+    if (el) {
+      const r = el.getBoundingClientRect();
+      const css = getComputedStyle(el);
+      from.text = {
+        left: r.left + (parseFloat(css.paddingLeft) || 0),
+        top: r.top + (parseFloat(css.paddingTop) || 0) - el.scrollTop,
+      };
+    }
+    // The one the files rise from is the first drawn once sent: the first
+    // picture, since pictures go first (`SentFiles` in chat/Items.tsx).
+    const lead = Math.max(0, files.findIndex((f) => sentAs(f).data !== null));
+    const file = card.current?.querySelectorAll(".chat-attached li")[lead];
+    if (file) {
+      const r = file.getBoundingClientRect();
+      from.files = { left: r.left, top: r.top, width: r.width };
+    }
     say(t);
-    onSent();
+    onSent(t, files, from);
   };
   // Whether the steer key is held, so the button can say which it will do.
   const [steerHeld, setSteerHeld] = useState(false);
@@ -863,6 +921,7 @@ function Composer({
           frame, what it will run under. A click on the card's own padding is
           a click on the text. */}
       <div
+        ref={card}
         className={`chat-box${what.kind === "shell" ? " shell" : ""}`}
         onClick={(e) => e.target === e.currentTarget && box.current?.focus()}
       >
@@ -1642,6 +1701,8 @@ export function ChatPane({
 
   const [files, setFiles] = useState<Attached[]>([]);
   const [refused, setRefused] = useState<string | null>(null);
+  const [outgoing, setOutgoing] = useState<Outgoing[]>([]);
+  const sendingId = useRef(0);
   const { waiting, schedule, unqueue } = useWaiting(server, name, setRefused);
   // A queued message taken back into the box to be changed.
   const [loaded, setLoaded] = useState<{ text: string; nonce: number; replace?: boolean } | null>(null);
@@ -1723,6 +1784,81 @@ export function ChatPane({
   // Only a drag carrying files is one to take: a tab being dragged past is not.
   const carriesFiles = (e: React.DragEvent) => e.dataTransfer.types.includes("Files");
 
+  // Each message on its way matched with the host's copy of it, once that
+  // has come: the first prompt with its words after the entry it was sent at.
+  const echoes = useMemo(() => {
+    const found = new Map<number, number>();
+    const claimed = new Set<number>();
+    for (const o of outgoing) {
+      const e = view.entries.find(
+        (e) =>
+          e.seq > o.after &&
+          !claimed.has(e.seq) &&
+          e.ev.kind === "prompt" &&
+          e.ev.text === o.text &&
+          e.ev.files.length === o.files.length,
+      );
+      if (!e) continue;
+      found.set(o.id, e.seq);
+      claimed.add(e.seq);
+    }
+    return found;
+  }, [outgoing, view.entries]);
+  // Drawn until its copy has come and it has finished rising; the copy is
+  // kept out of sight until then, so the two are never drawn together.
+  const sending = useMemo(() => outgoing.filter((o) => !(echoes.has(o.id) && o.landed)), [outgoing, echoes]);
+  const hiddenEchoes = useMemo(
+    () => new Set(sending.flatMap((o) => (echoes.has(o.id) ? [String(echoes.get(o.id))] : []))),
+    [sending, echoes],
+  );
+  useEffect(() => {
+    if (sending.length < outgoing.length) setOutgoing(sending);
+  }, [sending, outgoing]);
+  const sent = (text: string, files: Attached[], from: Launched) => {
+    if (!text && !files.length) return;
+    const id = ++sendingId.current;
+    const o: Outgoing = {
+      id,
+      text,
+      files: files.map(sentAs),
+      at: Date.now(),
+      from: from.text,
+      filesFrom: from.files,
+      after: seq.current,
+      behind: working && receiptsOn,
+      landed: false,
+    };
+    setOutgoing((had) => [...had, o]);
+    // Sending goes to the foot of the conversation, as a messaging app does.
+    pinned.current = true;
+    setTimeout(() => setOutgoing((had) => had.map((x) => (x.id === id ? { ...x, landed: true } : x))), LANDING_MS);
+    setTimeout(() => setOutgoing((had) => had.filter((x) => x.id !== id)), SENDING_MS);
+  };
+  const sendingBubbles = (behind: boolean) => {
+    const these = sending.filter((o) => o.behind === behind);
+    if (!these.length) return null;
+    // The day the transcript will put over the first of them, put there now,
+    // so it does not push the bubble down when the copy takes its place. One
+    // behind a turn is not placed until it is read, and has none yet.
+    const day = [...items].reverse().find((i) => i.kind === "day");
+    const newDay = !behind && (day?.kind !== "day" || !sameDay(day.at, these[0].at));
+    return (
+      <>
+        {newDay && <ItemView item={{ kind: "day", key: "sending.day", at: these[0].at }} />}
+        {these.map((o) => (
+          <Sending
+            key={`sending.${o.id}`}
+            text={o.text}
+            files={o.files}
+            at={o.at}
+            from={o.from ?? undefined}
+            filesFrom={o.filesFrom ?? undefined}
+          />
+        ))}
+      </>
+    );
+  };
+
   const receiptsOn = view.state?.receipts ?? false;
   const { items: built, queued, agents, commands } = useMemo(
     () => (view.caughtUp ? build(view.entries) : build([])),
@@ -1731,7 +1867,20 @@ export function ChatPane({
   const working = view.state?.activity === "running" || view.state?.activity === "waiting";
   // The rows that have not changed kept as they were, so only the new ones draw.
   const settled = useRef<Item[]>([]);
-  const items = useMemo(() => (settled.current = settle(settled.current, group(built, working))), [built, working]);
+  const grouped = useMemo(() => (settled.current = settle(settled.current, group(built, working))), [built, working]);
+  // Without the copies of messages still drawn as on their way, and the day
+  // a copy would start: see `outgoing`.
+  const unseen = (i: Item) => hiddenEchoes.has(i.key) || (i.kind === "day" && hiddenEchoes.has(i.key.replace(/\.day$/, "")));
+  const items = useMemo(
+    () => (hiddenEchoes.size ? grouped.filter((i) => !unseen(i)) : grouped),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [grouped, hiddenEchoes],
+  );
+  const shownQueued = useMemo(
+    () => (hiddenEchoes.size ? queued.filter((i) => !unseen(i)) : queued),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [queued, hiddenEchoes],
+  );
   const started = useMemo(() => (working ? turnStart(view.entries) : null), [working, view.entries]);
   const liveFold = items.some((i) => i.kind === "steps" && i.live);
   // What you said here, for the composer's up arrow: each prompt once, in the
@@ -1776,24 +1925,33 @@ export function ChatPane({
   // or a diff fills in after the render that placed it, and the log grows
   // without a scroll to say so -- the bottom was left behind by however tall
   // it turned out to be, and the newest message was below the fold.
+  //
+  // Glided there rather than jumped, a short way: a reply's new line slides
+  // into view (`chat/smooth.ts`).
   const scroller = useRef<HTMLDivElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
-  const unpin = useMemo(() => () => void (pinned.current = false), []);
+  const { glide, stop: stopGlide, own: ownScroll } = useGlide(scroller);
+  const unpin = useMemo(
+    () => () => {
+      pinned.current = false;
+      stopGlide();
+    },
+    [stopGlide],
+  );
   useLayoutEffect(() => {
-    const el = scroller.current;
-    if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [items, queued, view.live, view.state?.pending.length]);
+    if (pinned.current) glide();
+  }, [items, shownQueued, sending, view.live, view.state?.pending.length, glide]);
   useEffect(() => {
     const el = scroller.current;
     if (!el || !log.current) return;
     const observer = new ResizeObserver(() => {
-      if (pinned.current) el.scrollTop = el.scrollHeight;
+      if (pinned.current) glide();
     });
     observer.observe(log.current);
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [glide]);
 
   const pending = view.state?.pending ?? [];
   const question = pending.find((ask) => ask.tool === "AskUserQuestion") ?? null;
@@ -1802,7 +1960,7 @@ export function ChatPane({
     [question, command],
   );
   const receipts = !receiptsOn ? "off" : view.state?.activity === "idle" ? "idle" : "working";
-  const nothing = items.length === 0 && queued.length === 0 && !view.live;
+  const nothing = items.length === 0 && shownQueued.length === 0 && sending.length === 0 && !view.live;
   // A `!` command running says so in its own card.
   const last = items.at(-1);
   const shellRunning = last?.kind === "shell" && last.output === null;
@@ -1838,12 +1996,15 @@ export function ChatPane({
               data-find-root
               ref={scroller}
               onScroll={(e) => {
+                // A glide's own steps say nothing about where you want to be.
+                if (ownScroll()) return;
                 const el = e.currentTarget;
                 pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+                if (!pinned.current) stopGlide();
               }}
             >
               <Found.Provider value={located}>
-              <div className="chat-log" ref={log}>
+              <div className={`chat-log${sending.length ? " sending" : ""}`} ref={log}>
                 {nothing &&
                   (view.notice ? (
                     <Empty icon={Sprout} note={view.notice} />
@@ -1855,6 +2016,7 @@ export function ChatPane({
                 <Downloader.Provider value={fetchFile}>
                 <Pictures.Provider value={readPicture}>
                   <Items items={items} receipts={receipts} agent={agent} />
+                  {sendingBubbles(false)}
                   <Writing live={view.live} entries={view.entries} />
                 </Pictures.Provider>
                 </Downloader.Provider>
@@ -1884,7 +2046,8 @@ export function ChatPane({
                   ))}
                 {/* Sent and not yet read: after everything the turn in progress is
                     still doing, since Claude reads them when it is done. */}
-                <Items items={queued} receipts={receipts} />
+                <Items items={shownQueued} receipts={receipts} />
+                {sendingBubbles(true)}
               </div>
               </Found.Provider>
             </div>
@@ -1917,9 +2080,10 @@ export function ChatPane({
               files={files}
               onAttach={attach}
               onRemove={(key) => setFiles((had) => had.filter((f) => f.key !== key))}
-              onSent={() => {
+              onSent={(text, sentFiles, from) => {
                 setFiles([]);
                 setRefused(null);
+                sent(text, sentFiles, from);
               }}
               onSchedule={schedule}
               findFiles={findFiles}

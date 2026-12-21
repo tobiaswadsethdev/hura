@@ -117,22 +117,7 @@ struct ChatRows: View {
     private func row(_ item: ChatItem, working: Bool) -> some View {
         switch item {
         case let .prompt(id, prompt):
-            HStack {
-                Spacer(minLength: 40)
-                VStack(alignment: .trailing, spacing: 4) {
-                    ForEach(Array(prompt.pictures.enumerated()), id: \.offset) { _, picture in
-                        PictureView(picture: picture, maxHeight: 200)
-                    }
-                    ForEach(prompt.files, id: \.self) { name in
-                        Label(name, glyph: .file)
-                            .font(.caption).foregroundStyle(Color.dim)
-                    }
-                    if !prompt.text.isEmpty {
-                        PromptBubble(text: prompt.text, seq: ChatItem.seq(of: id))
-                    }
-                    ReceiptLine(prompt: prompt, receipts: receipts, working: working)
-                }
-            }
+            PromptRow(id: id, prompt: prompt, receipts: receipts, working: working)
         case let .text(_, text, _):
             // No time under each: the turn's end says when, as on the
             // desktop.
@@ -458,6 +443,72 @@ extension ChatRows {
 ///
 /// Long is measured rather than counted, since how many lines some text takes
 /// depends on how wide the screen is, and is measured again when that changes.
+/// Something you said, on your side: the pictures you sent with it, the
+/// names of the other files, your words, and when it was sent and read.
+/// While it is on its way it is not seen, a flight over the list standing in
+/// for it, and says where it is for that to head to (`FlightLayer`).
+struct PromptRow: View {
+    let id: String
+    let prompt: Prompt
+    let receipts: Bool
+    let working: Bool
+    var flying = false
+    var at: ((CGRect) -> Void)?
+
+    var body: some View {
+        HStack {
+            Spacer(minLength: 40)
+            VStack(alignment: .trailing, spacing: 4) {
+                PromptContent(prompt: prompt, seq: ChatItem.seq(of: id))
+                    .opacity(flying ? 0 : 1)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { at?($0) }
+                ReceiptLine(prompt: prompt, receipts: receipts, working: working)
+                    // Its time comes in as it lands.
+                    .modifier(Arrives(after: at == nil ? 0 : 0.3))
+            }
+        }
+    }
+}
+
+/// What a message of yours is: its pictures, the names of its other files,
+/// and its words.
+struct PromptContent: View {
+    let prompt: Prompt
+    let seq: UInt64?
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            ForEach(Array(prompt.pictures.enumerated()), id: \.offset) { _, picture in
+                PictureView(picture: picture, maxHeight: 200)
+            }
+            ForEach(prompt.files, id: \.self) { name in
+                Label(name, glyph: .file)
+                    .font(.caption).foregroundStyle(Color.dim)
+            }
+            if !prompt.text.isEmpty {
+                PromptBubble(text: prompt.text, seq: seq)
+            }
+        }
+    }
+}
+
+/// Drawn after a moment, faded in: a message's time, once its bubble has
+/// nearly landed.
+private struct Arrives: ViewModifier {
+    let after: Double
+    @State private var shown = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(after == 0 || shown ? 1 : 0)
+            .task {
+                guard after > 0, !shown else { return }
+                try? await Task.sleep(for: .seconds(after))
+                withAnimation(.easeOut(duration: 0.16)) { shown = true }
+            }
+    }
+}
+
 struct PromptBubble: View {
     let text: String
     /// The entry it is, for "Edit from Here".

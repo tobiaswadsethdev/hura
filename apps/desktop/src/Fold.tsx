@@ -23,7 +23,7 @@ const duration = (distance: number) => Math.min(320, 180 + Math.abs(distance) / 
 
 /// Asked for at the moment of each move, so turning the setting on in the
 /// system takes effect without a reload.
-const lessMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const lessMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /// Moves `el`'s height, or its `max-height`, from one number of pixels to
 /// another, fading it between two opacities if `fade` is given. Nothing, and

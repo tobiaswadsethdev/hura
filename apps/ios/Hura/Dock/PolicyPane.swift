@@ -15,35 +15,40 @@ struct PolicyPane: View {
     @State private var removing: (rule: PolicyRule, others: [String])?
 
     var body: some View {
-        Loaded(value: view, error: error) { view in
+        Loaded(value: view, error: error, canvas: false) { view in
             List {
-                Section {
-                    LabeledContent("Template", value: view.template ?? "none recorded")
-                    LabeledContent("Rules of its own", value: "\(view.rules.filter { !$0.global }.count)")
-                }
-                let own = byHost(view.rules.filter { !$0.global })
-                Section("This session") {
-                    if own.isEmpty {
-                        Text("No rules of its own: nothing in this sandbox has egress.").foregroundStyle(.secondary)
-                    }
-                    ForEach(own, id: \.host) { group in hostRows(group.host, group.rules, readOnly: false) }
-                }
-                let global = byHost(view.rules.filter(\.global))
-                if !global.isEmpty {
+                Group {
                     Section {
-                        ForEach(global, id: \.host) { group in hostRows(group.host, group.rules, readOnly: true) }
-                    } header: {
-                        Text("Every sandbox")
+                        LabeledContent("Template", value: view.template ?? "none recorded")
+                        LabeledContent("Rules of its own", value: "\(view.rules.filter { !$0.global }.count)")
+                    }
+                    let own = byHost(view.rules.filter { !$0.global })
+                    Section("This session") {
+                        if own.isEmpty {
+                            Text("No rules of its own: nothing in this sandbox has egress.").foregroundStyle(.secondary)
+                        }
+                        ForEach(own, id: \.host) { group in hostRows(group.host, group.rules, readOnly: false) }
+                    }
+                    let global = byHost(view.rules.filter(\.global))
+                    if !global.isEmpty {
+                        Section {
+                            ForEach(global, id: \.host) { group in hostRows(group.host, group.rules, readOnly: true) }
+                        } header: {
+                            Text("Every sandbox")
+                        } footer: {
+                            Text("From the sandbox runtime's own policy; changed with `sbx policy`, not here.")
+                        }
+                    }
+                    if let lists = view.lists { listsSection(lists) }
+                    Section {
                     } footer: {
-                        Text("From the sandbox runtime's own policy; changed with `sbx policy`, not here.")
+                        Text("Rules are for the whole sandbox, not for one program in it. A deny outranks every allow.")
                     }
                 }
-                if let lists = view.lists { listsSection(lists) }
-                Section {
-                } footer: {
-                    Text("Rules are for the whole sandbox, not for one program in it. A deny outranks every allow.")
-                }
+                .listRowBackground(Color.cardTint)
             }
+            // On the dock's canvas (`DockView`), not the system's background.
+            .scrollContentBackground(.hidden)
         }
         .refreshable { await load() }
         .task { await load() }

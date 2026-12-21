@@ -3981,14 +3981,23 @@ img.zoomable { cursor: zoom-in; }
   padding: 0 4px;
 }
 
-/* Sent with a message, above it: pictures as themselves, the rest by name. */
+/* Sent with a message, above it: pictures as themselves in a row, and under
+   them the rest by name in a row of their own (`SentFiles`). */
 .chat-sent {
   align-self: flex-end;
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  flex-direction: column;
+  align-items: flex-end;
   gap: 6px;
   max-width: 85%;
+}
+.chat-sent ul {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  /* Pictures of different heights sit on the row under them. */
+  align-items: flex-end;
+  gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -4290,6 +4299,17 @@ p.chat-quiet { margin: 0; font-size: 12px; }
 /* Under your message: its time, and on hover T3 Code's action on it. */
 .chat-prompt-foot { align-self: flex-end; display: flex; align-items: center; gap: 10px; margin: -6px 0 0; }
 .chat-prompt-foot .chat-receipt { margin: 0; }
+/* A message on its way (`Sending` in chat/Items.tsx). While one rises from
+   the composer the log reaches the bottom of the pane and clips it: moved
+   down by a transform, the bubble would otherwise make the conversation
+   scrollable for the moment it takes, and the scroll would chase it. Its time
+   comes in once it has nearly landed. */
+.chat-log.sending { overflow: clip; min-height: 100%; }
+.chat-sending-foot { animation: chat-sending-foot 160ms ease-out 300ms backwards; }
+@keyframes chat-sending-foot { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .chat-sending-foot { animation: none; }
+}
 .chat-prompt-edit {
   display: inline-flex;
   align-items: center;

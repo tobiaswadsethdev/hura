@@ -49,54 +49,59 @@ struct PortsPane: View {
 
     var body: some View {
         List {
-            Section {
-                if rows.isEmpty {
-                    Text("Nothing listening").foregroundStyle(.secondary)
-                }
-                ForEach(rows) { row in portRow(row) }
-            } header: {
-                Text("Ports")
-            } footer: {
-                Text("A preview opens in Safari, at an address the server shares for it behind a private link. Safari warns about the server's certificate the first time: it is the one this phone pairs with. Hold a port to open it in hura instead.")
-            }
-            Section {
-                HStack {
-                    TextField("Another port", text: $typed)
-                        .keyboardType(.numberPad)
-                    Button("Preview") {
-                        if let port = Int(typed), (1..<65536).contains(port) { open(port, host: "v4") }
+            Group {
+                Section {
+                    if rows.isEmpty {
+                        Text("Nothing listening").foregroundStyle(.secondary)
                     }
-                    .disabled(Int(typed).map { !(1..<65536).contains($0) } ?? true)
+                    ForEach(rows) { row in portRow(row) }
+                } header: {
+                    Text("Ports")
+                } footer: {
+                    Text("A preview opens in Safari, at an address the server shares for it behind a private link. Safari warns about the server's certificate the first time: it is the one this phone pairs with. Hold a port to open it in hura instead.")
                 }
-            } footer: {
-                Text("For a server that hasn't shown up above, or listens somewhere this can't see.")
-            }
-            if let processes = view?.processes, !processes.isEmpty {
-                Section("Processes") {
-                    ForEach(processes) { p in
-                        HStack {
-                            Text(String(p.pid)).font(.caption.monospaced()).foregroundStyle(.secondary).frame(width: 52, alignment: .leading)
-                            Text(short(p.command)).font(.callout.monospaced()).lineLimit(1)
-                            Spacer()
-                            if p.protected {
-                                Text("agent").font(.caption).foregroundStyle(.secondary)
-                            } else if busy == -p.pid {
-                                Sprout().foregroundStyle(Color.dim)
+                Section {
+                    HStack {
+                        TextField("Another port", text: $typed)
+                            .keyboardType(.numberPad)
+                        Button("Preview") {
+                            if let port = Int(typed), (1..<65536).contains(port) { open(port, host: "v4") }
+                        }
+                        .disabled(Int(typed).map { !(1..<65536).contains($0) } ?? true)
+                    }
+                } footer: {
+                    Text("For a server that hasn't shown up above, or listens somewhere this can't see.")
+                }
+                if let processes = view?.processes, !processes.isEmpty {
+                    Section("Processes") {
+                        ForEach(processes) { p in
+                            HStack {
+                                Text(String(p.pid)).font(.caption.monospaced()).foregroundStyle(.secondary).frame(width: 52, alignment: .leading)
+                                Text(short(p.command)).font(.callout.monospaced()).lineLimit(1)
+                                Spacer()
+                                if p.protected {
+                                    Text("agent").font(.caption).foregroundStyle(.secondary)
+                                } else if busy == -p.pid {
+                                    Sprout().foregroundStyle(Color.dim)
+                                }
+                            }
+                            .swipeActions {
+                                if !p.protected {
+                                    // Tinted, not destructive: the dialog asks first.
+                                    Button("Stop", systemImage: "stop.circle") { killingProcess = p }.tint(Color.bad)
+                                }
                             }
                         }
-                        .swipeActions {
-                            if !p.protected {
-                                // Tinted, not destructive: the dialog asks first.
-                                Button("Stop", systemImage: "stop.circle") { killingProcess = p }.tint(Color.bad)
-                            }
-                        }
                     }
                 }
+                if let error {
+                    Section { Text(error).foregroundStyle(Color.bad).font(.callout) }
+                }
             }
-            if let error {
-                Section { Text(error).foregroundStyle(Color.bad).font(.callout) }
-            }
+            .listRowBackground(Color.cardTint)
         }
+        // On the dock's canvas (`DockView`), not the system's background.
+        .scrollContentBackground(.hidden)
         .task {
             while !Task.isCancelled {
                 await load()
