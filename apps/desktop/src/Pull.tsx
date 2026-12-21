@@ -82,7 +82,6 @@ import {
   SidebarToggle,
   Start,
   StateDot,
-  Tracker,
 } from "./icons";
 import { pullName } from "./inboxNotify";
 import { onLook } from "./look";
@@ -1480,14 +1479,6 @@ function PullSide({
       <SideSection title="Reviewers">
         <ReviewerList detail={d} />
       </SideSection>
-      {pull.ticket && (
-        <SideSection title="Ticket">
-          <a className="side-row" href={pull.ticket.url} target="_blank" rel="noreferrer">
-            <Tracker aria-hidden />
-            <span>{pull.ticket.key}</span>
-          </a>
-        </SideSection>
-      )}
       <SideSection title={`${people.length} ${people.length === 1 ? "Participant" : "Participants"}`}>
         <span className="side-people">
           {people.map((p) => (

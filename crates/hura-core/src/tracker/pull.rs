@@ -126,7 +126,6 @@ impl PullDetail {
             review: None,
             comments: None,
             updated: self.updated.clone(),
-            ticket: None,
         }
     }
 }

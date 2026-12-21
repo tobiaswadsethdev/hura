@@ -19,9 +19,10 @@ Tickets are in **Assigned to me** and **Created by me**, with a Jira tracker's
 [filters](#filters) a group each between the two. A ticket that is both
 assigned to you and created by you is in **Assigned to me**, because that is
 the half that asks something of you. Pull requests are in **Waiting on me**
-and **Created by me**, with **Ready for review** between them when a Jira
-tracker has a [review queue](#a-review-queue). A pull request you opened and
-assigned to yourself is in **Created by me**, because assigning yourself your
+and **Created by me**. **Waiting on me** has the ones a review is asked of you
+on, the ones you have reviewed that have moved on since (see
+[A review you gave](#a-review-you-gave)), and the ones assigned to you. A pull
+request you opened and assigned to yourself is in **Created by me**, because assigning yourself your
 own pull request does not make it a review. Under them, **Everyone else** has
 the open pull requests that are neither yours nor waiting on you, where a
 tracker reads one repository, a GitHub server of its own or an Azure DevOps
@@ -57,10 +58,9 @@ sidebars, between 240 and 520 pixels; it starts at 340.
 
 **On the phone** the same lists are the **Inbox** tab, Tickets or Pull Requests
 at the top of it. Its pull requests are grouped as **Waiting on my review**,
-**Ready for review**, **My pull requests** and **Everyone else**, and a group
-with nothing in it is left out. A tap on a group's head folds it. A swipe on a
-ticket starts a worktree from it; on a pull request it offers **Review** and
-**Work**, or **Pick** for one in a review queue.
+**My pull requests** and **Everyone else**, and a group with nothing in it is
+left out. A tap on a group's head folds it. A swipe on a ticket starts a
+worktree from it; on a pull request it offers **Review** and **Work**.
 
 ## A row
 
@@ -78,10 +78,9 @@ a mark that says it opens in the browser.
 
 A **pull request** is led by the picture of whoever opened it, with the pull
 request's mark on it, dimmed for a draft. Its second line is its number and
-where its reviews stand in one word: **Review** for a review asked of you,
-**Assigned** for the assignee field, **To pick** in a review queue, and
-otherwise **Approved**, **Changes** (changes asked for) or **In review**. The
-marks are a fork, the ticket that handed it out from a review queue, the
+where its reviews stand in one word: **Review** for one that waits on your
+review, **Assigned** for the assignee field, and otherwise **Approved**,
+**Changes** (changes asked for) or **In review**. The marks are a fork, the
 worktree on it, conflicts with its base, its checks (passed ✓, failing ✕ or
 still running ◌), and how many comments it has.
 
@@ -147,16 +146,34 @@ created (see [Filters](#filters)); the table is what it asks otherwise.
 | --- | --- | --- |
 | Jira | `(assignee = currentUser() OR reporter = currentUser()) AND statusCategory != Done`, from `/rest/api/3/search/jql`, after `/myself` to know which of them are assigned to you | none: Jira has none |
 | Azure DevOps | WIQL for work items in the project assigned to `@Me` or created by `@Me` and not Closed, Done, Removed or Resolved, then the work items themselves | the project's active pull requests by creator and by reviewer, from `/_apis/git/pullrequests`, and the whole active list for everyone else's |
-| GitHub | `is:issue is:open` with `assignee:@me`, and with `author:@me` | `is:pr is:open` with `author:@me`, `review-requested:@me` and `assignee:@me`, and `is:pr is:open` alone for everyone else's |
+| GitHub | `is:issue is:open` with `assignee:@me`, and with `author:@me` | `is:pr is:open` with `author:@me`, `review-requested:@me`, `reviewed-by:@me -author:@me` and `assignee:@me`, and `is:pr is:open` alone for everyone else's |
 | Fizzy | `/my/identity` for who you are in each account, then each account's `/cards` with `assignee_ids[]` of you, and with `creator_ids[]` of you | none: Fizzy has none |
 
-**GitHub is one GraphQL request** for all six searches, scoped to the
+**GitHub is one GraphQL request** for all seven searches, scoped to the
 tracker's repository when it names one, on github.com or the server the
 tracker names. GraphQL rather than REST because it is the only way to ask in
 one answer whether each pull request's checks pass and whether it is approved;
 over REST that is a request per pull request. `review-requested` counts a
 review asked of a team you are on. Everyone else's is asked for only with a
 repository or on a server of the tracker's own.
+
+### A review you gave
+
+**A pull request you have reviewed waits on you again once it has moved on.**
+GitHub forgets a review request as soon as the review is given, and asks again
+only when somebody presses re-request, which most people do not; a team that
+hands reviews out on a Jira board asks nobody on the pull request at all. So
+the open pull requests you have reviewed and did not open are read as well,
+and one is in **Waiting on me** when your latest review on it:
+
+* was **dismissed**, as a push does where a repository dismisses stale
+  reviews;
+* **commented** or **asked for changes**, and commits have been pushed since
+  the one you reviewed;
+* is **started and not submitted**.
+
+One you approved stays out while the approval stands, since what is left is the
+author's; it is in **Everyone else** where the tracker reads everyone's.
 
 **Azure DevOps asks who the token belongs to first**, from `connectionData`:
 the work items are sorted into assigned and created by it, and the pull
@@ -222,45 +239,6 @@ affected.
 
 Filters are kept with the tracker in the account, beside its token, as
 `jql_filters`.
-
-## A review queue
-
-**Some teams ask nobody on the pull request.** It is opened with no reviewers,
-its link goes in a comment on its ticket, and the ticket moves to a status like
-*Ready for Review*. Whoever picks it moves the ticket on and puts themselves in
-a person field like *Responsible Reviewer*. The forge never hears who is
-reviewing, so its "waiting on you" finds nothing; the board is the queue.
-
-A Jira tracker can read that board: **Pull requests handed out for review on
-the board**, under the tracker on the **Trackers** page of the settings (and
-under the tracker on the phone). It asks for:
-
-| | |
-| --- | --- |
-| **Waiting in** | the status a ticket waits in for somebody to pick it; `Ready for Review` to start with |
-| **Picked into** | the status it moves to once picked; `Review` |
-| **Reviewer field** | the person field that says who picked it, by its name; `Responsible Reviewer` |
-| **Only where (JQL)** | optional JQL that narrows both, such as `project = WEB` |
-
-Two searches are made beside your tickets: `status = "<waiting in>"`, and
-`status = "<picked into>" AND "<reviewer field>" = currentUser()`, each with
-the scope added. A ticket's pull requests are the links to pull requests
-written on it, in its comments newest first and then its description. Jira's
-development panel is not read: the integration that fills it guesses from
-branch names and commit messages, and links the wrong pull requests to the
-wrong tickets often enough to be worse than nothing. Each link is read with
-your GitHub tracker for its host or your Azure DevOps tracker for its
-organisation, so the queue needs one of those as well. One that is no longer
-open is left out, and so are your own, which you cannot review.
-
-The ones waiting are **Ready for review**, saying **To pick**, with the
-ticket's mark on the row; the ones you picked are in **Waiting on me**.
-**Pick** on the row, *Pick It* in its menu, or a swipe on the phone does what
-the board has done by hand: you in the reviewer field, then the ticket moved.
-It is checked first, so a ticket somebody else has picked, or that is no
-longer waiting, is refused with who has it or where it is. Picking one that is
-already yours does nothing, and if Jira refuses the move, the field is put
-back as it was.
 
 ## REST here, MCP there
 
@@ -405,7 +383,7 @@ of the way while the files are read. The tabs:
   filtered **All**, **Unresolved** or **Mine**. A resolved thread starts shut,
   showing its file, its line and who started it, since a long review is mostly
   settled threads. Beside it all is a column of the worktree on it, its
-  reviewers, the review queue's ticket, and everybody taking part.
+  reviewers, and everybody taking part.
 * **Commits**: grouped by the day they were written. A commit's title opens
   its changes in Files Changed.
 * **Checks**: every check by name, grouped by how it came out, each with a
@@ -570,9 +548,6 @@ hura cloud reads the account's trackers on its plan's timer (every hour on
   A ticket that is only there for a filter is also announced when it changes
   status or gets a comment, like your own;
 * a pull request **starts waiting on you**: `Spoon-Knife #61 · review requested`;
-* a pull request **arrives in a review queue**: `Spoon-Knife #62 · ready for
-  review`. One you picked yourself is not news to you, and is not announced
-  again as waiting on you;
 * one of **your** pull requests' **checks fail**, or it is **approved**, or
   **changes are asked for**.
 
@@ -713,9 +688,8 @@ computer nor the phone keeps one.
 A Jira API token acts as you, so it can do whatever your account can, and the
 window uses that to change tickets when you ask it to. On GitHub and Azure
 DevOps it writes only a comment, a reply, a resolved thread, a review or a
-merge, and only when you press the button; picking from a review queue changes
-the Jira ticket the same way. Nothing else changes anything: the timer only
-reads. Scope those tokens to what you use rather than reusing an
+merge, and only when you press the button. Nothing else changes anything: the
+timer only reads. Scope those tokens to what you use rather than reusing an
 administrative one: *Work Items (read)* and *Code (read)*, or *Code (read &
 write)* to review and complete from here, and a GitHub token that can read
 issues and write pull requests (and contents, to merge) and nothing more.

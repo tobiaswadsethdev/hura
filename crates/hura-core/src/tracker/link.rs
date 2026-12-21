@@ -21,7 +21,6 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::review::{azure_link, github_link};
 use super::{Kind, Source, fizzy, github_web, jira_site};
 
 /// What a link opens in the app.
@@ -239,6 +238,114 @@ fn is_number(s: &str) -> bool {
     !s.is_empty() && s.len() <= 12 && s.bytes().all(|b| b.is_ascii_digit())
 }
 
+// ------------------------------------------------------ pull request links
+
+/// `https://dev.azure.com/{org}/{project}/_git/{repo}/pullrequest/{id}`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct AzureLink {
+    pub org: String,
+    pub project: String,
+    pub repo: String,
+    pub id: u64,
+}
+
+/// `https://{host}/{owner}/{repo}/pull/{number}`, on github.com or a server.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct GitHubLink {
+    /// Lowercased, without a port's worth of anything else.
+    pub host: String,
+    pub owner: String,
+    pub repo: String,
+    pub number: u64,
+}
+
+/// One link, `https://{host}/{owner}/{repo}/pull/{number}`, and anything
+/// after the number (`/files`, `#discussion_r1`). Any host: which ones are
+/// GitHub is for the trackers to say.
+fn github_link(word: &str) -> Option<GitHubLink> {
+    let rest = word
+        .strip_prefix("https://")
+        .or_else(|| word.strip_prefix("http://"))?;
+    let rest = rest.split(['?', '#']).next()?;
+    let mut parts = rest.split('/');
+    let host = parts.next()?.to_ascii_lowercase();
+    let (owner, repo, pull, number) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+    let name = |s: &str| {
+        !s.is_empty()
+            && s != "."
+            && s != ".."
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    };
+    if host.is_empty() || pull != "pull" || !name(owner) || !name(repo) {
+        return None;
+    }
+    if number.is_empty() || number.len() > 12 || !number.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some(GitHubLink {
+        host,
+        owner: owner.to_string(),
+        repo: repo.to_string(),
+        number: number.parse().ok()?,
+    })
+}
+
+/// One link, `https://dev.azure.com/{org}/{project}/_git/{repo}/pullrequest/{n}`
+/// or the older `https://{org}.visualstudio.com/{project}/_git/...`.
+fn azure_link(word: &str) -> Option<AzureLink> {
+    let rest = word
+        .strip_prefix("https://")
+        .or_else(|| word.strip_prefix("http://"))?;
+    let rest = rest.split(['?', '#']).next()?;
+    let mut parts = rest.split('/');
+    let host = parts.next()?.to_ascii_lowercase();
+    let path: Vec<&str> = parts.collect();
+    let (org, path) = if host == "dev.azure.com" {
+        (path.first()?.to_string(), &path[1..])
+    } else {
+        let org = host.strip_suffix(".visualstudio.com")?;
+        (org.to_string(), &path[..])
+    };
+    let git = path.iter().position(|p| *p == "_git")?;
+    if git == 0 || !path.get(git + 2)?.eq_ignore_ascii_case("pullrequest") {
+        return None;
+    }
+    let id = path.get(git + 3)?;
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    Some(AzureLink {
+        org: decode(&org),
+        project: decode(path[git - 1]),
+        repo: decode(path.get(git + 1)?),
+        id: id.parse().ok()?,
+    })
+}
+
+/// `%20` back to a space, and the rest as written.
+fn decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |c: u8| (c as char).to_digit(16);
+        if b[i] == b'%'
+            && let (Some(h), Some(l)) = (
+                b.get(i + 1).and_then(|c| hex(*c)),
+                b.get(i + 2).and_then(|c| hex(*c)),
+            )
+        {
+            out.push((h * 16 + l) as u8);
+            i += 3;
+            continue;
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -326,5 +433,47 @@ mod tests {
         assert_eq!(trackers_of(resolve_all(&trackers, url)), ["shop", "web"]);
         assert!(resolve_all(&trackers, "https://example.com/x").is_empty());
         assert!(resolve_all(&trackers, "not a link").is_empty());
+    }
+
+    #[test]
+    fn pull_request_links_are_read_in_every_address_form() {
+        let azure = |url| azure_link(url).map(|l| (l.org, l.project, l.repo, l.id));
+        let github = |url| github_link(url).map(|l| (l.host, l.owner, l.repo, l.number));
+        let az = |o: &str, p: &str, r: &str, id| Some((o.into(), p.into(), r.into(), id));
+        let gh = |h: &str, o: &str, r: &str, n| Some((h.into(), o.into(), r.into(), n));
+        assert_eq!(
+            azure(
+                "https://dev.azure.com/contoso/My%20Project/_git/Web.Server/pullrequest/26056?_a=files"
+            ),
+            az("contoso", "My Project", "Web.Server", 26056)
+        );
+        assert_eq!(
+            azure("https://contoso.visualstudio.com/tools/_git/web/pullrequest/12#x"),
+            az("contoso", "tools", "web", 12)
+        );
+        assert_eq!(
+            azure("https://dev.azure.com/contoso/tools/_git/web/commit/abc"),
+            None
+        );
+        assert_eq!(
+            azure("https://dev.azure.com/contoso/_git/web/pullrequest/1"),
+            None,
+            "no project"
+        );
+        assert_eq!(
+            azure("https://dev.azure.com/contoso/p/_git/web/pullrequest/"),
+            None
+        );
+        assert_eq!(
+            github("https://github.com/o/r/pull/3/files"),
+            gh("github.com", "o", "r", 3)
+        );
+        assert_eq!(
+            github("https://GitHub.Example.com/team/api.server/pull/41#discussion_r9"),
+            gh("github.example.com", "team", "api.server", 41)
+        );
+        assert_eq!(github("https://github.com/o/r/issues/4"), None);
+        assert_eq!(github("https://github.com/o/r/pull/x"), None);
+        assert_eq!(github("https://github.com/../r/pull/1"), None);
     }
 }

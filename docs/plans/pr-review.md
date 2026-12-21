@@ -26,6 +26,12 @@ off here when it does.
 
 ## Phase 1: the review queue
 
+Taken out again on 2026-12-21. Being a reviewer on the forge is what counts
+now: a pull request you reviewed is waiting on you again once your review is
+dismissed, or once commits land after a comment or a request for changes (see
+[tickets.md](../tickets.md#a-review-you-gave)). The board's queue and picking
+are gone from the core, the desktop and the phone.
+
 - [x] A Jira tracker's review queue (`tracker::review`): the ready and picked
   searches, the links in comments then the description, read with the Azure
   DevOps tracker for the link's organisation (one active list per project) or

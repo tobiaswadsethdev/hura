@@ -68,9 +68,10 @@ and counts.</p>
 <a href="#filters">filters</a> a group each between the two. A ticket that is both
 assigned to you and created by you is in <strong>Assigned to me</strong>, because that is
 the half that asks something of you. Pull requests are in <strong>Waiting on me</strong>
-and <strong>Created by me</strong>, with <strong>Ready for review</strong> between them when a Jira
-tracker has a <a href="#a-review-queue">review queue</a>. A pull request you opened and
-assigned to yourself is in <strong>Created by me</strong>, because assigning yourself your
+and <strong>Created by me</strong>. <strong>Waiting on me</strong> has the ones a review is asked of you
+on, the ones you have reviewed that have moved on since (see
+<a href="#a-review-you-gave">A review you gave</a>), and the ones assigned to you. A pull
+request you opened and assigned to yourself is in <strong>Created by me</strong>, because assigning yourself your
 own pull request does not make it a review. Under them, <strong>Everyone else</strong> has
 the open pull requests that are neither yours nor waiting on you, where a
 tracker reads one repository, a GitHub server of its own or an Azure DevOps
@@ -102,10 +103,9 @@ it transposes two characters. The column's left edge drags, like the other two
 sidebars, between 240 and 520 pixels; it starts at 340.</p>
 <p><strong>On the phone</strong> the same lists are the <strong>Inbox</strong> tab, Tickets or Pull Requests
 at the top of it. Its pull requests are grouped as <strong>Waiting on my review</strong>,
-<strong>Ready for review</strong>, <strong>My pull requests</strong> and <strong>Everyone else</strong>, and a group
-with nothing in it is left out. A tap on a group's head folds it. A swipe on a
-ticket starts a worktree from it; on a pull request it offers <strong>Review</strong> and
-<strong>Work</strong>, or <strong>Pick</strong> for one in a review queue.</p>
+<strong>My pull requests</strong> and <strong>Everyone else</strong>, and a group with nothing in it is
+left out. A tap on a group's head folds it. A swipe on a ticket starts a
+worktree from it; on a pull request it offers <strong>Review</strong> and <strong>Work</strong>.</p>
 <h2 id="a-row">A row<a class="anchor" href="#a-row" aria-label="Link to this section">#</a></h2>
 <p>A row is two lines: the title and how long since it last changed (<code>3h</code>), and
 under them where it stands in words, with marks at the end in fixed places so
@@ -119,10 +119,9 @@ tooltip says who wrote the newest one), and on a GitHub or Azure DevOps ticket
 a mark that says it opens in the browser.</p>
 <p>A <strong>pull request</strong> is led by the picture of whoever opened it, with the pull
 request's mark on it, dimmed for a draft. Its second line is its number and
-where its reviews stand in one word: <strong>Review</strong> for a review asked of you,
-<strong>Assigned</strong> for the assignee field, <strong>To pick</strong> in a review queue, and
-otherwise <strong>Approved</strong>, <strong>Changes</strong> (changes asked for) or <strong>In review</strong>. The
-marks are a fork, the ticket that handed it out from a review queue, the
+where its reviews stand in one word: <strong>Review</strong> for one that waits on your
+review, <strong>Assigned</strong> for the assignee field, and otherwise <strong>Approved</strong>,
+<strong>Changes</strong> (changes asked for) or <strong>In review</strong>. The marks are a fork, the
 worktree on it, conflicts with its base, its checks (passed ✓, failing ✕ or
 still running ◌), and how many comments it has.</p>
 <p><strong>A row knows its worktree.</strong> A ticket a session was started from, or one whose
@@ -176,14 +175,30 @@ their initials where there is none.</p>
 <p>Every tracker is asked the same question, so that part of the sidebar means the
 same thing whichever tracker it reads. A tracker can leave out what you
 created (see <a href="#filters">Filters</a>); the table is what it asks otherwise.</p>
-<div class="table"><table><thead><tr><th>Tracker</th><th>Tickets</th><th>Pull requests</th></tr></thead><tbody><tr><td>Jira</td><td><code>(assignee = currentUser() OR reporter = currentUser()) AND statusCategory != Done</code>, from <code>/rest/api/3/search/jql</code>, after <code>/myself</code> to know which of them are assigned to you</td><td>none: Jira has none</td></tr><tr><td>Azure DevOps</td><td>WIQL for work items in the project assigned to <code>@Me</code> or created by <code>@Me</code> and not Closed, Done, Removed or Resolved, then the work items themselves</td><td>the project's active pull requests by creator and by reviewer, from <code>/_apis/git/pullrequests</code>, and the whole active list for everyone else's</td></tr><tr><td>GitHub</td><td><code>is:issue is:open</code> with <code>assignee:@me</code>, and with <code>author:@me</code></td><td><code>is:pr is:open</code> with <code>author:@me</code>, <code>review-requested:@me</code> and <code>assignee:@me</code>, and <code>is:pr is:open</code> alone for everyone else's</td></tr><tr><td>Fizzy</td><td><code>/my/identity</code> for who you are in each account, then each account's <code>/cards</code> with <code>assignee_ids[]</code> of you, and with <code>creator_ids[]</code> of you</td><td>none: Fizzy has none</td></tr></tbody></table></div>
-<p><strong>GitHub is one GraphQL request</strong> for all six searches, scoped to the
+<div class="table"><table><thead><tr><th>Tracker</th><th>Tickets</th><th>Pull requests</th></tr></thead><tbody><tr><td>Jira</td><td><code>(assignee = currentUser() OR reporter = currentUser()) AND statusCategory != Done</code>, from <code>/rest/api/3/search/jql</code>, after <code>/myself</code> to know which of them are assigned to you</td><td>none: Jira has none</td></tr><tr><td>Azure DevOps</td><td>WIQL for work items in the project assigned to <code>@Me</code> or created by <code>@Me</code> and not Closed, Done, Removed or Resolved, then the work items themselves</td><td>the project's active pull requests by creator and by reviewer, from <code>/_apis/git/pullrequests</code>, and the whole active list for everyone else's</td></tr><tr><td>GitHub</td><td><code>is:issue is:open</code> with <code>assignee:@me</code>, and with <code>author:@me</code></td><td><code>is:pr is:open</code> with <code>author:@me</code>, <code>review-requested:@me</code>, <code>reviewed-by:@me -author:@me</code> and <code>assignee:@me</code>, and <code>is:pr is:open</code> alone for everyone else's</td></tr><tr><td>Fizzy</td><td><code>/my/identity</code> for who you are in each account, then each account's <code>/cards</code> with <code>assignee_ids[]</code> of you, and with <code>creator_ids[]</code> of you</td><td>none: Fizzy has none</td></tr></tbody></table></div>
+<p><strong>GitHub is one GraphQL request</strong> for all seven searches, scoped to the
 tracker's repository when it names one, on github.com or the server the
 tracker names. GraphQL rather than REST because it is the only way to ask in
 one answer whether each pull request's checks pass and whether it is approved;
 over REST that is a request per pull request. <code>review-requested</code> counts a
 review asked of a team you are on. Everyone else's is asked for only with a
 repository or on a server of the tracker's own.</p>
+<h3 id="a-review-you-gave">A review you gave<a class="anchor" href="#a-review-you-gave" aria-label="Link to this section">#</a></h3>
+<p><strong>A pull request you have reviewed waits on you again once it has moved on.</strong>
+GitHub forgets a review request as soon as the review is given, and asks again
+only when somebody presses re-request, which most people do not; a team that
+hands reviews out on a Jira board asks nobody on the pull request at all. So
+the open pull requests you have reviewed and did not open are read as well,
+and one is in <strong>Waiting on me</strong> when your latest review on it:</p>
+<ul>
+<li>was <strong>dismissed</strong>, as a push does where a repository dismisses stale
+reviews;</li>
+<li><strong>commented</strong> or <strong>asked for changes</strong>, and commits have been pushed since
+the one you reviewed;</li>
+<li>is <strong>started and not submitted</strong>.</li>
+</ul>
+<p>One you approved stays out while the approval stands, since what is left is the
+author's; it is in <strong>Everyone else</strong> where the tracker reads everyone's.</p>
 <p><strong>Azure DevOps asks who the token belongs to first</strong>, from <code>connectionData</code>:
 the work items are sorted into assigned and created by it, and the pull
 requests are searched by it. A review <strong>waits on you until you vote</strong>. Once
@@ -240,34 +255,6 @@ filter matches is still in that filter. Pull requests you opened are not
 affected.</p>
 <p>Filters are kept with the tracker in the account, beside its token, as
 <code>jql_filters</code>.</p>
-<h2 id="a-review-queue">A review queue<a class="anchor" href="#a-review-queue" aria-label="Link to this section">#</a></h2>
-<p><strong>Some teams ask nobody on the pull request.</strong> It is opened with no reviewers,
-its link goes in a comment on its ticket, and the ticket moves to a status like
-<em>Ready for Review</em>. Whoever picks it moves the ticket on and puts themselves in
-a person field like <em>Responsible Reviewer</em>. The forge never hears who is
-reviewing, so its "waiting on you" finds nothing; the board is the queue.</p>
-<p>A Jira tracker can read that board: <strong>Pull requests handed out for review on
-the board</strong>, under the tracker on the <strong>Trackers</strong> page of the settings (and
-under the tracker on the phone). It asks for:</p>
-<div class="table"><table><tbody><tr><td><strong>Waiting in</strong></td><td>the status a ticket waits in for somebody to pick it; <code>Ready for Review</code> to start with</td></tr><tr><td><strong>Picked into</strong></td><td>the status it moves to once picked; <code>Review</code></td></tr><tr><td><strong>Reviewer field</strong></td><td>the person field that says who picked it, by its name; <code>Responsible Reviewer</code></td></tr><tr><td><strong>Only where (JQL)</strong></td><td>optional JQL that narrows both, such as <code>project = WEB</code></td></tr></tbody></table></div>
-<p>Two searches are made beside your tickets: <code>status = "&lt;waiting in&gt;"</code>, and
-<code>status = "&lt;picked into&gt;" AND "&lt;reviewer field&gt;" = currentUser()</code>, each with
-the scope added. A ticket's pull requests are the links to pull requests
-written on it, in its comments newest first and then its description. Jira's
-development panel is not read: the integration that fills it guesses from
-branch names and commit messages, and links the wrong pull requests to the
-wrong tickets often enough to be worse than nothing. Each link is read with
-your GitHub tracker for its host or your Azure DevOps tracker for its
-organisation, so the queue needs one of those as well. One that is no longer
-open is left out, and so are your own, which you cannot review.</p>
-<p>The ones waiting are <strong>Ready for review</strong>, saying <strong>To pick</strong>, with the
-ticket's mark on the row; the ones you picked are in <strong>Waiting on me</strong>.
-<strong>Pick</strong> on the row, <em>Pick It</em> in its menu, or a swipe on the phone does what
-the board has done by hand: you in the reviewer field, then the ticket moved.
-It is checked first, so a ticket somebody else has picked, or that is no
-longer waiting, is refused with who has it or where it is. Picking one that is
-already yours does nothing, and if Jira refuses the move, the field is put
-back as it was.</p>
 <h2 id="rest-here-mcp-there">REST here, MCP there<a class="anchor" href="#rest-here-mcp-there" aria-label="Link to this section">#</a></h2>
 <p>The agent may also have a Jira MCP server; this is not that, and the difference
 is deliberate. REST is for what the <em>interface</em> shows: a list, on a timer,
@@ -371,7 +358,7 @@ threads on lines and commits, newest first (or oldest; the order is a menu),
 filtered <strong>All</strong>, <strong>Unresolved</strong> or <strong>Mine</strong>. A resolved thread starts shut,
 showing its file, its line and who started it, since a long review is mostly
 settled threads. Beside it all is a column of the worktree on it, its
-reviewers, the review queue's ticket, and everybody taking part.</li>
+reviewers, and everybody taking part.</li>
 <li><strong>Commits</strong>: grouped by the day they were written. A commit's title opens
 its changes in Files Changed.</li>
 <li><strong>Checks</strong>: every check by name, grouped by how it came out, each with a
@@ -499,8 +486,6 @@ which is why Jira is asked who the token belongs to;</li>
 A ticket that is only there for a filter is also announced when it changes
 status or gets a comment, like your own;</li>
 <li>a pull request <strong>starts waiting on you</strong>: <code>Spoon-Knife #61 · review requested</code>;</li>
-<li>a pull request <strong>arrives in a review queue</strong>: <code>Spoon-Knife #62 · ready for review</code>. One you picked yourself is not news to you, and is not announced
-again as waiting on you;</li>
 <li>one of <strong>your</strong> pull requests' <strong>checks fail</strong>, or it is <strong>approved</strong>, or
 <strong>changes are asked for</strong>.</li>
 </ul>
@@ -612,9 +597,8 @@ computer nor the phone keeps one.</p>
 <p>A Jira API token acts as you, so it can do whatever your account can, and the
 window uses that to change tickets when you ask it to. On GitHub and Azure
 DevOps it writes only a comment, a reply, a resolved thread, a review or a
-merge, and only when you press the button; picking from a review queue changes
-the Jira ticket the same way. Nothing else changes anything: the timer only
-reads. Scope those tokens to what you use rather than reusing an
+merge, and only when you press the button. Nothing else changes anything: the
+timer only reads. Scope those tokens to what you use rather than reusing an
 administrative one: <em>Work Items (read)</em> and <em>Code (read)</em>, or <em>Code (read &amp;
 write)</em> to review and complete from here, and a GitHub token that can read
 issues and write pull requests (and contents, to merge) and nothing more.</p>
@@ -624,7 +608,7 @@ issues and write pull requests (and contents, to merge) and nothing more.</p>
     </main>
 
     <aside class="docs-toc" aria-label="On this page">
-      <p class="toc-title">On this page</p><ul><li class="toc-2"><a href="#a-row">A row</a></li><li class="toc-2"><a href="#what-is-asked">What is asked</a></li><li class="toc-2"><a href="#filters">Filters</a></li><li class="toc-2"><a href="#a-review-queue">A review queue</a></li><li class="toc-2"><a href="#rest-here-mcp-there">REST here, MCP there</a></li><li class="toc-2"><a href="#changing-a-ticket">Changing a ticket</a></li><li class="toc-2"><a href="#a-link-to-one">A link to one</a></li><li class="toc-2"><a href="#reading-and-reviewing-a-pull-request">Reading and reviewing a pull request</a></li><li class="toc-2"><a href="#a-review-by-an-agent">A review by an agent</a></li><li class="toc-2"><a href="#setting-one-up">Setting one up</a></li><li class="toc-2"><a href="#notifications">Notifications</a></li><li class="toc-2"><a href="#what-a-ticket-becomes">What a ticket becomes</a></li><li class="toc-2"><a href="#what-a-pull-request-becomes">What a pull request becomes</a></li><li class="toc-2"><a href="#what-it-costs">What it costs</a></li></ul>
+      <p class="toc-title">On this page</p><ul><li class="toc-2"><a href="#a-row">A row</a></li><li class="toc-2"><a href="#what-is-asked">What is asked</a></li><li class="toc-3"><a href="#a-review-you-gave">A review you gave</a></li><li class="toc-2"><a href="#filters">Filters</a></li><li class="toc-2"><a href="#rest-here-mcp-there">REST here, MCP there</a></li><li class="toc-2"><a href="#changing-a-ticket">Changing a ticket</a></li><li class="toc-2"><a href="#a-link-to-one">A link to one</a></li><li class="toc-2"><a href="#reading-and-reviewing-a-pull-request">Reading and reviewing a pull request</a></li><li class="toc-2"><a href="#a-review-by-an-agent">A review by an agent</a></li><li class="toc-2"><a href="#setting-one-up">Setting one up</a></li><li class="toc-2"><a href="#notifications">Notifications</a></li><li class="toc-2"><a href="#what-a-ticket-becomes">What a ticket becomes</a></li><li class="toc-2"><a href="#what-a-pull-request-becomes">What a pull request becomes</a></li><li class="toc-2"><a href="#what-it-costs">What it costs</a></li></ul>
     </aside>
   </div>
 
