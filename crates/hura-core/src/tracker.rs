@@ -49,7 +49,6 @@ mod pictures;
 mod pull;
 mod pulls;
 pub mod request;
-pub mod review;
 #[cfg(feature = "ureq")]
 pub mod ureq;
 pub use edit::{
@@ -71,7 +70,6 @@ pub use pull::{
     pull_resolve, pull_review, pull_vote,
 };
 pub use pulls::{Checks, PullRequest, Review};
-pub use review::review_pick;
 
 /// A tracker this knows how to read.
 // `TrackerKind` on the wire: `session::Kind` is already `Kind` in the one flat
@@ -168,42 +166,6 @@ pub struct Source {
     /// sidebar called something else -- a query that *replaced* the default
     /// one, on every kind -- and reading those back would bring them to life.
     pub jql_filters: Vec<JqlFilter>,
-    /// Jira only: pull requests waiting for review, as tickets in a status,
-    /// with the pull request linked in a comment. `None` reads none.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts", ts(optional))]
-    pub review: Option<ReviewQueue>,
-}
-
-/// How a team hands pull requests to reviewers through Jira, where nobody is
-/// asked on the pull request itself.
-///
-/// A ticket waits in one status with its pull request linked in a comment;
-/// whoever picks it moves it to the next and puts themselves in a person
-/// field. See [`review`] for how it is read and picked.
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ReviewQueue {
-    /// The status a ticket waits in for somebody to pick it.
-    pub ready: String,
-    /// The status it moves to once picked.
-    pub picked: String,
-    /// The person field that says who picked it, by its name.
-    pub reviewer: String,
-    /// JQL that narrows both, `project = WEB`, or empty for the whole site.
-    pub scope: String,
-}
-
-impl Default for ReviewQueue {
-    fn default() -> Self {
-        ReviewQueue {
-            ready: "Ready for Review".into(),
-            picked: "Review".into(),
-            reviewer: "Responsible Reviewer".into(),
-            scope: String::new(),
-        }
-    }
 }
 
 /// One named JQL query on a Jira tracker: a group of its own in the sidebar.
@@ -234,7 +196,6 @@ impl Default for Source {
             cloud_id: None,
             hide_created: false,
             jql_filters: Vec::new(),
-            review: None,
         }
     }
 }
@@ -277,16 +238,6 @@ impl Source {
                         .replace(['‘', '’'], "'"),
                 })
                 .collect(),
-            review: self.review.as_ref().map(|r| ReviewQueue {
-                ready: r.ready.trim().to_string(),
-                picked: r.picked.trim().to_string(),
-                reviewer: r.reviewer.trim().to_string(),
-                scope: r
-                    .scope
-                    .trim()
-                    .replace(['“', '”', '„'], "\"")
-                    .replace(['‘', '’'], "'"),
-            }),
         }
     }
 
@@ -305,24 +256,6 @@ impl Source {
                 self.name,
                 self.kind.label()
             ));
-        }
-        if let Some(r) = &self.review {
-            if self.kind != Kind::Jira {
-                return Some(format!(
-                    "`{}` is a {} tracker, and only a Jira tracker has a review queue",
-                    self.name,
-                    self.kind.label()
-                ));
-            }
-            for (what, value) in [
-                ("ready status", &r.ready),
-                ("picked status", &r.picked),
-                ("reviewer field", &r.reviewer),
-            ] {
-                if value.is_empty() {
-                    return Some(format!("`{}`'s review queue has no {what}", self.name));
-                }
-            }
         }
         for (i, f) in self.jql_filters.iter().enumerate() {
             if f.name.is_empty() {
@@ -489,14 +422,14 @@ pub struct Task {
 #[serde(rename_all = "kebab-case")]
 pub enum Relation {
     /// A ticket assigned to you. A pull request somebody asked you to
-    /// review, or assigned to you, that you did not open.
+    /// review, one you reviewed that waits on you again, or one assigned to
+    /// you, that you did not open.
     Assigned,
     /// A ticket you created that is not assigned to you, or a pull request
     /// you opened.
     Created,
     /// A ticket that is not yours, read because one of the tracker's JQL
-    /// filters matched it. A pull request waiting in a Jira review queue for
-    /// anybody to pick.
+    /// filters matched it.
     Matched,
     /// A pull request that is neither yours nor waiting on you, read because
     /// it is open where the tracker reads. Only ever in [`Inbox::others`].
@@ -782,15 +715,6 @@ pub fn inbox(trackers: &[Stored], branch_prefix: &str) -> Inbox {
                 .extend(read.into_iter().filter(|t| t.relation != Relation::Created));
         }
     }
-    review::read(trackers, &mut out);
-    // A review queue can bring one in as yours that was read as somebody
-    // else's.
-    let Inbox { pulls, others, .. } = &mut out;
-    others.retain(|o| {
-        !pulls
-            .iter()
-            .any(|p| p.tracker == o.tracker && p.repo == o.repo && p.id == o.id)
-    });
     out
 }
 
@@ -807,32 +731,23 @@ struct GitHubMine {
     warnings: Vec<String>,
 }
 
-macro_rules! github_pull_fragment {
-    () => {
-        r#"fragment pull on PullRequest {
-  number title url isDraft updatedAt headRefName baseRefName mergeable reviewDecision
-  isCrossRepository
-  author { login avatarUrl(size: 64) }
-  repository { nameWithOwner }
-  comments { totalCount }
-  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
-}"#
-    };
-}
-
 /// Every search a GitHub tracker makes, as one GraphQL request.
 ///
 /// GraphQL rather than `/issues` and `/search`, because it is the one way to
-/// ask five questions in a request, and the only one that says in the same
+/// ask every question in one request, and the only one that says in the same
 /// answer whether a pull request's checks pass and whether it is approved.
 /// REST would be a request per pull request for each of those.
 const GITHUB_QUERY: &str = concat!(
-    r#"query($assigned: String!, $created: String!, $mine: String!, $review: String!, $assignee: String!, $others: String!, $wide: Boolean!) {
+    r#"query($assigned: String!, $created: String!, $mine: String!, $review: String!, $reviewed: String!, $assignee: String!, $others: String!, $wide: Boolean!) {
   viewer { login }
   assigned: search(type: ISSUE, first: 50, query: $assigned) { nodes { ...issue } }
   created: search(type: ISSUE, first: 50, query: $created) { nodes { ...issue } }
   mine: search(type: ISSUE, first: 50, query: $mine) { nodes { ...pull } }
   review: search(type: ISSUE, first: 50, query: $review) { nodes { ...pull } }
+  reviewed: search(type: ISSUE, first: 50, query: $reviewed) { nodes { ...pull ... on PullRequest {
+    headRefOid
+    latestReviews(first: 50) { nodes { author { login } state commit { oid } } }
+  } } }
   assignee: search(type: ISSUE, first: 50, query: $assignee) { nodes { ...pull } }
   others: search(type: ISSUE, first: 50, query: $others) @include(if: $wide) { nodes { ...pull } }
 }
@@ -843,17 +758,23 @@ fragment issue on Issue {
   comments(last: 1) { totalCount nodes { author { login } } }
 }
 "#,
-    github_pull_fragment!()
+    r#"fragment pull on PullRequest {
+  number title url isDraft updatedAt headRefName baseRefName mergeable reviewDecision
+  isCrossRepository
+  author { login avatarUrl(size: 64) }
+  repository { nameWithOwner }
+  comments { totalCount }
+  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+}"#
 );
-
-/// What a pull request's row is read from ([`pulls::github`]): by the
-/// searches above, and by the review queue's lookups of linked ones.
-const GITHUB_PULL_FRAGMENT: &str = github_pull_fragment!();
 
 /// The searches, scoped to the tracker's repository when it names one.
 ///
 /// `review-requested` rather than `user-review-requested`, so a review asked
 /// of a team you are on counts: that is how most reviews are asked for.
+/// `reviewed`, the ones you have reviewed, are kept only where they wait on
+/// you again ([`pulls::waits_on_reviewer`]), because GitHub forgets the
+/// request once the review is given.
 ///
 /// Everybody's open pull requests (`others`) are asked for only where that
 /// has an edge: one repository, or a host of one's own (GitHub Enterprise
@@ -870,6 +791,7 @@ fn github_searches(repo: Option<&str>, own_host: bool) -> serde_json::Value {
         "created": scoped("is:issue author:@me"),
         "mine": scoped("is:pr author:@me"),
         "review": scoped("is:pr review-requested:@me"),
+        "reviewed": scoped("is:pr reviewed-by:@me -author:@me"),
         "assignee": scoped("is:pr assignee:@me"),
         "others": scoped("is:pr"),
         "wide": repo.is_some() || own_host,
@@ -952,9 +874,15 @@ fn parse_github(
     for (alias, relation, review) in [
         ("mine", Relation::Created, false),
         ("review", Relation::Assigned, true),
+        ("reviewed", Relation::Assigned, true),
         ("assignee", Relation::Assigned, false),
     ] {
         for node in nodes(alias) {
+            // One you have reviewed only while it waits on you again; the
+            // rest are everybody else's, below.
+            if alias == "reviewed" && !pulls::waits_on_reviewer(&node, &me) {
+                continue;
+            }
             let Some(pull) = pulls::github(&node, source, relation, review) else {
                 continue;
             };
@@ -2070,11 +1998,30 @@ mod tests {
             "headRefName": "sam/cache", "baseRefName": "main", "repository": { "nameWithOwner": "o/r" } },
           {}
         ] },
+        "reviewed": { "nodes": [
+          { "number": 52, "title": "Retry the webhook", "url": "https://github.com/o/r/pull/52",
+            "headRefName": "sam/retry", "baseRefName": "main", "repository": { "nameWithOwner": "o/r" },
+            "headRefOid": "c2",
+            "latestReviews": { "nodes": [
+              { "author": { "login": "me" }, "state": "DISMISSED", "commit": { "oid": "c1" } }
+            ] } },
+          { "number": 53, "title": "Rename the job", "url": "https://github.com/o/r/pull/53",
+            "headRefName": "alex/rename", "baseRefName": "main", "repository": { "nameWithOwner": "o/r" },
+            "headRefOid": "d1",
+            "latestReviews": { "nodes": [
+              { "author": { "login": "me" }, "state": "APPROVED", "commit": { "oid": "d1" } }
+            ] } }
+        ] },
         "assignee": { "nodes": [
           { "number": 46, "title": "Bump the lockfile", "url": "https://github.com/o/r/pull/46",
             "headRefName": "me/bump", "baseRefName": "main", "repository": { "nameWithOwner": "o/r" } }
         ] },
         "others": { "nodes": [
+          { "number": 52, "title": "Retry the webhook", "url": "https://github.com/o/r/pull/52",
+            "headRefName": "sam/retry", "baseRefName": "main", "repository": { "nameWithOwner": "o/r" } },
+          { "number": 53, "title": "Rename the job", "url": "https://github.com/o/r/pull/53",
+            "author": { "login": "alex" },
+            "headRefName": "alex/rename", "baseRefName": "main", "repository": { "nameWithOwner": "o/r" } },
           { "number": 50, "title": "Cache the dashboard", "url": "https://github.com/o/r/pull/50",
             "headRefName": "sam/cache", "baseRefName": "main", "repository": { "nameWithOwner": "o/r" } },
           { "number": 51, "title": "Fix the footer", "url": "https://github.com/o/r/pull/51",
@@ -2099,7 +2046,14 @@ mod tests {
             .iter()
             .map(|p| (p.id.as_str(), p.relation, p.author.as_str()))
             .collect();
-        assert_eq!(others, [("51", Relation::Other, "alex")]);
+        // #53 too: you reviewed it, and your approval stands.
+        assert_eq!(
+            others,
+            [
+                ("53", Relation::Other, "alex"),
+                ("51", Relation::Other, "alex")
+            ]
+        );
     }
 
     #[test]
@@ -2135,7 +2089,9 @@ mod tests {
         assert!(!mine.tasks[1].last_comment_mine);
 
         // #46 is yours even though you assigned it to yourself; #50 waits on
-        // your review; the empty node is one the token could not see.
+        // your review; the empty node is one the token could not see. #52
+        // waits on you again with nobody asking, your review dismissed; #53,
+        // which you approved, is the author's.
         let pulls: Vec<(&str, Relation, bool)> = mine
             .pulls
             .iter()
@@ -2145,7 +2101,8 @@ mod tests {
             pulls,
             [
                 ("#46", Relation::Created, false),
-                ("#50", Relation::Assigned, true)
+                ("#50", Relation::Assigned, true),
+                ("#52", Relation::Assigned, true)
             ]
         );
         assert!(mine.warnings.is_empty());
@@ -2182,8 +2139,12 @@ mod tests {
             "is:pr review-requested:@me is:open archived:false sort:updated-desc"
         );
         let one = github_searches(Some("o/r"), false);
+        assert_eq!(
+            all["reviewed"],
+            "is:pr reviewed-by:@me -author:@me is:open archived:false sort:updated-desc"
+        );
         for alias in [
-            "assigned", "created", "mine", "review", "assignee", "others",
+            "assigned", "created", "mine", "review", "reviewed", "assignee", "others",
         ] {
             let q = one[alias].as_str().unwrap();
             assert!(q.ends_with(" repo:o/r"), "{alias}: {q}");

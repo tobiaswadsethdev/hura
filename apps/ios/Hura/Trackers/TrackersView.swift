@@ -274,7 +274,6 @@ private struct TrackerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showCreated: Bool
     @State private var filters: [JqlFilter]
-    @State private var review: ReviewQueue?
     @State private var token = ""
     @State private var busy = false
     @State private var error: String?
@@ -283,20 +282,12 @@ private struct TrackerSheet: View {
         self.tracker = tracker
         _showCreated = State(initialValue: !tracker.source.hideCreated)
         _filters = State(initialValue: tracker.source.jqlFilters)
-        _review = State(initialValue: tracker.source.review)
     }
 
     private var name: String { tracker.source.name }
     private var trimmedToken: String { token.trimmingCharacters(in: .whitespaces) }
     private var edited: Bool {
-        showCreated == tracker.source.hideCreated || filters != tracker.source.jqlFilters || review != tracker.source.review
-    }
-    private var reviewOn: Binding<Bool> {
-        Binding(get: { review != nil }, set: { review = $0 ? ReviewQueue() : nil })
-    }
-    /// One of the queue's fields, while it is on.
-    private func queue(_ field: WritableKeyPath<ReviewQueue, String>) -> Binding<String> {
-        Binding(get: { review?[keyPath: field] ?? "" }, set: { review?[keyPath: field] = $0 })
+        showCreated == tracker.source.hideCreated || filters != tracker.source.jqlFilters
     }
 
     var body: some View {
@@ -325,23 +316,6 @@ private struct TrackerSheet: View {
                         Text("Filters")
                     } footer: {
                         Text("Each is a section of its own in the inbox. The JQL is sent as written, so add statusCategory != Done if done tickets should stay out.")
-                    }
-                    Section {
-                        Toggle("Reviews Handed Out on the Board", isOn: reviewOn)
-                        if review != nil {
-                            LabeledContent("Waiting in") { TextField("Status", text: queue(\.ready)).multilineTextAlignment(.trailing) }
-                            LabeledContent("Picked into") { TextField("Status", text: queue(\.picked)).multilineTextAlignment(.trailing) }
-                            LabeledContent("Reviewer field") { TextField("Field", text: queue(\.reviewer)).multilineTextAlignment(.trailing) }
-                            TextField("Only where (JQL)", text: queue(\.scope), axis: .vertical)
-                                .font(.callout.monospaced())
-                                .lineLimit(1...3)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                        }
-                    } header: {
-                        Text("Review queue")
-                    } footer: {
-                        Text("Pull requests linked in the comments of tickets waiting for review show up under Pull Requests. Picking one moves its ticket and makes you its reviewer.")
                     }
                 }
                 if let who = tracker.connected {
@@ -384,7 +358,6 @@ private struct TrackerSheet: View {
         var source = tracker.source
         source.hideCreated = !showCreated
         source.jqlFilters = filters
-        source.review = review
         busy = true
         error = nil
         Task {

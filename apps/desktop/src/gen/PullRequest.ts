@@ -2,7 +2,6 @@
 import type { PullChecks } from "./PullChecks";
 import type { PullReview } from "./PullReview";
 import type { Relation } from "./Relation";
-import type { Ticket } from "./Ticket";
 import type { TrackerKind } from "./TrackerKind";
 
 /**
@@ -35,8 +34,8 @@ repo: string,
  */
 repo_url: string, relation: Relation, 
 /**
- * Why one that is assigned is: a review asked of you, rather than the
- * assignee field.
+ * Why one that is assigned is: a review asked of you, or one you gave
+ * that it waits on again, rather than the assignee field.
  */
 review_requested: boolean, 
 /**
@@ -85,9 +84,4 @@ comments: number | null,
  * When it last changed; on Azure DevOps, which does not say, when it was
  * opened.
  */
-updated: string | null, 
-/**
- * The Jira ticket that hands it to a reviewer, for one read through a
- * tracker's review queue (see [`super::review`]).
- */
-ticket?: Ticket, };
+updated: string | null, };

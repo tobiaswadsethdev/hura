@@ -878,10 +878,18 @@ export default function App() {
   const notifyTickets = useRef(prefs.notifyTickets);
   notifyTickets.current = prefs.notifyTickets;
   // One read at a time: a refresh pressed while the timer's read is out would
-  // otherwise be two answers racing to be the one shown.
+  // otherwise be two answers racing to be the one shown. One asked for while
+  // a read is out is made when that read is back, not dropped: the read out
+  // began before whatever asked (a tracker saved in the settings, say), so
+  // its answer can be from before it, and the next timer is minutes away.
   const inFlight = useRef(false);
+  const again = useRef(false);
+  const latestRead = useRef<() => void>(() => {});
   const readInbox = useCallback(() => {
-    if (inFlight.current) return;
+    if (inFlight.current) {
+      again.current = true;
+      return;
+    }
     inFlight.current = true;
     setInboxReading(true);
     api
@@ -896,8 +904,13 @@ export default function App() {
       .finally(() => {
         inFlight.current = false;
         setInboxReading(false);
+        if (again.current) {
+          again.current = false;
+          latestRead.current();
+        }
       });
   }, [server]);
+  latestRead.current = readInbox;
   // A link to a ticket or a pull request the trackers read opens here, beside
   // the sidebar, rather than in the browser (see `open.ts`). Its row when the
   // sidebar has one, so the row is marked; otherwise read first, so one the
@@ -1657,7 +1670,7 @@ export default function App() {
               pulls={{
                 count: inbox?.pulls.length ?? 0,
                 // Waiting on you: yours to review, or to pick for review.
-                hot: inbox?.pulls.filter((p) => p.relation === "assigned" || p.relation === "matched").length ?? 0,
+                hot: inbox?.pulls.filter((p) => p.relation === "assigned").length ?? 0,
                 on: inboxOpen && prefs.inboxView === "pulls",
                 onClick: () => showInbox("pulls"),
               }}
@@ -2192,11 +2205,6 @@ export default function App() {
           onShowPull={showPull}
           onStart={startFrom}
           onStartPull={startFromPull}
-          onPick={async (pull) => {
-            if (!pull.ticket) return;
-            await api.reviewPick(pull.ticket.tracker, pull.ticket.key);
-            readInbox();
-          }}
         />
         </>
         )}

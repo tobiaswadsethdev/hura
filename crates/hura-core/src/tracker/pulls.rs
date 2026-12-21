@@ -36,8 +36,8 @@ pub struct PullRequest {
     /// URL is compared with to say that the two are the same repository.
     pub repo_url: String,
     pub relation: Relation,
-    /// Why one that is assigned is: a review asked of you, rather than the
-    /// assignee field.
+    /// Why one that is assigned is: a review asked of you, or one you gave
+    /// that it waits on again, rather than the assignee field.
     pub review_requested: bool,
     /// Who opened it, as the forge shows them.
     pub author: String,
@@ -70,11 +70,6 @@ pub struct PullRequest {
     /// When it last changed; on Azure DevOps, which does not say, when it was
     /// opened.
     pub updated: Option<String>,
-    /// The Jira ticket that hands it to a reviewer, for one read through a
-    /// tracker's review queue (see [`super::review`]).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts", ts(optional))]
-    pub ticket: Option<super::Ticket>,
 }
 
 /// A pull request's checks, rolled into one.
@@ -172,8 +167,47 @@ pub(super) fn github(
             .and_then(Value::as_u64)
             .map(|c| c as u32),
         updated: Some(string(p, "updatedAt")).filter(|s| !s.is_empty()),
-        ticket: None,
     })
+}
+
+/// Whether a pull request you have reviewed waits on you again, from its
+/// `latestReviews` and `headRefOid`.
+///
+/// GitHub drops the request for a review once the review is given, and asks
+/// again only when somebody presses re-request, which most authors do not;
+/// on a board that hands reviews out, nobody is requested at all. So being a
+/// reviewer is what counts: it waits on you when your review was dismissed
+/// (as a push does where stale reviews are dismissed), when you commented or
+/// asked for changes and commits have come since the one you reviewed, or
+/// when you have a review started and not sent. An approval that stands does
+/// not: what is left is the author's.
+pub(super) fn waits_on_reviewer(p: &Value, me: &str) -> bool {
+    if me.is_empty() {
+        return false;
+    }
+    let Some(review) = p
+        .get("latestReviews")
+        .and_then(|r| r.get("nodes"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|r| {
+            r.get("author")
+                .is_some_and(|a| string(a, "login").eq_ignore_ascii_case(me))
+        })
+    else {
+        return false;
+    };
+    let head = string(p, "headRefOid");
+    let reviewed = review
+        .get("commit")
+        .map(|c| string(c, "oid"))
+        .unwrap_or_default();
+    match string(review, "state").as_str() {
+        "DISMISSED" | "PENDING" => true,
+        "COMMENTED" | "CHANGES_REQUESTED" => !head.is_empty() && head != reviewed,
+        _ => false,
+    }
 }
 
 // ---------------------------------------------------------- Azure DevOps
@@ -385,7 +419,6 @@ pub(super) fn azure_pull(p: &Value, source: &Source, relation: Relation) -> Opti
         review,
         comments: None,
         updated: Some(string(p, "creationDate")).filter(|s| !s.is_empty()),
-        ticket: None,
     })
 }
 
@@ -484,6 +517,44 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    /// A node from the `reviewed` search: the head, and each reviewer's
+    /// latest review with the commit it was given on.
+    fn reviewed(head: &str, reviews: &[(&str, &str, &str)]) -> Value {
+        serde_json::json!({
+            "headRefOid": head,
+            "latestReviews": { "nodes": reviews.iter().map(|(who, state, on)| serde_json::json!({
+                "author": { "login": who }, "state": state, "commit": { "oid": on }
+            })).collect::<Vec<_>>() }
+        })
+    }
+
+    #[test]
+    fn a_pull_request_you_reviewed_waits_on_you_again_once_it_has_moved() {
+        let waits = |head, reviews| waits_on_reviewer(&reviewed(head, reviews), "me");
+        // Dismissed, as a push does where stale reviews are dismissed.
+        assert!(waits("b", &[("me", "DISMISSED", "a")]));
+        // Changes asked for, or a comment, and commits since.
+        assert!(waits("b", &[("me", "CHANGES_REQUESTED", "a")]));
+        assert!(waits(
+            "b",
+            &[("sam", "APPROVED", "b"), ("Me", "COMMENTED", "a")]
+        ));
+        // Started and not sent.
+        assert!(waits("a", &[("me", "PENDING", "a")]));
+
+        // Nothing new since: the author's move.
+        assert!(!waits("a", &[("me", "CHANGES_REQUESTED", "a")]));
+        assert!(!waits("a", &[("me", "COMMENTED", "a")]));
+        // An approval stands, pushed onto or not.
+        assert!(!waits("b", &[("me", "APPROVED", "a")]));
+        // Somebody else's review is not yours.
+        assert!(!waits("b", &[("sam", "DISMISSED", "a")]));
+        assert!(!waits_on_reviewer(
+            &reviewed("b", &[("", "DISMISSED", "a")]),
+            ""
+        ));
     }
 
     /// The pull request list's shape, trimmed to what is read. `status` and

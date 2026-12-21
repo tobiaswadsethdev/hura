@@ -15,8 +15,9 @@
 // you, so that part means the same thing whichever tracker it reads.
 //
 // **Two views, two groups each.** Tickets assigned to you and tickets you
-// created; pull requests waiting on you (a review asked of you, or assigned
-// to you) and pull requests you opened. A row in both groups is in the first,
+// created; pull requests waiting on you (a review asked of you, one you
+// reviewed that has moved on since, or assigned to you) and pull requests
+// you opened. A row in both groups is in the first,
 // because that is the half that asks something of you. Under yours,
 // everybody else's open pull requests, where a tracker reads a repository, a
 // GitHub host of its own or an Azure DevOps project: not counted in the tab,
@@ -34,9 +35,8 @@
 // starts in a project that is a clone of its repository, on its own branch,
 // either to work on it or to review it.
 
-import { Fragment, useMemo, useRef, useState } from "react";
+import { Fragment, useMemo, useRef } from "react";
 
-import { messageOf } from "./api";
 import { Avatar, PeopleFrom } from "./Avatar";
 import { useButtonMenu, useContextMenu, copy, type MenuItem } from "./ContextMenu";
 import { Empty } from "./Empty";
@@ -84,13 +84,11 @@ import { type Stacked, stackOrder, stacks } from "./stacks";
 import { statusOf } from "./Tree";
 import { ago } from "./Ticket";
 
-/// Pull requests' groups: waiting on you, then what a Jira review queue holds
-/// for anybody to pick (when a tracker has one), then yours, then everybody
-/// else's (when a tracker read any).
-function pullGroups(queue: boolean, others: boolean): { key: string; relation: Relation; label: string }[] {
+/// Pull requests' groups: waiting on you, then yours, then everybody else's
+/// (when a tracker read any).
+function pullGroups(others: boolean): { key: string; relation: Relation; label: string }[] {
   return [
     { key: "assigned", relation: "assigned", label: "Waiting on me" },
-    ...(queue ? [{ key: "queue", relation: "matched" as Relation, label: "Ready for review" }] : []),
     { key: "created", relation: "created", label: "Created by me" },
     ...(others ? [{ key: "others", relation: "other" as Relation, label: "Everyone else" }] : []),
   ];
@@ -151,7 +149,6 @@ export function InboxBar({
   onShowPull,
   onStart,
   onStartPull,
-  onPick,
 }: {
   /// How wide, in pixels. From the window's own preferences and written by
   /// the handle on the column's left edge.
@@ -196,8 +193,6 @@ export function InboxBar({
   onShowPull: (pull: Pull) => void;
   onStart: (project: Project, task: Task) => void;
   onStartPull: (project: Project, pull: Pull, mode: PullStart) => void;
-  /// Pick one waiting in a review queue, by its ticket. Rejects with why.
-  onPick: (pull: Pull) => Promise<void>;
 }) {
   const tasks = useMemo(() => sortTickets(inbox?.tasks ?? [], ticketSort), [inbox, ticketSort]);
   const pulls = useMemo(() => sortPulls(inbox?.pulls ?? [], pullSort), [inbox, pullSort]);
@@ -218,8 +213,6 @@ export function InboxBar({
   // empty.
   const forges =
     trackers?.some((t) => t.source.kind === "git-hub" || t.source.kind === "azure-dev-ops") ?? false;
-  const queue =
-    (trackers?.some((t) => t.source.review) ?? false) || pulls.some((p) => p.relation === "matched");
   const isShut = (key: string) => shut.includes(key);
   const toggle = (key: string) =>
     onShut(isShut(key) ? shut.filter((k) => k !== key) : [...shut, key]);
@@ -369,7 +362,7 @@ export function InboxBar({
             </button>
           </p>
         ) : (
-          pullGroups(queue, others.length > 0).map((g) => {
+          pullGroups(others.length > 0).map((g) => {
             const key = `pulls:${g.key}`;
             const rows = g.relation === "other" ? others : pulls.filter((p) => p.relation === g.relation);
             return (
@@ -393,7 +386,6 @@ export function InboxBar({
                     onSelect={onSelect}
                     onShow={onShowPull}
                     onStart={onStartPull}
-                    onPick={onPick}
                   />
                 ))}
               </Group>
@@ -588,7 +580,6 @@ function PullRow({
   onSelect,
   onShow,
   onStart,
-  onPick,
 }: {
   pull: Pull;
   /// How far under the pull request it is stacked on it is drawn, when that
@@ -602,22 +593,9 @@ function PullRow({
   onSelect: (session: string) => void;
   onShow: (pull: Pull) => void;
   onStart: (project: Project, pull: Pull, mode: PullStart) => void;
-  onPick: (pull: Pull) => Promise<void>;
 }) {
   const menu = useContextMenu();
   const startMenu = useButtonMenu();
-  const ticket = pull.ticket;
-  // Waiting in a review queue for anybody: picking it is the first thing.
-  const pickable = pull.relation === "matched" && ticket !== undefined;
-  const [picking, setPicking] = useState(false);
-  const [refused, setRefused] = useState<string | null>(null);
-  const pick = () => {
-    setPicking(true);
-    setRefused(null);
-    onPick(pull)
-      .catch((e: unknown) => setRefused(messageOf(e)))
-      .finally(() => setPicking(false));
-  };
   // Two ways in each project: work on it, or review it.
   const starts: MenuItem[] = pull.fork
     ? []
@@ -640,11 +618,7 @@ function PullRow({
       ]);
   const menuProps = menu(() => [
     { label: "Open", run: () => onShow(pull) },
-    ...(pickable ? [{ label: `Pick It (${ticket.key})`, icon: Review, run: pick }] : []),
     { label: "Open in the Browser", icon: Elsewhere, run: () => openExternal(pull.url) },
-    ...(ticket
-      ? [{ label: `Open ${ticket.key} in the Browser`, icon: Elsewhere, run: () => openExternal(ticket.url) }]
-      : []),
     ...(session ? [{ label: `Go to ${session.title ?? session.name}`, run: () => onSelect(session.name) }] : []),
     ...(starts.length > 0 && !session ? (["separator", ...starts] as MenuItem[]) : []),
     "separator",
@@ -729,20 +703,14 @@ function PullRow({
         />
         {/* The rest as marks against the right edge, in the same order on
             every row, in their colours and named by their tooltips: the
-            worktree on it (or, under the pointer, starting one), a fork and
-            the ticket that handed it out, conflicts, the checks, the
-            comments. */}
+            worktree on it (or, under the pointer, starting one), a fork,
+            conflicts, the checks, the comments. */}
         <span className="inbox-marks pull">
           <span className="inbox-slot extra">
             {pull.fork && (
               <span title="Opened from a fork">
                 <Fork aria-label="Fork" />
               </span>
-            )}
-            {ticket && (
-              <button className="inbox-mark-button" title={`${ticket.key} in the browser`} onClick={() => openExternal(ticket.url)}>
-                <Tracker aria-label={ticket.key} />
-              </button>
             )}
           </span>
           <span className="inbox-slot work">
@@ -780,18 +748,7 @@ function PullRow({
             )}
           </span>
         </span>
-        {pickable && (
-          <button
-            className="quiet inbox-pick"
-            disabled={picking}
-            title={`Make ${ticket.key} yours to review: you as its reviewer, and the ticket moved on`}
-            onClick={pick}
-          >
-            {picking ? "Picking…" : "Pick"}
-          </button>
-        )}
       </div>
-      {refused && <p className="inbox-refused">{refused}</p>}
     </li>
   );
 }
@@ -849,10 +806,9 @@ export function ChecksMark({ checks }: { checks: Pull["checks"] }) {
 /// beside the marks' columns, and the whole of it in the tooltip: what you are waiting on, in amber; changes
 /// asked for, in red; approved, in green; under way, in the plain grey.
 export function reviewOf(pull: Pull): { word: string; said: string; tone: string } | null {
-  if (pull.relation === "matched") return { word: "To pick", said: "Ready to be picked for review", tone: "is-attention" };
   if (pull.relation === "assigned")
     return pull.review_requested
-      ? { word: "Review", said: "Your review is requested", tone: "is-attention" }
+      ? { word: "Review", said: "Waiting on your review", tone: "is-attention" }
       : { word: "Assigned", said: "Assigned to you", tone: "is-attention" };
   switch (pull.review) {
     case "approved":

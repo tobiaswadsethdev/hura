@@ -1523,12 +1523,6 @@ fn transition(tracker: String, key: String, id: String) -> Result<(), Failed> {
     on_tracker("transition", &tracker, json!({ "key": key, "id": id }))
 }
 
-/// Pick a ticket's review from a Jira tracker's review queue.
-#[tauri::command(async)]
-fn review_pick(tracker: String, key: String) -> Result<(), Failed> {
-    on_tracker("review_pick", &tracker, json!({ "key": key }))
-}
-
 #[tauri::command(async)]
 fn add_comment(tracker: String, key: String, markdown: String) -> Result<(), Failed> {
     on_tracker(
@@ -2404,7 +2398,6 @@ fn main() {
             save_ticket,
             transitions,
             transition,
-            review_pick,
             add_comment,
             edit_comment,
             delete_comment,
