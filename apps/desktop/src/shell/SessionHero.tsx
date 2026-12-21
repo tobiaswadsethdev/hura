@@ -1,9 +1,10 @@
 // A worktree's head, in the page's shape: what a pull request's and a ticket's
 // pages open with (`Pull.tsx`, `Ticket.tsx`), so a session reads as one more
 // page rather than a different kind of thing. Its title in the titles' serif,
-// its slug beside it when the title is not the slug, and under them where it
-// stands as a pill, its branch and what it grew from, the diff, the model, and
-// where it runs. Its pull request and ticket, when it has them, at the end.
+// and under it where it stands as a pill, its branch and what it grew from, the
+// diff, and where it runs. Its pull request and ticket, when it has them, at
+// the end. The session's name and its model are in the facts pane, not here:
+// the name is the server's handle for it, and the model is the same in most.
 // See docs/plans/grove.md, phase 2.
 
 import type { Poll } from "../gen/Poll";
@@ -12,7 +13,6 @@ import type { Session } from "../gen/Session";
 import { NoSandbox, PullRequest, Sandbox, StatusWorking, Tracker } from "../icons";
 import { pullName } from "../inboxNotify";
 import { BranchChip, DiffStat } from "../Page";
-import { modelName } from "../panes/Chat";
 import { statusOf } from "../Tree";
 
 export function SessionHero({
@@ -29,13 +29,12 @@ export function SessionHero({
   const title = session.title ?? session.name;
   const branch = poll?.branch ?? session.work_branch;
   const status = statusOf(session.state, poll?.status?.detail ?? null);
-  const model = poll?.usage?.model ?? session.model;
   const stat = poll?.stat;
   return (
     <div className="page-hero session-hero">
       <div className="page-title-row">
         <h1 className="page-title">
-          {title} {session.title && session.title !== session.name && <span className="page-title-key">{session.name}</span>}
+          {title}
         </h1>
       </div>
       <div className="page-meta">
@@ -58,7 +57,6 @@ export function SessionHero({
           </span>
         )}
         {stat && (stat.added > 0 || stat.removed > 0) && <DiffStat additions={stat.added} deletions={stat.removed} />}
-        {model && <span className="hint">{modelName(model)}</span>}
         {session.backend === "sandbox" ? (
           <span className="detail-chip" title="Runs in a sandbox, under its policy">
             <Sandbox aria-hidden />
