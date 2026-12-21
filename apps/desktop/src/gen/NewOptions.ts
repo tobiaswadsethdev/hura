@@ -67,9 +67,10 @@ worktrees: boolean,
 models: Array<ModelChoice>, 
 /**
  * The models each signed-in account offers, by the credential it is
- * (`claude:work`): Claude Code's own list for it, which can have models
- * [`Self::models`] does not, like one only some accounts have. A session
- * on an account not in here, or on none, is offered [`Self::models`].
+ * (`claude:work`, `codex:personal`): its agent's own list for it, which
+ * can have models [`Self::models`] or [`Self::codex_models`] does not,
+ * like one only some accounts have. A session on an account not in here,
+ * or on none, is offered those.
  */
 account_models: Record<string, Array<ModelChoice>>, 
 /**
@@ -85,7 +86,9 @@ task_files: boolean,
 agents: Array<string>, 
 /**
  * The models a Codex session can be started on, as the server's own
- * `codex` lists them. Empty until it has been asked, or with no `codex`
- * on the server, which leaves a form offering Codex's default alone.
+ * `codex` lists them signed out: what a form offers for an account no
+ * chat has yet said its own for (see [`Self::account_models`]). Empty
+ * until it has been asked, or with no `codex` on the server, which leaves
+ * a form offering Codex's default alone.
  */
 codex_models: Array<ModelChoice>, };
