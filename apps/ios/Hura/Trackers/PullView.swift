@@ -182,6 +182,17 @@ struct PullView: View {
     @State private var told: String?
 
     private var stored: StoredTracker? { trackers.tracker(named: pull.tracker) }
+    /// The stack it is in, from the bottom up as the inbox draws it, when it
+    /// is in one: see HuraKit's `Stacks`.
+    private var stackRows: [StackRow]? {
+        guard let inbox = trackers.inbox else { return nil }
+        let all = inbox.pulls + inbox.others
+        return Stacks.around(pull, all, Stacks.of(all))
+    }
+    /// The open pull request it is opened onto, which merges first.
+    private func stackedOn(_ d: PullDetail) -> PullRequestSummary? {
+        stackRows?.first { $0.pull.branch == d.base && $0.pull.stackID != pull.stackID }?.pull
+    }
     private var detail: PullDetail? { store.detail }
     private var busy: String? { store.busy }
 
@@ -190,6 +201,7 @@ struct PullView: View {
             CanvasForm {
                 header(d)
                 about(d)
+                stack(d)
                 changes(d)
                 status(d)
                 conversation(d)
@@ -378,6 +390,43 @@ struct PullView: View {
             }
             .padding(.vertical, 4)
             ForEach(d.warnings, id: \.self) { Label($0, glyph: .warning).font(.footnote).foregroundStyle(Color.warn) }
+        }
+    }
+
+    // MARK: Its stack
+
+    /// Every pull request in its stack, the bottom first, as the inbox sets
+    /// them in, with this one marked and the others a tap away.
+    @ViewBuilder
+    private func stack(_ d: PullDetail) -> some View {
+        if let rows = stackRows {
+            Section {
+                ForEach(rows) { row in
+                    let here = row.pull.stackID == pull.stackID
+                    let line = HStack(spacing: 10) {
+                        Image(glyph: .pullRequest)
+                            .foregroundStyle(row.pull.draft ? Color.dim : here ? Color.ink : Color.ok)
+                        Text(row.pull.key).font(.callout.monospacedDigit()).foregroundStyle(.dim)
+                        Text(row.pull.title)
+                            .font(.callout.weight(here ? .semibold : .regular))
+                            .foregroundStyle(.ink)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.leading, CGFloat(min(row.depth, 3)) * 18)
+                    if here {
+                        line
+                            .accessibilityAddTraits(.isSelected)
+                            .accessibilityHint("This one")
+                    } else {
+                        NavigationLink(value: row.pull) { line }
+                    }
+                }
+            } header: {
+                Text("Stack of \(rows.count)")
+            } footer: {
+                Text("In the order they merge, top to bottom.")
+            }
         }
     }
 
@@ -581,7 +630,7 @@ struct PullView: View {
                 : (.passing, Color.ok, "Ready to merge",
                    d.checks.contains { $0.state == "failing" } ? "Only optional checks are failing." : "Its checks and reviews let it merge."))
         StatusSummary(glyph: glyph, color: color, title: title, detail: nil, open: nil, busy: busy == "merge",
-                      subtitle: said)
+                      subtitle: stackSaid(d).map { "\(said) \($0)" } ?? said)
         if d.state == "open", !d.draft, let first = m.methods.first {
             HStack(spacing: 10) {
                 Button { confirming = first } label: {
@@ -609,6 +658,16 @@ struct PullView: View {
                     .disabled(busy != nil)
             }
         }
+    }
+
+    /// What it is stacked on, when that one is still open: merging a
+    /// stacked one first puts it into that one's branch, which is the forge's
+    /// doing and rarely what was meant.
+    private func stackSaid(_ d: PullDetail) -> String? {
+        guard d.state == "open", let on = stackedOn(d) else { return nil }
+        let root = stackRows?.first?.pull.base
+        let not = root.map { $0 != on.branch ? ", not \($0)" : "" } ?? ""
+        return "Stacked on \(on.key), which merges first. Merged now, it goes into \(on.branch)\(not)."
     }
 
     /// The first thing holding an open pull request back, as the desktop's

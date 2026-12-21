@@ -76,3 +76,21 @@ export function stackOrder(rows: Pull[], info: Map<string, Stacked>): { pull: Pu
   for (const p of rows) walk(p, 0);
   return out;
 }
+
+/// The whole stack `pull` is in, from its bottom, which merges first, up, in
+/// the order the list draws it, with how deep each is; null when it is in no
+/// stack. `all` is every pull request there is to know it from.
+export function stackAround(pull: Pull, all: Pull[], info: Map<string, Stacked>): { pull: Pull; depth: number }[] | null {
+  if (!info.has(id(pull))) return null;
+  const order = stackOrder(
+    all.filter((p) => p.tracker === pull.tracker && p.repo === pull.repo),
+    info,
+  );
+  const at = order.findIndex((r) => id(r.pull) === id(pull));
+  if (at < 0) return null;
+  let from = at;
+  while (from > 0 && order[from].depth > 0) from--;
+  let to = from + 1;
+  while (to < order.length && order[to].depth > 0) to++;
+  return order.slice(from, to);
+}

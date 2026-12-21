@@ -93,6 +93,7 @@ import { ProjectsPage } from "./ProjectsPage";
 import { SettingsModal, type SettingsPageId } from "./settings/SettingsModal";
 import { AccountScreen } from "./Account";
 import { PullPanel, type PullStart } from "./Pull";
+import { stackAround, stacks } from "./stacks";
 import { TicketPanel } from "./Ticket";
 import { Split } from "./Split";
 import type { Against } from "./gen/Against";
@@ -856,6 +857,10 @@ export default function App() {
   const [inbox, setInbox] = useState<Inbox | null>(null);
   const [inboxError, setInboxError] = useState<string | null>(null);
   const [inboxReading, setInboxReading] = useState(false);
+  // Which pull requests are stacked on which, for the one being read: see
+  // `stacks.ts`.
+  const allPulls = useMemo(() => [...(inbox?.pulls ?? []), ...(inbox?.others ?? [])], [inbox]);
+  const stacked = useMemo(() => stacks(allPulls), [allPulls]);
   const [trackers, setTrackers] = useState<ConfiguredTracker[] | null>(null);
   // A ticket or pull request is put away when another screen opens or one
   // closes: it was read in that one's place. Not for settings, which float
@@ -2042,6 +2047,8 @@ export default function App() {
             pull={showingPull}
             projects={pullProjects(showingPull, projects)}
             session={pullSession(showingPull, live)}
+            stack={stackAround(showingPull, allPulls, stacked)}
+            onShowPull={(p) => setShowingPull(p)}
             sidebarOpen={fitted.tree !== null}
             onSidebar={() => setPrefs({ treeOpen: true })}
             onStart={startFromPull}

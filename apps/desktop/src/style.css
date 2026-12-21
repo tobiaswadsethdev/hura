@@ -5541,6 +5541,11 @@ html.broken-font-metrics .page-screen { line-height: normal; }
 .merge-card-words strong { font-size: 16px; font-weight: 600; color: var(--text); }
 .merge-card-words > span { font-size: 14px; color: var(--dim); }
 .merge-card-auto .ok { color: var(--ok); }
+/* What a stacked pull request is opened onto, which merges first. */
+.merge-card-words > .merge-card-stack { font-size: 13px; }
+.merge-card-stack code { font-size: 12px; }
+.merge-card-stack-link { padding: 0; border: none; background: none; font: inherit; color: var(--text); font-variant-numeric: tabular-nums; cursor: pointer; }
+.merge-card-stack-link:hover { text-decoration: underline; }
 .merge-card-actions { flex: 0 1 auto; min-width: 0; margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
 .merge-card-actions .hint { font-size: 12px; }
 .merge-card-parts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--line); }
@@ -5695,6 +5700,27 @@ html.broken-font-metrics .page-screen { line-height: normal; }
 .side-link:hover:not(:disabled) { color: var(--text); }
 .side-link:disabled { opacity: 0.5; cursor: default; }
 .side-link .lucide { width: 12px; height: 12px; }
+/* The stack it is in, bottom first, each set in under the one it is opened
+   onto with a hairline from that one's mark, as the list draws it. The one
+   being read is marked and is not a link. */
+.side-stack { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.side-stack li { position: relative; display: flex; flex-direction: column; padding-left: calc(var(--depth) * 14px); }
+.side-stack li.stacked::before {
+  content: "";
+  position: absolute;
+  left: calc((var(--depth) - 1) * 14px + 6px);
+  top: -6px;
+  width: 7px;
+  height: 18px;
+  border-left: 1.5px solid var(--line-strong);
+  border-bottom: 1.5px solid var(--line-strong);
+  border-bottom-left-radius: 5px;
+  pointer-events: none;
+}
+.side-stack .side-row:disabled { cursor: default; }
+.side-stack .side-row.on { background: var(--row-active); font-weight: 600; }
+.side-stack .side-row.on .lucide { color: var(--text); }
+.side-stack-key { flex: none; color: var(--dim); font-variant-numeric: tabular-nums; }
 .side-people { display: flex; flex-wrap: wrap; gap: 4px; }
 .side-people .avatar { width: 24px; height: 24px; font-size: 10px; }
 .side-dates { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 12px; }

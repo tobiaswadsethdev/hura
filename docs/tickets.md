@@ -405,7 +405,8 @@ of the way while the files are read. The tabs:
   filtered **All**, **Unresolved** or **Mine**. A resolved thread starts shut,
   showing its file, its line and who started it, since a long review is mostly
   settled threads. Beside it all is a column of the worktree on it, its
-  reviewers, the review queue's ticket, and everybody taking part.
+  stack when it is in one, its reviewers, the review queue's ticket, and
+  everybody taking part.
 * **Commits**: grouped by the day they were written. A commit's title opens
   its changes in Files Changed.
 * **Checks**: every check by name, grouped by how it came out, each with a
@@ -450,6 +451,19 @@ was read, the forge refuses. While checks or reviews still hold it back,
 **Enable Auto-Merge** (on Azure DevOps, **Set Auto-Complete**) has it merge
 itself once they pass, and the card says it is set, by whom and how. A token
 that may not merge it says *This account can't merge it*.
+
+**A stacked pull request shows its stack.** For one in a stack, as the list
+draws it, the column beside the overview has **Stack of 3** (or however many):
+every pull request in it from the bottom, which merges first, set in under the
+one each is opened onto, with this one marked and the others a click away. The
+merge card of one stacked on a pull request that is still open says so, as in
+*Stacked on #231, which merges first*, and that merged now it goes into that
+one's branch rather than into the branch the bottom of the stack merges into,
+because that is where the forge would put it. Below the width that has room
+for the column, the column, stack and all, is under the conversation.
+The phone shows the same: see [ios.md](ios.md#inbox).
+
+![#232 read in the window, stacked on #231: the merge card says it is stacked on #231, which merges first, and that merged now it goes into tobias/SHOP-412, not main; beside it, Stack of 3 lists #231, #232 marked, and #235 set in under it](images/pull-request-stack.png)
 
 **What its reviewers said can go to the agent working on it.** With a
 worktree on the pull request's branch, **Send Comments to the Agent**, in the

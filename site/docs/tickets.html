@@ -371,7 +371,8 @@ threads on lines and commits, newest first (or oldest; the order is a menu),
 filtered <strong>All</strong>, <strong>Unresolved</strong> or <strong>Mine</strong>. A resolved thread starts shut,
 showing its file, its line and who started it, since a long review is mostly
 settled threads. Beside it all is a column of the worktree on it, its
-reviewers, the review queue's ticket, and everybody taking part.</li>
+stack when it is in one, its reviewers, the review queue's ticket, and
+everybody taking part.</li>
 <li><strong>Commits</strong>: grouped by the day they were written. A commit's title opens
 its changes in Files Changed.</li>
 <li><strong>Checks</strong>: every check by name, grouped by how it came out, each with a
@@ -415,6 +416,17 @@ was read, the forge refuses. While checks or reviews still hold it back,
 <strong>Enable Auto-Merge</strong> (on Azure DevOps, <strong>Set Auto-Complete</strong>) has it merge
 itself once they pass, and the card says it is set, by whom and how. A token
 that may not merge it says <em>This account can't merge it</em>.</p>
+<p><strong>A stacked pull request shows its stack.</strong> For one in a stack, as the list
+draws it, the column beside the overview has <strong>Stack of 3</strong> (or however many):
+every pull request in it from the bottom, which merges first, set in under the
+one each is opened onto, with this one marked and the others a click away. The
+merge card of one stacked on a pull request that is still open says so, as in
+<em>Stacked on #231, which merges first</em>, and that merged now it goes into that
+one's branch rather than into the branch the bottom of the stack merges into,
+because that is where the forge would put it. Below the width that has room
+for the column, the column, stack and all, is under the conversation.
+The phone shows the same: see <a href="ios.html#inbox">the iPhone app</a>.</p>
+<p><img src="images/pull-request-stack.png" alt="#232 read in the window, stacked on #231: the merge card says it is stacked on #231, which merges first, and that merged now it goes into tobias/SHOP-412, not main; beside it, Stack of 3 lists #231, #232 marked, and #235 set in under it" width="2560" height="1600" loading="lazy"></p>
 <p><strong>What its reviewers said can go to the agent working on it.</strong> With a
 worktree on the pull request's branch, <strong>Send Comments to the Agent</strong>, in the
 menu beside the worktree at the end of the title, sends it every thread that
