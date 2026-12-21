@@ -1114,7 +1114,7 @@ def pull_detail(n):
     return {"tracker": "github", "kind": "git-hub", "id": n, "key": p["key"], "repo": p["repo"], "title": p["title"],
             "url": p["url"], "state": "open", "draft": p["draft"], "conflicts": p["conflicts"], "fork": False,
             "author": me if mine else sam, "branch": p["branch"], "base": "main", "created": iso(40), "updated": p["updated"],
-            "body": "Rounds the total once, after tax, instead of each line before it.\n\n- `cart.total()` sums unrounded lines\n- tests for 7 × $0.33 with 25% VAT\n\n```ts\n// Was: every line rounded on its own.\nexport function total(lines: number[], tax = 0.25): number {\n  const sum = lines.reduce((a, b) => a + b, 0);\n  return round(sum * (1 + tax));\n}\n```",
+            "body": "Rounds the total once, after tax, instead of each line before it.\n\n- `cart.total()` sums unrounded lines\n- tests for 7 × $0.33 with 25% VAT\n\n```ts\n// Was: every line rounded on its own.\nexport function total(lines: number[], tax = 0.25): number {\n  const sum = lines.reduce((a, b) => a + b, 0);\n  return round(sum * (1 + tax));\n}\n```\n\n- [x] Tests added for the rounding\n- [ ] Docs updated, if this changes behaviour anyone can see",
             "additions": 48, "deletions": 12, "changed_files": 6,
             "checks": [{"name": "CI / build", "state": "passing", "url": None, "detail": None, "required": True, "run": "CR_build"},
                        {"name": "CI / test (ubuntu)", "state": p["checks"], "url": None, "detail": None, "required": True,
