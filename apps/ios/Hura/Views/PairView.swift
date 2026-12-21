@@ -90,7 +90,7 @@ struct PairView: View {
                     Text("Pair")
                     if working {
                         Spacer()
-                        Spinner().foregroundStyle(Color.dim)
+                        Sprout().foregroundStyle(Color.dim)
                     }
                 }
             }

@@ -105,7 +105,7 @@ struct DraftRow: View {
                       gone ? "dismissed" : nil].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption2)
                     .foregroundStyle(outdated && !done ? Color.warn : Color.dim)
-                if store.busy == draft.id { Spinner().foregroundStyle(Color.dim) }
+                if store.busy == draft.id { Sprout().foregroundStyle(Color.dim) }
             }
             if !gone {
                 MarkdownText(text: draft.body)
@@ -229,7 +229,7 @@ struct DraftsSection: View {
                 Button {
                     publish(text: text.wrappedValue, verdict: chosen.wrappedValue == "comment" ? nil : chosen.wrappedValue)
                 } label: {
-                    if store.busy == "publish" { Spinner() } else { Label("Publish", systemImage: "icloud.and.arrow.up") }
+                    if store.busy == "publish" { Sprout() } else { Label("Publish", systemImage: "icloud.and.arrow.up") }
                 }
                 .disabled(detail.state != "open" || store.busy != nil || (store.kept.isEmpty && text.wrappedValue.isEmpty))
             } header: {

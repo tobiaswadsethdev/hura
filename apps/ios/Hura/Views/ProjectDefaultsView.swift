@@ -41,7 +41,7 @@ struct ProjectDefaultsView: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 if busy {
-                    Spinner().foregroundStyle(Color.dim)
+                    Sprout().foregroundStyle(Color.dim)
                 } else {
                     Button("Save", action: save)
                         .disabled(options == nil || defaults == saved)

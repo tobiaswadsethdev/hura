@@ -134,7 +134,7 @@ struct WorktreeView: View {
                     }
                     .terminalBar(dark)
             } else if hasWorkspace, !listed, tabs.isEmpty {
-                Spinner().foregroundStyle(Color.dim)
+                Sprout(size: 20).foregroundStyle(Color.dim)
             } else if hasWorkspace, listed, tabs.isEmpty {
                 nothingOpen
             } else {
@@ -319,7 +319,7 @@ struct WorktreeView: View {
                 if let side, let c = chats[side] {
                     chatView(c, conv: side, nested: true)
                 } else {
-                    Spinner().foregroundStyle(Color.dim).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.canvas)
+                    Sprout(size: 20).foregroundStyle(Color.dim).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.canvas)
                 }
             }
             .navigationTitle("Side Chat")

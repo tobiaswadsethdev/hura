@@ -129,7 +129,7 @@ struct IntegrationsView: View {
                 WordChip(s.managed ? s.state : "external", color: stateColor(s))
                 Spacer()
                 if busy == "mcp:\(s.name)" {
-                    Spinner().foregroundStyle(Color.dim)
+                    Sprout().foregroundStyle(Color.dim)
                 } else if s.managed {
                     if s.state == "running" {
                         Button("Restart", glyph: .restart) { mcp(s, "restart") }
@@ -169,7 +169,7 @@ struct IntegrationsView: View {
             }
             Spacer()
             if busy == "secret:\(s.name)" {
-                Spinner().foregroundStyle(Color.dim)
+                Sprout().foregroundStyle(Color.dim)
             } else {
                 WordChip(s.set ? "stored" : "not set", color: s.set ? Color.ok : Color.bad)
             }
@@ -294,7 +294,7 @@ struct ServerSettingsView: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 if saving {
-                    Spinner().foregroundStyle(Color.dim)
+                    Sprout().foregroundStyle(Color.dim)
                 } else if view != nil {
                     Button("Save", action: save).disabled(!dirty)
                 }
@@ -480,7 +480,7 @@ private struct ClaudeAccountsSection: View {
                         .autocorrectionDisabled()
                         .onSubmit(finish)
                     if busy {
-                        Spinner().foregroundStyle(Color.dim)
+                        Sprout().foregroundStyle(Color.dim)
                     } else if !trimmed(code).isEmpty {
                         Button("Finish", action: finish)
                     }
@@ -497,7 +497,7 @@ private struct ClaudeAccountsSection: View {
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                         if busy {
-                            Spinner().foregroundStyle(Color.dim)
+                            Sprout().foregroundStyle(Color.dim)
                         } else if !trimmed(token).isEmpty && !trimmed(label).isEmpty {
                             Button("Store") { act(.token(label: trimmed(label), token: trimmed(token))) }
                         }
@@ -717,7 +717,7 @@ private struct ServerUpdateSection: View {
 
     private func busy(_ text: String) -> some View {
         HStack(spacing: 10) {
-            Spinner().foregroundStyle(Color.dim)
+            Sprout().foregroundStyle(Color.dim)
             Text(text).foregroundStyle(.dim)
         }
     }

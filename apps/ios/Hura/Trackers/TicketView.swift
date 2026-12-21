@@ -130,7 +130,7 @@ struct TicketView: View {
                             Byline(name: c.author?.name ?? "Someone", avatar: c.author?.avatar, me: c.author?.me ?? false, when: when(c.created),
                                    note: c.edited != nil ? "· edited" : nil)
                             Spacer()
-                            if busy == "comment:\(c.id)" { Spinner().foregroundStyle(Color.dim) }
+                            if busy == "comment:\(c.id)" { Sprout().foregroundStyle(Color.dim) }
                         }
                         DocView(blocks: c.body)
                             .foregroundStyle(.ink)
@@ -180,7 +180,7 @@ struct TicketView: View {
             HStack(spacing: 4) {
                 Text(issue.status)
                 if busy == "status" {
-                    Spinner().foregroundStyle(Color.dim)
+                    Sprout().foregroundStyle(Color.dim)
                 } else if !transitions.isEmpty {
                     Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
                 }

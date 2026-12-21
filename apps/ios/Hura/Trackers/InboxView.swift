@@ -94,7 +94,7 @@ struct InboxView: View {
                     Button("Add a Tracker") { settings = true }.prominentButton()
                 }
             } else if trackers.inbox == nil {
-                Spinner().foregroundStyle(Color.dim)
+                Sprout().foregroundStyle(Color.dim)
             } else if let inbox = trackers.inbox {
                 switch showing {
                 case .tickets where inbox.tasks.isEmpty:
@@ -151,7 +151,7 @@ struct InboxView: View {
                 Button { settings = true } label: { Label("Trackers", glyph: .settings) }
             }
             if trackers.reading {
-                ToolbarItem(placement: .status) { Spinner().foregroundStyle(Color.dim) }
+                ToolbarItem(placement: .status) { Sprout().foregroundStyle(Color.dim) }
             }
         }
         .navigationDestination(for: TrackerTask.self) { TicketView(task: $0, starting: $starting) }

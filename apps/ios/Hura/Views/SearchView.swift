@@ -199,7 +199,7 @@ struct KeptChatView: View {
                 .padding(.vertical, 12)
                 .environment(\.foundRow, located.map { FoundRow(id: $0.id, nonce: Int(hit.seq)) })
             }
-            .overlay { if items == nil { Spinner().foregroundStyle(Color.dim) } }
+            .overlay { if items == nil { Sprout().foregroundStyle(Color.dim) } }
             .task(id: hit) {
                 let raw = await model.history.transcript(serverID: hit.serverID, sessionKey: hit.sessionKey,
                                                          convKey: hit.convKey)
