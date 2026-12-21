@@ -176,13 +176,40 @@ nobody is left sitting on the v0.3.0 that no installed copy could update to.
 
 ### The desktop app
 
-`release-desktop.yml` builds the Windows installers (`.exe` and `.msi`) and the
-Mac disk image, named `hura-desktop-v<version>-<target>`, and publishes them
-*without* marking the release latest. When there is an updater key it also
+`release-desktop.yml` builds the Windows setup and installers (`-setup.exe`,
+`-nsis.exe` and `.msi`) and the Mac disk image, named
+`hura-desktop-v<version>-<target>`, and publishes them *without* marking the
+release latest. When there is an updater key it also
 writes `latest.json`, and once the release is up commits it to
 `site/desktop/latest.json` on `main`: the installed app reads it from
 `https://gethura.app/desktop/latest.json`, falling back to the same file on
 raw.githubusercontent.com. That needs the site to redeploy on a push to `main`.
+
+The setup (`-setup.exe`) is `apps/desktop/setup`: a second, small Tauri
+window in the app's look, with the NSIS installer that `tauri build` made
+compiled into it, which it runs silently. Its page is built from the app's
+`src/` with `npm run build:setup` (`npm run dev:setup` serves it on port 1421,
+where a browser draws its first screen), and the crate with cargo, on Windows,
+after `tauri build`:
+
+```powershell
+cd apps/desktop
+npm run tauri build -- --bundles nsis
+npm run build:setup
+$env:HURA_SETUP_PAYLOAD = (Resolve-Path src-tauri\target\release\bundle\nsis\*-setup.exe).Path
+cargo build --release --manifest-path setup\src-tauri\Cargo.toml --features tauri/custom-protocol
+# setup\src-tauri\target\release\hura-setup.exe
+```
+
+`tauri build` stops at signing the updater's artefacts without
+`TAURI_SIGNING_PRIVATE_KEY`; without the key, give it a `--config` that sets
+`bundle.createUpdaterArtifacts` to `false`, as `release-desktop.yml` does. The
+name, version and executable the setup installs are read from the app's
+`tauri.conf.json`, so a copy with another `productName` and `mainBinaryName`
+there makes a setup that installs beside a real hura rather than over it.
+Built without `HURA_SETUP_PAYLOAD` it still opens, and says it has nothing to
+install. The updater's `latest.json` points at the NSIS installer
+(`-nsis.exe`), not the setup.
 
 Windows installs from v0.54.0 and before read
 `/releases/latest/download/latest.json` instead, which is now a hurad release.

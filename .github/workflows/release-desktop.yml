@@ -39,6 +39,13 @@ jobs:
   # pairs with a server from its own connect dialog rather than from a CLI --
   # see docs/desktop.md -- which is what makes an installer on its own useful.
   #
+  # Three installers come out of it. The MSI, for managed installs. The NSIS
+  # installer, which is what the installed app updates itself with. And the
+  # setup people download, `-setup.exe`: hura's own window in front of that
+  # same NSIS installer, which it carries inside it and runs silently (see
+  # apps/desktop/setup/src-tauri/src/main.rs). Given any argument, the setup is
+  # the NSIS installer, so `-setup.exe /S` installs silently as it always has.
+  #
   # Linux is deliberately not built here. A Tauri bundle links against the
   # webkit2gtk of the distribution that built it, so one .deb or AppImage would
   # be a promise about GTK versions this cannot keep; there, it is built from the
@@ -94,7 +101,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: apps/desktop/src-tauri
+          workspaces: |
+            apps/desktop/src-tauri
+            apps/desktop/setup/src-tauri
           key: desktop-windows
 
       - uses: actions/setup-node@v7
@@ -189,9 +198,50 @@ jobs:
           echo "$overrides"
           npm --prefix apps/desktop run tauri -- build --config "$overrides"
 
+      # The setup, around the NSIS installer the step above made (and signed,
+      # when there is a certificate). Its page first, since the binary embeds
+      # it, then the crate with the installer compiled into it. With cargo
+      # rather than `tauri build`, which would find the app's configuration
+      # instead of the setup's; `tauri/custom-protocol` is the feature `tauri
+      # build` turns on to serve the embedded page rather than a dev server.
+      # The version it shows and the names it installs under are read from the
+      # app's tauri.conf.json, which already carries the tag's version.
+      - name: Build the setup
+        shell: bash
+        run: |
+          set -eu
+          npm --prefix apps/desktop run build:setup
+          payload=$(ls apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe)
+          # A Windows path: the build script is a Windows program and does not
+          # know Git Bash's /d/a/... spelling.
+          HURA_SETUP_PAYLOAD=$(cygpath -w "$PWD/$payload") \
+            cargo build --release --locked \
+              --manifest-path apps/desktop/setup/src-tauri/Cargo.toml \
+              --features tauri/custom-protocol
+          ls -l apps/desktop/setup/src-tauri/target/release/hura-setup.exe "$payload"
+
+      # Signed as `tauri build` signs the installers, with the same
+      # certificate, when there is one. Never verified against a real
+      # certificate either; see the import step.
+      - name: Sign the setup
+        if: env.HAS_SIGNING_CERT == 'true'
+        shell: pwsh
+        env:
+          THUMBPRINT: ${{ steps.cert.outputs.thumbprint }}
+        run: |
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          & $signtool.FullName sign /sha1 $env:THUMBPRINT /fd sha256 `
+            /tr http://timestamp.digicert.com /td sha256 `
+            apps\desktop\setup\src-tauri\target\release\hura-setup.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
       # Renamed to carry the tag and the target, like the tarballs, and
       # checksummed into the same SHA256SUMS -- an installer downloaded from a
       # release page deserves the same verification as a binary.
+      #
+      # `-setup.exe` is the setup, which is the name gethura.app and the docs
+      # link to. The bare NSIS installer is `-nsis.exe`, for the updater.
       - name: Package
         shell: bash
         run: |
@@ -202,8 +252,10 @@ jobs:
             cp "$msi" "dist/hura-desktop-v${VERSION}-x86_64-pc-windows-msvc.msi"
           done
           for exe in "$bundle"/nsis/*-setup.exe; do
-            cp "$exe" "dist/hura-desktop-v${VERSION}-x86_64-pc-windows-msvc-setup.exe"
+            cp "$exe" "dist/hura-desktop-v${VERSION}-x86_64-pc-windows-msvc-nsis.exe"
           done
+          cp apps/desktop/setup/src-tauri/target/release/hura-setup.exe \
+            "dist/hura-desktop-v${VERSION}-x86_64-pc-windows-msvc-setup.exe"
           cd dist
           sha256sum *.msi *.exe > desktop-windows.sha256
           cat desktop-windows.sha256
@@ -220,6 +272,12 @@ jobs:
       # The signature covers the installer's *bytes*, so renaming the file
       # below does not invalidate it. The `url` therefore points at the renamed
       # asset, which is where it actually ends up.
+      #
+      # The NSIS installer and not the setup: the updater runs what it fetches
+      # with the NSIS installer's own arguments (`/P /UPDATE`), and the
+      # signature was made over the NSIS installer. The setup would pass those
+      # arguments through and work, but at the cost of a larger download and a
+      # second thing for every update to depend on.
       - name: Write the update manifest
         if: env.HAS_UPDATER_KEY == 'true'
         shell: bash
@@ -230,7 +288,7 @@ jobs:
           # in its filename, and a pattern that has to be kept in step with
           # `tauri.conf.json` is a pattern that will not be.
           sig=$(ls "$bundle"/nsis/*-setup.exe.sig)
-          asset="hura-desktop-v${VERSION}-x86_64-pc-windows-msvc-setup.exe"
+          asset="hura-desktop-v${VERSION}-x86_64-pc-windows-msvc-nsis.exe"
           jq -n \
             --arg version "$VERSION" \
             --arg pub_date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
@@ -249,11 +307,12 @@ jobs:
           name: hura-desktop-windows
           path: |
             dist/hura-desktop-v${{ env.VERSION }}-x86_64-pc-windows-msvc.msi
+            dist/hura-desktop-v${{ env.VERSION }}-x86_64-pc-windows-msvc-nsis.exe
             dist/hura-desktop-v${{ env.VERSION }}-x86_64-pc-windows-msvc-setup.exe
             dist/desktop-windows.sha256
             dist/latest.json
           # `warn` and not `error`, because `latest.json` is written only when
-          # there is an updater key and the other three are not conditional on
+          # there is an updater key and the other four are not conditional on
           # anything. A missing manifest is a release without self-update, not
           # a broken release.
           if-no-files-found: warn

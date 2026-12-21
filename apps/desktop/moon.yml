@@ -11,13 +11,19 @@ dependsOn: ['hura-core', 'hura-proto', 'hura-client']
 fileGroups:
   web:
     - 'src/**/*'
+    - 'setup/*'
     - 'index.html'
     - 'package.json'
     - 'tsconfig.json'
     - 'vite.config.ts'
+    - 'vite.setup.config.ts'
   tauri:
     - 'src-tauri/**/*'
     - '!src-tauri/target/**/*'
+  # The Windows setup's crate: see setup/src-tauri/src/main.rs.
+  setup:
+    - 'setup/src-tauri/**/*'
+    - '!setup/src-tauri/target/**/*'
 
 tasks:
   install:
@@ -60,17 +66,22 @@ tasks:
       - '/scripts/check-tauri-versions.sh'
       - 'package-lock.json'
       - 'src-tauri/Cargo.lock'
+      - 'setup/src-tauri/Cargo.lock'
     options:
       runFromWorkspaceRoot: true
 
   # The crate, on Windows, where it ships. `tauri-build` there needs things
-  # nothing on Linux asks for, like icons/icon.ico.
+  # nothing on Linux asks for, like icons/icon.ico. And the setup's, whose
+  # installing half is Windows-only code that nothing else compiles, with its
+  # tests: how it splits its own command line is what keeps `/S /D=...`
+  # working.
   check-windows:
-    # From the crate's own manifest: run bare from apps/desktop, cargo finds
+    # From the crates' own manifests: run bare from apps/desktop, cargo finds
     # the root workspace instead, and that has hurad in it.
-    command: 'cargo check --manifest-path src-tauri/Cargo.toml'
+    script: 'cargo check --manifest-path src-tauri/Cargo.toml && cargo test --locked --manifest-path setup/src-tauri/Cargo.toml'
     inputs:
       - '@group(tauri)'
+      - '@group(setup)'
       - '/crates/*/src/**/*'
       - '/crates/*/Cargo.toml'
       - '/hurad/images/hura-base/**/*'

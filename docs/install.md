@@ -318,17 +318,43 @@ too](#running-the-server-on-windows), or Linux in WSL doing the work with the
 window out on Windows, which is the arrangement the server was first built
 for.
 
-Download the installer for the release you want from the [releases
-page](https://github.com/tobiaswadsethdev/hura/releases) -- either of:
+Download the setup for the release you want from the [releases
+page](https://github.com/tobiaswadsethdev/hura/releases). The other two files
+there install the same application:
 
 ```
-hura-desktop-vX.Y.Z-x86_64-pc-windows-msvc.msi          # Windows Installer
-hura-desktop-vX.Y.Z-x86_64-pc-windows-msvc-setup.exe    # the same application, NSIS
+hura-desktop-vX.Y.Z-x86_64-pc-windows-msvc-setup.exe    # the setup
+hura-desktop-vX.Y.Z-x86_64-pc-windows-msvc.msi          # Windows Installer, for managed installs
+hura-desktop-vX.Y.Z-x86_64-pc-windows-msvc-nsis.exe     # the NSIS installer on its own
+```
+
+**The setup is one window, in the app's own look.** It shows where hura will
+go (**Location**: `%LOCALAPPDATA%\hura` unless **Change** picks another
+folder, and where it already is when it is installed) and whether to put a
+shortcut on the desktop (**Desktop shortcut**). **Install** installs it for
+this Windows account, without asking for an administrator; the button says
+**Update** or **Reinstall** when hura is there already, and an open hura is
+closed first. Then **Open hura**.
+
+Underneath, it is the NSIS installer. The setup carries it and runs it
+silently, so an install leaves behind exactly what the NSIS installer's would:
+the files, the Start menu and desktop shortcuts, the entry in Installed apps
+and the uninstaller. Updates run the NSIS installer on its own (see below), so
+nothing about them depends on the setup. If an install does not finish, **Use
+the Standard Installer** under the error opens the NSIS installer's own pages.
+
+Given any argument, the setup *is* the NSIS installer: `/S` installs silently,
+`/D=<folder>` (last, and unquoted even with spaces in it) chooses where, and the
+setup's exit code is the installer's. Like any windowed program, PowerShell
+does not wait for it unless told to:
+
+```powershell
+Start-Process -Wait .\hura-desktop-vX.Y.Z-x86_64-pc-windows-msvc-setup.exe -ArgumentList '/S'
 ```
 
 The desktop application is released on its own, under `desktop-vX.Y.Z` tags
 with a version of its own, so these are on a release of their own rather than
-beside `hurad`'s. Both are covered by that release's `SHA256SUMS`, as
+beside `hurad`'s. All three are covered by that release's `SHA256SUMS`, as
 `hurad`'s tarballs are by theirs, so an installer can be checked before it is
 run:
 
@@ -344,20 +370,26 @@ secrets (`WINDOWS_CERTIFICATE`, a base64 PFX, and
 `WINDOWS_CERTIFICATE_PASSWORD`), skipping it when there is none so that a fork
 can still cut a release.
 
-WebView2 is the only runtime it needs, and Windows 11 ships with it; on Windows
-10 the installer's own prompt or Microsoft's Evergreen bootstrapper supplies it.
+WebView2 is the only runtime it needs, and Windows 11 ships with it. On a
+Windows 10 without it the setup has no window of its own either, and opens the
+NSIS installer's pages instead, which install it; Microsoft's Evergreen
+bootstrapper is the other way.
 
 Building it there instead needs Rust, Node 22 or newer, and the MSVC build tools
 (the *Desktop development with C++* workload), then the same two commands as on
-Linux. CI checks on every change that the desktop crate and the libraries
-under it compile for Windows, and `hurad` with them.
+Linux. That makes the NSIS installer and the MSI; the setup is built around
+the NSIS installer afterwards, as [CONTRIBUTING.md](../CONTRIBUTING.md#the-desktop-app)
+describes. CI checks on every change that the desktop crate, the setup's and
+the libraries under them compile for Windows, and `hurad` with them.
 
 **The window updates itself, once you say so.** It checks for a newer release
 at launch, on focus after a few hours, and from *check* on the about screen
 (the wordmark in the corner), and shows a badge when there is one; *install &
 restart* downloads it, checks it against a signature made when the release was
-built, runs the installer and relaunches. It never does that without being
-clicked -- see [desktop.md](desktop.md#keeping-it-current).
+built, runs the installer and relaunches. The installer it runs is the NSIS
+one, which shows its own small progress window for the few seconds it takes.
+It never does that without being clicked, as
+[desktop.md](desktop.md#keeping-it-current) explains.
 
 Windows and the Mac: the Linux window is built from the tree, so there is
 nothing for an updater to fetch.
