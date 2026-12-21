@@ -13,7 +13,9 @@ FAKE_FIRST to a session's name to have that one first. FAKE_CHATS=n opens n
 conversations in each, for a strip of tabs too long for the window.
 FAKE_STREAM=1 has a working session's agent go on: a look at a screenshot,
 then a command every two seconds, for what an open menu or picture does
-while a turn goes on.
+while a turn goes on. FAKE_REPLY=stream has a message said in a conversation
+answered as Claude Code answers, a few words at a time and unevenly, over a
+few seconds: for how a reply being written is drawn.
 
 A terminal shows a canned screen. With FAKE_TMUX=1 it is a real tmux instead,
 on a socket of its own (`tmux -L hura-fake`), set up as hurad sets up the
@@ -32,7 +34,7 @@ app against it (for the iPhone, see `pairFromLaunchArguments` in
 apps/ios/Hura/HuraApp.swift). The Files pane is this checkout. Python's
 standard library and openssl only.
 """
-import base64, fcntl, hashlib, json, os, pty, socket, ssl, struct, subprocess, sys, tempfile, termios, threading, time
+import base64, fcntl, hashlib, json, os, pty, random, socket, ssl, struct, subprocess, sys, tempfile, termios, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 18555
@@ -163,8 +165,23 @@ def poll(name):
 
 # ------------------------------------------------------------- conversations
 
-def prompt(text, uuid):
-    return {"kind": "prompt", "text": text, "uuid": uuid, "files": [], "receipt": True}
+def prompt(text, uuid, files=()):
+    return {"kind": "prompt", "text": text, "uuid": uuid, "files": list(files), "receipt": True}
+
+# The pictures the host keeps the bytes of, as hura-agent.mjs has them.
+PICTURE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
+
+def kept_files(uuid, files):
+    """Files sent with a message, as the host keeps them: saved under the
+    uploads, and a picture's bytes kept for a window to draw."""
+    out = []
+    for f in files or []:
+        data = f.get("data", "")
+        size = len(base64.b64decode(data)) if data else 0
+        picture = f.get("mime") in PICTURE_TYPES and len(data) <= 5 << 20
+        out.append({"name": f["name"], "path": f"/sandbox/uploads/{uuid}/{f['name']}", "mime": f["mime"],
+                    "size": size, "data": data if picture else None})
+    return out
 
 def say(mid, text):
     return {"kind": "sdk", "msg": {"type": "assistant", "parent_tool_use_id": None,
@@ -368,6 +385,16 @@ SLASH_COMMANDS = [{"name": n, "description": d, "argument_hint": h, "aliases": a
 # overflows.
 CHATS = {}
 CHAT_COUNT = int(os.environ.get("FAKE_CHATS") or 1)
+# What FAKE_REPLY=stream answers with: long enough to run over a few lines,
+# with a list, so the reply grows the way a real one does.
+STREAMED = ("The widget reads the same poll the Servers tab does, through the app group, so it needs no "
+            "connection of its own. Three things change:\n\n"
+            "1. **Waiting.swift** draws up to three sessions waiting on a prompt, newest first.\n"
+            "2. The poll writes a smaller snapshot for it after each refresh, so the widget never decodes "
+            "the whole server list.\n"
+            "3. A push that changes what is waiting asks WidgetKit to reload the timeline.\n\n"
+            "I have built it and run it in the simulator: the lock screen updates within a second of the "
+            "push arriving, and with nothing waiting it says so rather than showing an empty box.")
 # What a shell was opened to run (a project's script), by session and shell.
 SHELL_RUNS = {}
 
@@ -884,6 +911,48 @@ class H(BaseHTTPRequestHandler):
                     return
                 try: send({"is": "output", "id": cid, "data": base64.b64encode(out).decode()})
                 except OSError: return
+        def reply_streamed(send, cid, text, files):
+            """Your prompt, and the turn running at once, as the host has it;
+            its receipt a second later, when Claude Code, starting, takes it
+            in. Then an answer written as the stream events Claude Code sends:
+            bursts of a few words with pauses between, as a model's tokens
+            come over the network. Then the answer whole, as the transcript
+            keeps it, and the turn's end."""
+            said = chats[cid]
+            def entry(ev):
+                said["seq"] += 1
+                send({"is": "chat", "id": cid, "frame": {"t": "entry", "entry": {
+                    "seq": said["seq"], "at": int(time.time() * 1000), "ev": ev}}})
+            def state(activity):
+                said["state"]["activity"] = activity
+                send({"is": "chat", "id": cid, "frame": {"t": "state", "state": said["state"]}})
+            def partial(event):
+                send({"is": "chat", "id": cid, "frame": {"t": "partial", "ev": {
+                    "type": "stream_event", "parent_tool_use_id": None, "event": event}}})
+            uuid = f"u-said-{said['seq'] + 1}"
+            mid = f"m-said-{said['seq'] + 1}"
+            try:
+                entry(prompt(text, uuid, kept_files(uuid, files)))
+                state("running")
+                time.sleep(1.2)
+                entry({"kind": "read", "uuid": uuid})
+                time.sleep(0.4)
+                partial({"type": "message_start", "message": {"id": mid}})
+                partial({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}})
+                words = STREAMED.split(" ")
+                at = 0
+                while at < len(words):
+                    n = random.randint(1, 9)
+                    piece = " ".join(words[at:at + n]) + (" " if at + n < len(words) else "")
+                    at += n
+                    partial({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": piece}})
+                    time.sleep(random.choice([0.03, 0.06, 0.12, 0.2, 0.35]))
+                entry(say(mid, STREAMED))
+                entry(done(4, 0.02))
+                state("idle")
+            except OSError:
+                return
+
         try:
             while True:
                 op, data = ws_recv(self.rfile)
@@ -912,9 +981,14 @@ class H(BaseHTTPRequestHandler):
                         state = chats[req["id"]]["state"]
                         state[cmd["op"]] = cmd.get(cmd["op"])
                         send({"is": "chat", "id": req["id"], "frame": {"t": "state", "state": state}})
-                    if cmd.get("op") == "send":
+                    if cmd.get("op") == "send" and os.environ.get("FAKE_REPLY") == "stream":
+                        threading.Thread(target=reply_streamed,
+                                         args=(send, req["id"], cmd.get("text", ""), cmd.get("files")),
+                                         daemon=True).start()
+                    elif cmd.get("op") == "send":
                         said = chats[req["id"]]
-                        for ev in [prompt(cmd.get("text", ""), f"u-said-{said['seq'] + 1}"),
+                        uuid = f"u-said-{said['seq'] + 1}"
+                        for ev in [prompt(cmd.get("text", ""), uuid, kept_files(uuid, cmd.get("files"))),
                                    {"kind": "sdk", "msg": {"type": "assistant", "uuid": f"a-said-{said['seq'] + 2}",
                                     "parent_tool_use_id": None, "message": {"content": [
                                         {"type": "text", "text": "(The fake server heard that.)"}]}}}]:

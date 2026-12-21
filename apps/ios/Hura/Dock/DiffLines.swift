@@ -25,6 +25,19 @@ struct DiffModel {
         self.syntax = syntax
     }
 
+    /// A file on its own, with nothing to compare it with: every line, none
+    /// folded away, numbered once. A file's screen draws it with a diff's
+    /// rows, so it reads as its diffs do.
+    init(file text: String) {
+        all = UnifiedDiff.plain(text)
+        pieces = all.isEmpty ? [] : [.lines(all)]
+        spans = [:]
+    }
+
+    /// How many lines it adds, and removes: what a file's header says.
+    var added: Int { all.filter { $0.kind == .added }.count }
+    var removed: Int { all.filter { $0.kind == .removed }.count }
+
     /// The first line of each run of changes on screen, to step between.
     var changes: [String] {
         var out: [String] = []
@@ -45,6 +58,24 @@ struct DiffModel {
         guard !all.isEmpty else { return nil }
         let at = from.flatMap { all.firstIndex(of: $0) } ?? (by > 0 ? -1 : all.count)
         return all[min(max(at + by, 0), all.count - 1)]
+    }
+}
+
+/// A screen of one file's title, as Files Changed has its own: the name, and
+/// under it, quieter, what is compared or how much is shown.
+struct DiffTitle: ToolbarContent {
+    let title: String
+    let under: String?
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            VStack(spacing: 1) {
+                Text(title).font(.headline).foregroundStyle(.ink).lineLimit(1)
+                if let under {
+                    Text(under).font(.caption).foregroundStyle(.dim).lineLimit(1).truncationMode(.head)
+                }
+            }
+        }
     }
 }
 
@@ -107,6 +138,9 @@ struct DiffLayout {
 struct DiffLines<Below: View>: View {
     let model: DiffModel
     @Binding var jump: String?
+    /// Behind the lines, and only them: the canvas stays under the bar above
+    /// them and the room below, as it does among a pull request's files.
+    var fill: Color = .sunken
     var tap: ((UnifiedDiff.Line) -> Void)?
     @ViewBuilder var below: (UnifiedDiff.Line, DiffLayout) -> Below
     @State private var unfolded: Set<Int> = []
@@ -127,7 +161,10 @@ struct DiffLines<Below: View>: View {
                     // and nothing scrolls.
                     .frame(width: layout.width, alignment: .leading)
                     .font(.system(size: fontSize, design: .monospaced))
-                    .padding(.vertical, 6)
+                    // Straight under the file's header, as among a pull
+                    // request's files.
+                    .padding(.bottom, 4)
+                    .background(fill)
                 }
                 .defaultScrollAnchor(.topLeading)
                 .onChange(of: jump) { _, target in

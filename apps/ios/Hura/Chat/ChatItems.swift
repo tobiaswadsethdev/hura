@@ -205,7 +205,12 @@ enum ChatItem: Identifiable, Equatable {
     /// sent, as on the desktop (`transcript.ts`): one sent mid-turn arrives
     /// after that turn, beside the reply to it. Only one the host promised a
     /// receipt for waits, and not one older than the last message read, which
-    /// was dropped rather than read.
+    /// was dropped rather than read. Nor one sent while no turn is running and
+    /// none is waiting before it: it starts the next turn, so nothing can come
+    /// between it and its reply, and waiting for its receipt -- which comes
+    /// only once Claude Code has taken it in, seconds later if it is starting
+    /// -- drew it under the turn's "Working" line until then, and moved it
+    /// above when it came.
     ///
     /// `thread` picks whose messages: the conversation's, or with a call's id
     /// those of the subagent it started.
@@ -231,6 +236,8 @@ enum ChatItem: Identifiable, Equatable {
         var items: [ChatItem] = []
         var day: Date?
         var held: [(uuid: String, id: String, prompt: Prompt)] = []
+        /// A turn is under way: from a message being placed until its end.
+        var turning = false
         let entries = entries.filter { $0.parent == thread }
         // Claude Code's note that you interrupted the turn under way, which
         // comes with no tool call cut short when it was thinking or writing.
@@ -259,10 +266,12 @@ enum ChatItem: Identifiable, Equatable {
                 let files = blocks.filter { $0.type == "file" }.map { $0.name ?? $0.text ?? "file" }
                 let prompt = Prompt(text: text, pictures: pictures, files: files, sent: e.at,
                                     read: e.uuid.flatMap { read[$0] })
-                if let uuid = e.uuid, read[uuid] != nil || (e.receipt == true && e.seq > lastRead) {
+                if let uuid = e.uuid, read[uuid] != nil || (e.receipt == true && e.seq > lastRead),
+                   turning || !held.isEmpty {
                     held.append((uuid, id(0), prompt))
                 } else {
                     place(id(0), prompt, at: e.at)
+                    turning = true
                 }
             case TranscriptEntry.Kind.shell:
                 let end = e.uuid.flatMap { exits[$0] }
@@ -275,6 +284,7 @@ enum ChatItem: Identifiable, Equatable {
                 if let i = held.firstIndex(where: { $0.uuid == e.uuid }) {
                     let h = held.remove(at: i)
                     place(h.id, h.prompt, at: e.at)
+                    turning = true
                 }
             case TranscriptEntry.Kind.assistant:
                 for (i, b) in blocks.enumerated() {
@@ -290,6 +300,7 @@ enum ChatItem: Identifiable, Equatable {
                     }
                 }
             case TranscriptEntry.Kind.turnEnd:
+                turning = false
                 if let ms = e.durationMS {
                     items.append(.turnEnd(id: id(0), ms: ms, at: e.at, stopped: e.stopped == true || interrupted))
                 } else if interrupted {

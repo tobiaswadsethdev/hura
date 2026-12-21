@@ -57,6 +57,10 @@ struct DockView: View {
             case .facts: FactsPane(server: server, name: name)
             }
         }
+        // Grove's canvas under every pane, which draw nothing of their own
+        // behind them: a pane's list on the system's background flashed the
+        // canvas while it loaded and was black once it had.
+        .groveCanvas()
         .navigationTitle(pane.rawValue)
         .toolbar(.hidden, for: .tabBar)
         .navigationBarTitleDisplayMode(.inline)
@@ -84,20 +88,24 @@ extension View {
 struct Loaded<T, Content: View>: View {
     let value: T?
     let error: String?
+    /// Whether waiting and failing are drawn on a canvas of their own. On, as
+    /// the screen they stand in for is: bare, they were the system's black or
+    /// white under a Grove bar. Off where the screen already has one under
+    /// everything (`DockView`), whose light a canvas of their own hid until
+    /// the pane had loaded.
+    var canvas = true
     @ViewBuilder let content: (T) -> Content
 
     var body: some View {
         if let value {
             content(value)
         } else if let error {
-            // On the canvas, as the screen it stands in for: bare, it was
-            // the system's black or white under a Grove bar.
             ContentUnavailableView("Couldn't read it", image: Glyph.warning.name, description: Text(error))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.canvas.ignoresSafeArea())
+                .background(canvas ? Color.canvas : .clear, ignoresSafeAreaEdges: .all)
         } else {
             Sprout(size: 20).foregroundStyle(Color.dim).frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.canvas.ignoresSafeArea())
+                .background(canvas ? Color.canvas : .clear, ignoresSafeAreaEdges: .all)
         }
     }
 }

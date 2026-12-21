@@ -43,39 +43,18 @@ struct PullChangesView: View {
     var body: some View {
         Group {
             if let files = shown {
-                GeometryReader { box in
-                    ScrollViewReader { reader in
-                        ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                                ForEach(files.files) { f in
-                                    Section {
-                                        if !collapsed.contains(f.path) {
-                                            PullFileChanges(tracker: tracker, files: files, file: f, store: store,
-                                                            width: box.size.width, hideWhitespace: hideWhitespace,
-                                                            whole: commit == nil,
-                                                            comment: { if commit == nil { commenting = LineTarget(file: f, line: $0) } },
-                                                            open: { listing = f })
-                                        }
-                                    } header: {
-                                        header(f).id(f.path)
-                                    }
-                                }
-                                if files.truncated {
-                                    Text("Only the first files are listed.")
-                                        .font(.caption)
-                                        .foregroundStyle(.dim)
-                                        .padding()
-                                }
-                            }
-                            // Room to read the last lines past the button.
-                            .padding(.bottom, 80)
-                        }
-                        .onChange(of: jump) { _, path in
-                            guard let path else { return }
-                            collapsed.remove(path)
-                            withAnimation { reader.scrollTo(path, anchor: .top) }
-                            jump = nil
-                        }
+                DiffFilesScroll(paths: files.files.map(\.path), collapsed: $collapsed, jump: $jump) { path in
+                    if let f = files.files.first(where: { $0.path == path }) { header(f) }
+                } content: { path, width in
+                    if let f = files.files.first(where: { $0.path == path }) {
+                        changes(f, in: files, width: width)
+                    }
+                } footer: {
+                    if files.truncated {
+                        Text("Only the first files are listed.")
+                            .font(.caption)
+                            .foregroundStyle(.dim)
+                            .padding()
                     }
                 }
             } else if let error {
@@ -144,7 +123,7 @@ struct PullChangesView: View {
         }
         .sheet(isPresented: $choosing) {
             if let files = shown {
-                PullFileList(files: files, count: commit == nil ? store.fileCount : files.files.count) { path in
+                ChangedFileList(files: files.files, count: commit == nil ? store.fileCount : files.files.count) { path in
                     choosing = false
                     jump = path
                 }
@@ -226,19 +205,9 @@ struct PullChangesView: View {
         let shut = collapsed.contains(f.path)
         let threads = commit == nil ? store.threads(on: f.path) : []
         let open = threads.filter { !$0.resolved }.count
-        return HStack(spacing: 10) {
-            Image(systemName: "chevron.down")
-                .font(.footnote.weight(.semibold))
-                .rotationEffect(.degrees(shut ? -90 : 0))
-                .foregroundStyle(.dim)
-                .frame(width: 16)
-            // The new path alone: an old one in front would be cut to "…".
-            Text(barePath(f.path))
-                .font(.footnote.monospaced())
-                .foregroundStyle(.ink)
-                .lineLimit(1)
-                .truncationMode(.head)
-            Spacer(minLength: 4)
+        return DiffFileHeader(path: f.path, shut: shut, additions: f.additions, deletions: f.deletions) {
+            if shut { collapsed.remove(f.path) } else { collapsed.insert(f.path) }
+        } extras: {
             if !threads.isEmpty {
                 Button { listing = f } label: {
                     Label("\(open > 0 ? open : threads.count)", glyph: .reviewComment)
@@ -249,211 +218,30 @@ struct PullChangesView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(threads.count) threads, \(open) open")
             }
-            if let a = f.additions, let d = f.deletions {
-                (Text("+\(a)").foregroundStyle(Color.ok) + Text(" −\(d)").foregroundStyle(Color.bad))
-                    .font(.caption.monospacedDigit())
-            }
-            Menu {
-                if commit == nil { Button("Open File", glyph: .diff) { opened = f } }
-                if !threads.isEmpty { Button("Threads", glyph: .reviewComment) { listing = f } }
-                Button("Copy Path", systemImage: "doc.on.doc") { UIPasteboard.general.string = barePath(f.path) }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.dim)
-                    .frame(width: 28, height: 28)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("More")
-        }
-        .padding(.leading, 14)
-        .padding(.trailing, 8)
-        .padding(.vertical, 8)
-        .background(Color.surface)
-        .overlay(alignment: .bottom) { Rectangle().fill(Color.line).frame(height: 1) }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            if shut { collapsed.remove(f.path) } else { collapsed.insert(f.path) }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isHeader)
-        .accessibilityValue(shut ? "Collapsed" : "Expanded")
-    }
-}
-
-/// The two sides of a pull request's files, once read: a file scrolled away
-/// from and back to is not read again.
-@MainActor enum PullSides {
-    static var cache: [String: FileDiff] = [:]
-
-    static func key(_ files: PullFiles, _ file: PullFile) -> String {
-        [files.repo, files.base, files.head, file.path].joined(separator: "\n")
-    }
-}
-
-/// One file's diff among the rest: read when it is first scrolled to, as wide
-/// as its longest line and scrolled sideways on its own, or wrapped.
-private struct PullFileChanges: View {
-    let tracker: StoredTracker
-    let files: PullFiles
-    let file: PullFile
-    let store: PullStore
-    /// The screen's width, which a wrapped diff is as wide as.
-    let width: CGFloat
-    let hideWhitespace: Bool
-    /// The whole pull request's files, rather than a commit's: only those
-    /// have its threads and drafts at their lines.
-    let whole: Bool
-    let comment: (UnifiedDiff.Line) -> Void
-    /// Its threads, listed in full.
-    let open: () -> Void
-    @Environment(DraftsStore.self) private var drafts: DraftsStore?
-    @State private var sides: FileDiff?
-    @State private var model: DiffModel?
-    @State private var error: String?
-    @State private var unfolded: Set<Int> = []
-    @AppStorage("diff.wrap") private var wrap = false
-    @AppStorage("diff.fontSize") private var fontSize: Double = 12
-
-    var body: some View {
-        Group {
-            if let error {
-                note(error, color: Color.bad)
-            } else if sides?.binary == true {
-                note("A binary file: there's no diff to show.")
-            } else if let model {
-                if model.all.isEmpty {
-                    note(file.oldPath != nil ? "Renamed, with nothing in it changed." : "Nothing in it to show.")
-                } else {
-                    lines(model)
-                }
-            } else {
-                ProgressView().frame(maxWidth: .infinity).padding()
-            }
-        }
-        .background(Color.sunken)
-        .task(id: hideWhitespace) { await load() }
-    }
-
-    @ViewBuilder
-    private func lines(_ model: DiffModel) -> some View {
-        let layout = DiffLayout(diff: model.all, size: fontSize, wrap: wrap, viewport: width)
-        let rows = VStack(alignment: .leading, spacing: 0) {
-            DiffRows(model: model, layout: layout, unfolded: $unfolded, tap: comment) { line, layout in
-                if whole {
-                    PullRemarks(line: line, layout: layout, path: file.path, threads: store.threads(on: file.path),
-                                drafts: drafts, open: open)
-                }
-            }
-        }
-        .frame(width: layout.width, alignment: .leading)
-        .font(.system(size: fontSize, design: .monospaced))
-        // Straight under the header, and a little room under the last line
-        // before the next file's.
-        .padding(.bottom, 4)
-        if wrap {
-            rows
-        } else {
-            ScrollView(.horizontal, showsIndicators: false) { rows }
+        } actions: {
+            if commit == nil { Button("Open File", glyph: .diff) { opened = f } }
+            if !threads.isEmpty { Button("Threads", glyph: .reviewComment) { listing = f } }
+            Button("Copy Path", systemImage: "doc.on.doc") { UIPasteboard.general.string = barePath(f.path) }
         }
     }
 
-    private func note(_ text: String, color: Color = .dim) -> some View {
-        Text(text)
-            .font(.footnote)
-            .foregroundStyle(color)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-    }
-
-    private func load() async {
-        let key = PullSides.key(files, file)
-        do {
-            let d: FileDiff
-            if let seen = sides ?? PullSides.cache[key] {
-                d = seen
-            } else {
-                d = try await TrackerCore.pullFile(tracker, files: files, file: file)
-                PullSides.cache[key] = d
-            }
-            model = DiffModel(original: d.original, modified: d.modified, hideWhitespace: hideWhitespace,
-                              syntax: model?.syntax)
-            sides = d
-            unfolded = []
-            if model?.syntax == nil {
-                model?.syntax = await DiffSyntax.of(original: d.original, modified: d.modified, path: file.path)
-            }
-        } catch {
-            self.error = error.userMessage
-        }
-    }
-}
-
-/// The files as a tree of their folders, to go to one of them.
-private struct PullFileList: View {
-    let files: PullFiles
-    /// How many files there are: the forge's count where it has one.
-    let count: Int?
-    let go: (String) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var closed: Set<String> = []
-
-    var body: some View {
-        NavigationStack {
-            List {
-                ForEach(pullFileRows(pullFileTree(files.files), closed: closed)) { row in
-                    Group {
-                        if let f = row.node.file {
-                            Button { go(f.path) } label: {
-                                HStack {
-                                    ChangeRow(file: ChangedFile(path: f.path, change: f.change), showsFolder: false)
-                                    Spacer()
-                                    if let a = f.additions, let d = f.deletions {
-                                        (Text("+\(a)").foregroundStyle(Color.ok) + Text(" −\(d)").foregroundStyle(Color.bad))
-                                            .font(.caption.monospacedDigit())
-                                    }
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                        } else {
-                            folder(row.node)
-                        }
-                    }
-                    .padding(.leading, CGFloat(row.depth) * 14)
-                    .listRowBackground(Color.surface)
-                }
-            }
-            .canvasBackground()
-            .navigationTitle(count.map { $0 == 1 ? "1 File" : "\($0) Files" } ?? "Files")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+    /// One file's diff among the rest. Only the whole pull request's files,
+    /// rather than a commit's, have its threads and drafts at their lines and
+    /// take a new thread.
+    private func changes(_ f: PullFile, in files: PullFiles, width: CGFloat) -> some View {
+        let whole = commit == nil
+        return DiffFileSection(
+            key: [files.repo, files.base, files.head, f.path].joined(separator: "\n"), path: f.path,
+            sides: .pulls, width: width, hideWhitespace: hideWhitespace,
+            empty: f.oldPath != nil ? "Renamed, with nothing in it changed." : "Nothing in it to show.",
+            load: { try await TrackerCore.pullFile(tracker, files: files, file: f) },
+            tap: { line in if whole { commenting = LineTarget(file: f, line: line) } }
+        ) { line, layout in
+            if whole {
+                PullRemarks(line: line, layout: layout, path: f.path, threads: store.threads(on: f.path),
+                            drafts: drafts) { listing = f }
             }
         }
-        .presentationDetents([.medium, .large])
-    }
-
-    private func folder(_ node: PullFileNode) -> some View {
-        let open = !closed.contains(node.path)
-        return Button {
-            if open { closed.insert(node.path) } else { closed.remove(node.path) }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.semibold))
-                    .rotationEffect(.degrees(open ? 90 : 0))
-                    .foregroundStyle(.dim)
-                    .frame(width: 16)
-                Image(glyph: .folder).foregroundStyle(.dim)
-                Text(node.name).font(.callout).foregroundStyle(.ink).lineLimit(1).truncationMode(.head)
-                Spacer()
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Folder \(node.name)")
-        .accessibilityValue(open ? "Expanded" : "Collapsed")
     }
 }
 

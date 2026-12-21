@@ -80,6 +80,13 @@ struct ChatView: View {
     @State private var queued: [ChatItem] = []
     /// Files to send with the next message.
     @State private var attached: [ChatUpload] = []
+    /// Messages sent that the host has not said it has, drawn at once,
+    /// rising out of the composer: see `Outgoing`.
+    @State private var outgoing: [Outgoing] = []
+    /// Where the composer's field and files are, for a message to rise from.
+    @State private var pads = LaunchPads()
+    /// Where each of `outgoing` is in the list, for its flight to head to.
+    @State private var flights = Flights()
     @State private var choosingPhotos = false
     @State private var choosingFiles = false
     @State private var photos: [PhotosPickerItem] = []
@@ -144,6 +151,13 @@ struct ChatView: View {
     }
 
     var body: some View {
+        let echoes = self.echoes
+        let sending = outgoing.filter { !($0.landed && echoes[$0.id] != nil) }
+        // The host's copies of messages still drawn as on their way, and the
+        // day a copy would start, out of sight until those have landed.
+        let hidden = Set(sending.compactMap { echoes[$0.id] }.flatMap { [$0, "\($0).day"] })
+        let items = hidden.isEmpty ? self.items : self.items.filter { !hidden.contains($0.id) }
+        let queued = hidden.isEmpty ? self.queued : self.queued.filter { !hidden.contains($0.id) }
         let grouped = ChatItem.group(items, working: working)
         let started = working ? ChatTranscript.turnStart(chat.entries) : nil
         // The clock is on the work log's line while it has one.
@@ -166,8 +180,9 @@ struct ChatView: View {
                     // scrolled, until the next message came.
                     List {
                         Group {
-                            if items.isEmpty && queued.isEmpty && waiting.isEmpty { emptyState }
+                            if items.isEmpty && queued.isEmpty && waiting.isEmpty && sending.isEmpty { emptyState }
                             ChatRows(items: grouped, cwd: Self.cwd, working: working, receipts: chat.receipts, agent: agent ?? "claude")
+                            sendingRows(sending.filter { !$0.behind }, after: items)
                             // Under whatever is being written, for the whole
                             // turn, as on the desktop; not the dots while a
                             // tool call is running, whose line has its own,
@@ -177,6 +192,7 @@ struct ChatView: View {
                                     started: working && chat.pending.isEmpty && !shellRunning && !liveFold
                                         ? started : nil)
                             ChatRows(items: queued, cwd: Self.cwd, working: working, receipts: chat.receipts)
+                            sendingRows(sending.filter(\.behind), after: nil)
                             // What is waiting on the server to be said, last,
                             // on your side: it is what you will say next.
                             ForEach(waiting) { m in
@@ -190,7 +206,7 @@ struct ChatView: View {
                                 // arrives: that came after the new one's
                                 // appearing, and left the arrow up for good.
                                 .onDisappear { [empty = items.isEmpty] in
-                                    if items.isEmpty == empty { atBottom = false }
+                                    if items.isEmpty == empty && !end.gliding { atBottom = false }
                                 }
                         }
                         .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 14))
@@ -221,11 +237,16 @@ struct ChatView: View {
                     .onChange(of: waiting.count) { if atBottom { end.scroll() } }
                     .background {
                         FollowsReply(chat: chat) {
-                            if atBottom { end.scroll() }
+                            if atBottom { end.glide() }
                         }
                     }
                     .scrollDismissesKeyboard(.interactively)
                     .background { ListEnd.Finder(end: end) }
+                    FlightLayer(flights: flights,
+                                flying: sending.compactMap { o in
+                                    o.landed ? nil : o.from.map { .init(id: o.id, prompt: o.prompt, from: $0) }
+                                },
+                                landed: land)
                     if !atBottom {
                         Button {
                             end.scroll(animated: true)
@@ -310,8 +331,9 @@ struct ChatView: View {
             atBottom = false
             ChatView.reveal(at.id, in: proxy)
         } else if !had || atBottom {
-            end.scroll()
+            if had { end.glide() } else { end.scroll() }
         }
+        settle()
     }
 
     /// Scrolls a row to the middle: once the stack has been made again with
@@ -634,6 +656,7 @@ struct ChatView: View {
             }
             if !attached.isEmpty {
                 AttachedStrip(files: attached) { f in attached.removeAll { $0.id == f.id } }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { pads.strip = $0 }
             }
             modeNote
             if let at = later { scheduleLine(at) }
@@ -648,6 +671,7 @@ struct ChatView: View {
                 .textInputAutocapitalization(isCode ? TextInputAutocapitalization.never : .sentences)
                 .focused($composing)
                 .id(field)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { pads.field = $0 }
                 // Level with the round buttons beside it when shut, and the
                 // card's text inset when open.
                 .padding(.vertical, open ? 0 : 7)
@@ -797,6 +821,7 @@ struct ChatView: View {
         // Emptied now rather than once the server has it, so nothing typed
         // during the round trip is wiped with it; put back if it fails and
         // nothing new has been typed.
+        let on = launch(text: text, files: files)
         empty()
         attached = []
         sending = true
@@ -810,10 +835,112 @@ struct ChatView: View {
                 if steering { try await chat.interrupt() }
                 try await chat.send(text, files: files)
             } catch {
+                outgoing.removeAll { $0.id == on }
                 if draft.isEmpty { draft = text }
                 if attached.isEmpty { attached = files }
                 chat.error = error.userMessage
             }
+        }
+    }
+
+    // MARK: On its way
+
+    /// A message sent, drawn at once as the host will keep it, rising from
+    /// where it was in the composer: the words from the field, or the whole
+    /// of it from the files, growing from their size there. Returns its id,
+    /// to take it back if sending fails.
+    private func launch(text: String, files: [ChatUpload]) -> UUID {
+        let pictures = files.filter(Self.keptAsPicture)
+        let prompt = Prompt(text: text, pictures: pictures.map { Picture(mime: $0.mime, data: $0.data) },
+                            files: files.filter { !Self.keptAsPicture($0) }.map(\.name), sent: Date(), read: nil)
+        // The strip's first file is 14 points in and 10 down, 56 wide when it
+        // is a picture; the bubble's words 13 in and 8 down from its corner.
+        let from: Launch? = files.isEmpty
+            ? pads.field.map { Launch(origin: CGPoint(x: $0.minX - 13, y: $0.minY - 8)) }
+            : pads.strip.map { Launch(origin: CGPoint(x: $0.minX + 14, y: $0.minY + 10),
+                                      width: pictures.isEmpty ? nil : 56) }
+        let o = Outgoing(prompt: prompt, after: chat.entries.last?.seq ?? 0, behind: working && chat.receipts,
+                         from: from)
+        outgoing.append(o)
+        // Sending goes to the foot of the conversation, as Messages does.
+        atBottom = true
+        end.glide()
+        // Landed when its flight does; this in case it never flies, with
+        // nowhere to fly from or its row never laid out.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Outgoing.landing) { land(o.id) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Outgoing.lost) {
+            outgoing.removeAll { $0.id == o.id }
+            flights.targets[o.id] = nil
+        }
+        return o.id
+    }
+
+    /// A message on its way has landed: its row shows, in place of its
+    /// flight, and lets go for the host's copy if that has come.
+    private func land(_ id: UUID) {
+        if let i = outgoing.firstIndex(where: { $0.id == id }), !outgoing[i].landed {
+            var quiet = Transaction()
+            quiet.disablesAnimations = true
+            withTransaction(quiet) { outgoing[i].landed = true }
+        }
+        settle()
+    }
+
+    /// The pictures the host keeps the bytes of, and so sends back to be
+    /// drawn; anything else comes back as its name. As `PICTURE_TYPES` and
+    /// `PICTURE_BASE64` in `hura-agent.mjs`.
+    private static func keptAsPicture(_ f: ChatUpload) -> Bool {
+        ["image/png", "image/jpeg", "image/gif", "image/webp"].contains(f.mime) && f.data.utf8.count <= 5 << 20
+    }
+
+    /// Each message on its way matched with the host's copy of it, once that
+    /// has come, by the copy's row: the first of your messages with its
+    /// words and as many files, after the entry it was sent at.
+    private var echoes: [UUID: String] {
+        var found: [UUID: String] = [:]
+        var claimed = Set<String>()
+        for o in outgoing {
+            for case let .prompt(id, p) in items + queued {
+                guard let seq = ChatItem.seq(of: id), seq > o.after, !claimed.contains(id),
+                      p.text == o.prompt.text, p.pictures.count == o.prompt.pictures.count,
+                      p.files.count == o.prompt.files.count else { continue }
+                found[o.id] = id
+                claimed.insert(id)
+                break
+            }
+        }
+        return found
+    }
+
+    /// Lets go of each message on its way whose copy has come and that has
+    /// landed: the copy takes its place, where it already is.
+    private func settle() {
+        let echoes = echoes
+        guard outgoing.contains(where: { $0.landed && echoes[$0.id] != nil }) else { return }
+        var quiet = Transaction()
+        quiet.disablesAnimations = true
+        withTransaction(quiet) {
+            for o in outgoing where o.landed && echoes[o.id] != nil { flights.targets[o.id] = nil }
+            outgoing.removeAll { $0.landed && echoes[$0.id] != nil }
+        }
+    }
+
+    /// Messages on their way, where their copies will be: after the
+    /// conversation, or behind the turn with the queued ones. Under the day's
+    /// line the copy would start with, drawn now so it does not push the
+    /// message down when the copy takes its place; one behind a turn has
+    /// none until it is read.
+    @ViewBuilder
+    private func sendingRows(_ these: [Outgoing], after items: [ChatItem]?) -> some View {
+        if let first = these.first, let items, let sent = first.prompt.sent {
+            let day: Date? = items.lazy.reversed().compactMap { if case let .day(_, d) = $0 { d } else { nil } }.first
+            if day.map({ !Calendar.current.isDate($0, inSameDayAs: sent) }) ?? true {
+                ChatRows(items: [.day(id: "sending.day", date: sent)], cwd: Self.cwd, working: working)
+            }
+        }
+        ForEach(these) { o in
+            PromptRow(id: "sending.\(o.id)", prompt: o.prompt, receipts: false, working: working,
+                      flying: !o.landed && o.from != nil, at: { flights.targets[o.id] = $0 })
         }
     }
 
@@ -931,7 +1058,7 @@ private struct Writing: View {
 
     var body: some View {
         if !chat.streaming.isEmpty {
-            MarkdownText(text: chat.streaming).opacity(0.8)
+            SmoothMarkdown(text: chat.streaming).opacity(0.8)
         }
         // T3 Code's line for a turn under way, as the desktop's: "Working
         // for" and a running clock, with no spinner beside it.
@@ -1121,6 +1248,35 @@ private struct TightLabel: LabelStyle {
     }
 }
 
+/// A message you have sent that the host has not said it has. `after` is the
+/// last entry there was when it was sent, so only a message after it can be
+/// its copy; `behind`, whether it waits behind a turn with the queued ones,
+/// which is where its copy will be. Drawn until its copy has come and it has
+/// finished rising (`landed`), so the move is never cut short.
+private struct Outgoing: Identifiable {
+    let id = UUID()
+    var prompt: Prompt
+    var after: UInt64
+    var behind: Bool
+    var from: Launch?
+    var landed = false
+
+    /// How long it is given to land before it is shown in place anyway: its
+    /// flight takes about half of this.
+    static let landing: Double = 1.2
+    /// How long a copy is waited for before the message is taken to be
+    /// lost, and goes; the error says why, when there is one.
+    static let lost: Double = 20
+}
+
+/// Where the composer's field and its strip of files are on the screen, as
+/// they last laid out. A reference nothing observes, so keeping it up to date
+/// as the composer moves draws nothing again.
+final class LaunchPads {
+    var field: CGRect?
+    var strip: CGRect?
+}
+
 /// A subagent to follow, as `sheet(item:)` wants one.
 private struct Following: Identifiable {
     var id: String
@@ -1152,6 +1308,63 @@ final class ListEnd {
                 view.setContentOffset(CGPoint(x: view.contentOffset.x, y: y), animated: animated)
                 if animated { break }
             }
+        }
+    }
+
+    /// A glide under way, and when it was last asked to go on.
+    private var link: CADisplayLink?
+    private var asked = Date.distantPast
+    /// Gliding to the end: the end's row passing out of sight on the way is
+    /// not someone scrolling away from it.
+    private(set) var gliding = false
+
+    /// To the end by gliding, while it grows: each frame a share of the way
+    /// that is left, so a new line of a reply slides into view rather than
+    /// the list leaping a line at a time. Goes on a moment after the last
+    /// ask, since the reply is let out for a moment after the last of it
+    /// comes (`Reveal`). A long way -- a card that came in tall -- is jumped,
+    /// and a finger on the list stops it.
+    func glide() {
+        guard view != nil, !UIAccessibility.isReduceMotionEnabled else { return scroll() }
+        asked = Date()
+        if link != nil { return }
+        let link = CADisplayLink(target: Step(end: self), selector: #selector(Step.tick(_:)))
+        link.add(to: .main, forMode: .common)
+        self.link = link
+        gliding = true
+    }
+
+    fileprivate func step() {
+        guard let view, !view.isTracking, !view.isDecelerating else { return stop() }
+        let y = max(-view.adjustedContentInset.top,
+                    view.contentSize.height + view.adjustedContentInset.bottom - view.bounds.height)
+        let left = y - view.contentOffset.y
+        if left > view.bounds.height * 0.75 || left < -1 {
+            view.setContentOffset(CGPoint(x: view.contentOffset.x, y: y), animated: false)
+        } else if left > 0.5 {
+            view.setContentOffset(CGPoint(x: view.contentOffset.x, y: view.contentOffset.y + max(0.5, left * 0.2)),
+                                  animated: false)
+        } else if Date().timeIntervalSince(asked) > 0.6 {
+            stop()
+        }
+    }
+
+    private func stop() {
+        link?.invalidate()
+        link = nil
+        gliding = false
+    }
+
+    /// The display link's target, which it holds strongly. On the main run
+    /// loop, so on the main actor.
+    @MainActor
+    private final class Step: NSObject {
+        weak var end: ListEnd?
+        init(end: ListEnd) { self.end = end }
+        @objc func tick(_ link: CADisplayLink) {
+            // The list gone with its glide under way.
+            guard let end else { return link.invalidate() }
+            end.step()
         }
     }
 

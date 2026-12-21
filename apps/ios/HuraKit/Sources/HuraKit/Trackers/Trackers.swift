@@ -691,6 +691,14 @@ public struct PullFile: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var deletions: Int?
     public var id: String { path }
 
+    public init(path: String, oldPath: String? = nil, change: String, additions: Int? = nil, deletions: Int? = nil) {
+        self.path = path
+        self.change = change
+        self.oldPath = oldPath
+        self.additions = additions
+        self.deletions = deletions
+    }
+
     enum CodingKeys: String, CodingKey {
         case path, change, additions, deletions
         case oldPath = "old_path"

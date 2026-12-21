@@ -95,6 +95,17 @@ struct UnifiedDiffTests {
         #expect(lines.map(\.text) == ["a", "b", "B", "c"])
     }
 
+    /// A file on its own is its lines unchanged, numbered once, from one,
+    /// whatever its line endings.
+    @Test func aFileIsItsLinesNumberedOnce() {
+        let lines = UnifiedDiff.plain("first\r\n\tsecond\n\nlast\n")
+        #expect(lines.map(\.kind) == [.same, .same, .same, .same])
+        #expect(lines.map(\.new) == [1, 2, 3, 4])
+        #expect(lines.allSatisfy { $0.old == nil })
+        #expect(lines.map(\.text) == ["first", "\tsecond", "", "last"])
+        #expect(UnifiedDiff.plain("").isEmpty)
+    }
+
     @Test func foldsWhatDidNotChange() {
         let original = (1...20).map(String.init).joined(separator: "\n")
         let modified = original.replacingOccurrences(of: "\n10\n", with: "\nten\n")

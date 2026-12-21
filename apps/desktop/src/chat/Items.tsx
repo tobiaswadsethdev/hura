@@ -17,7 +17,7 @@ import { createContext, Fragment, memo, useContext, useEffect, useLayoutEffect, 
 
 import { useContextMenu } from "../ContextMenu";
 import { baseName, Downloader, downloadItems, pathsIn } from "../Download";
-import { Fold, scrollParent, slide } from "../Fold";
+import { Fold, lessMotion, scrollParent, slide } from "../Fold";
 import type { ChatFile } from "../gen/ChatFile";
 import {
   Agent,
@@ -42,6 +42,7 @@ import {
 import { AgentMark, agentOf } from "../agents";
 import { Markdown } from "../Markdown";
 import { leadingCommand } from "./commands";
+import { farFromFoot } from "./smooth";
 import { since, Ticking, useNow } from "./elapsed";
 import { type Item, type Located, type ToolCall, type ToolResult, TYPED_SKILL } from "./transcript";
 import { ChatImage, sentPicture } from "./pictures";
@@ -498,25 +499,52 @@ const ShellCard = memo(function ShellCard({ item }: { item: Extract<Item, { kind
 /// What was sent with a message: a picture the model saw as itself, and any
 /// other file as the path the agent was given. `seq` is the message's entry,
 /// which a picture the replay held back is asked for by.
-function SentFiles({ files, seq }: { files: ChatFile[]; seq: number }) {
+/// The files sent with a message, over its words: the pictures in a row of
+/// their own, then the rest as a row of names, each in the order attached. A
+/// name beside a picture sat at its top corner as if left there.
+function SentFiles({ files, seq, from }: { files: ChatFile[]; seq: number; from?: Launch }) {
+  const group = useRef<HTMLDivElement>(null);
+  const pictures = files.flatMap((f) => {
+    const picture = sentPicture(f, seq);
+    return picture ? [{ f, picture }] : [];
+  });
+  const named = files.filter((f) => !sentPicture(f, seq));
+  // From where they were waiting in the composer, growing from the size the
+  // first of them was drawn there.
+  useLayoutEffect(() => {
+    const el = group.current;
+    const first = el?.querySelector("li");
+    if (!el || !first || !from) return;
+    const width = first.getBoundingClientRect().width;
+    const grow = from.width && width ? Math.min(1, Math.max(0.2, from.width / width)) : 1;
+    rise(el, from, () => first.getBoundingClientRect(), { grow });
+    // Once, as they are sent.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return (
-    <ul className="chat-sent">
-      {files.map((f) => {
-        const picture = sentPicture(f, seq);
-        return picture ? (
-          <li key={f.path} title={f.path}>
-            <ChatImage picture={picture} alt={f.name} />
-          </li>
-        ) : (
-          <li key={f.path} title={f.path}>
-            <span className="chat-file">
-              <Attach />
-              {f.name}
-            </span>
-          </li>
-        );
-      })}
-    </ul>
+    <div className="chat-sent" ref={group}>
+      {pictures.length > 0 && (
+        <ul>
+          {pictures.map(({ f, picture }) => (
+            <li key={f.path} title={f.path}>
+              <ChatImage picture={picture} alt={f.name} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {named.length > 0 && (
+        <ul>
+          {named.map((f) => (
+            <li key={f.path} title={f.path}>
+              <span className="chat-file">
+                <Attach />
+                {f.name}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -719,10 +747,71 @@ function PromptWords({ text }: { text: string }) {
   );
 }
 
-function Prompt({ text }: { text: string }) {
+/// Where a part of a message being sent was in the composer, for it to rise
+/// from: its text's first character, or its first file's top left corner and
+/// width.
+export type Launch = { left: number; top: number; width?: number };
+
+/// Sent from the composer, as a messaging app sends one: a message's words
+/// and files lift out of the box to the foot of the conversation, which
+/// glides up to make room for them as they come. `el` is moved so that the
+/// point `start` (in the window, where it is now) starts at `from`, and, given
+/// `grow`, from `grow` times its size there. Measured where it is now, since
+/// the move is relative and ends in its place however far the conversation
+/// has scrolled meanwhile; unless the conversation is about to jump to its
+/// foot from far above, which it is taken to first.
+function rise(
+  el: HTMLElement,
+  from: Launch,
+  start: (el: HTMLElement) => { left: number; top: number },
+  { grow = 1, keyframes }: { grow?: number; keyframes?: [Keyframe, Keyframe] } = {},
+) {
+  if (lessMotion()) return;
+  const scroller = scrollParent(el);
+  if (scroller && farFromFoot(scroller)) scroller.scrollTop = scroller.scrollHeight;
+  const box = el.getBoundingClientRect();
+  const at = start(el);
+  const dx = from.left - at.left;
+  const dy = from.top - at.top;
+  for (const a of el.getAnimations()) a.cancel();
+  el.animate(
+    [
+      {
+        transform: `translate(${dx}px, ${dy}px) scale(${grow})`,
+        transformOrigin: `${at.left - box.left}px ${at.top - box.top}px`,
+        ...keyframes?.[0],
+      },
+      { transform: "none", transformOrigin: `${at.left - box.left}px ${at.top - box.top}px`, ...keyframes?.[1] },
+    ],
+    // Quick off the mark and settling gently, as a spring does.
+    { duration: 460, easing: "cubic-bezier(0.2, 0.9, 0.3, 1)" },
+  );
+}
+
+function Prompt({ text, from }: { text: string; from?: Launch }) {
   const unpin = useContext(Unpin);
   const bubble = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
+
+  // The words from where they were typed, the bubble filling in round them.
+  useLayoutEffect(() => {
+    const el = bubble.current;
+    if (!el || !from) return;
+    rise(
+      el,
+      from,
+      (el) => {
+        const box = el.getBoundingClientRect();
+        const pad = parseFloat(getComputedStyle(el).paddingLeft) || 0;
+        return { left: box.left + pad, top: box.top + pad };
+      },
+      {
+        keyframes: [{ backgroundColor: "transparent" }, { backgroundColor: getComputedStyle(el).backgroundColor }],
+      },
+    );
+    // Once, as it is sent: `from` does not change after.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   /// The height it is cut to, while it is long enough to be.
   const [cut, setCut] = useState<number | null>(null);
   const [all, setAll] = useState(false);
@@ -823,6 +912,37 @@ function Prompt({ text }: { text: string }) {
         </button>
       )}
     </div>
+  );
+}
+
+/// A message on its way: drawn as soon as it is sent, rising from the
+/// composer, until the host has it and the transcript draws it in its place.
+/// Its time and no tick, since it is not in the sandbox yet.
+export function Sending({
+  text,
+  files,
+  at,
+  from,
+  filesFrom,
+}: {
+  text: string;
+  /// As the host will keep them, so nothing changes when its copy takes over:
+  /// see `sentAs` in `chat/files.ts`.
+  files: ChatFile[];
+  at: number;
+  from?: Launch;
+  filesFrom?: Launch;
+}) {
+  return (
+    <>
+      {files.length > 0 && <SentFiles files={files} seq={0} from={filesFrom} />}
+      {text && <Prompt text={text} from={from} />}
+      <div className="chat-prompt-foot chat-sending-foot">
+        <p className="chat-receipt" title="Sending">
+          {clock(at)}
+        </p>
+      </div>
+    </>
   );
 }
 

@@ -188,8 +188,8 @@ worktree's dock: the desktop's, as one screen with a pane for each.
 
 | | |
 | --- | --- |
-| Files | the working copy, read-only. Images are shown and zoom. A file, a folder (as a zip), or a path typed anywhere in the sandbox can be taken out to the share sheet |
-| Git | what is staged and what is not, each file's diff, commit, push and pull. Tapping a line of a diff adds a review remark; **Send Review to the Agent** sends them all as one message |
+| Files | the working copy, read-only. Images are shown and zoom; text is drawn as a diff is, with its syntax colours and the text size and wrapping of the **View** menu. A file, a folder (as a zip), or a path typed anywhere in the sandbox can be taken out to the share sheet |
+| Git | what is staged and what is not, commit, push and pull. Tapping a file opens its group, **Staged** or **Changes**, as a pull request's files are: every file's diff in one scroll, each under a header that folds it, opened at the file tapped, with **Files** to jump to another. Tapping a line of a diff adds a review remark; **Send Review to the Agent** sends them all as one message |
 | Events | what the sandbox reached and was refused, grouped by endpoint: allow the host or only some paths, or block it. See [policy.md](policy.md#acting-on-a-denial) |
 | Policy | the sandbox's rules, to remove one |
 | Ports | what the sandbox listens on, and its processes, to preview or stop |

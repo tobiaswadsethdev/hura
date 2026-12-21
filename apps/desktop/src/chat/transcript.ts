@@ -86,7 +86,7 @@ export type Item =
   | { kind: "steps"; key: string; items: Item[]; live: boolean; from: number | null };
 
 /// The same calendar day, where this window is.
-function sameDay(a: number, b: number): boolean {
+export function sameDay(a: number, b: number): boolean {
   return new Date(a).toDateString() === new Date(b).toDateString();
 }
 
@@ -211,6 +211,12 @@ function status(s: unknown): Agent["status"] {
 /// receipt for waits; one kept before the host gave them stays where it was
 /// sent. So does one older than the last message read, which was dropped
 /// rather than read: a host restarted with it queued never delivered it.
+///
+/// Nor does one sent while no turn is running and none is waiting before it:
+/// it starts the next turn, so nothing can come between it and its reply, and
+/// waiting for its receipt -- which comes only once Claude Code has taken it
+/// in, seconds later if it is starting -- drew it under the turn's "Working"
+/// line until then, and moved it above when it came.
 export function build(entries: ChatEntry[]): Built {
   const items: Item[] = [];
   const calls = new Map<string, ToolCall>();
@@ -228,6 +234,8 @@ export function build(entries: ChatEntry[]): Built {
   }
   /// Waiting for their receipt, to be placed where it comes.
   const held = new Map<string, Extract<Item, { kind: "prompt" }>>();
+  /// A turn is under way: from a message being placed until its result.
+  let turning = false;
   const agents = new Map<string, Agent & { callId: string | null }>();
   // Claude Code's own account of the background commands, by task id: when
   // each started, and how it ended. It follows every Bash call as a task now,
@@ -274,15 +282,22 @@ export function build(entries: ChatEntry[]): Built {
           read: null,
         };
         prompts.set(ev.uuid, prompt);
-        if (read.has(ev.uuid) || (ev.receipt && entry.seq > lastRead)) held.set(ev.uuid, prompt);
-        else place(prompt, entry.at);
+        const waits = read.has(ev.uuid) || (ev.receipt && entry.seq > lastRead);
+        if (waits && (turning || held.size > 0)) held.set(ev.uuid, prompt);
+        else {
+          place(prompt, entry.at);
+          turning = true;
+        }
         break;
       }
       case "read": {
         const prompt = prompts.get(ev.uuid);
         if (!prompt) break;
         prompt.read = entry.at;
-        if (held.delete(ev.uuid)) place(prompt, entry.at);
+        if (held.delete(ev.uuid)) {
+          place(prompt, entry.at);
+          turning = true;
+        }
         break;
       }
       case "answer": {
@@ -461,6 +476,7 @@ export function build(entries: ChatEntry[]): Built {
         break;
       }
       case "result": {
+        turning = false;
         const r = msg as ResultMessage;
         const facts = seconds(r.duration_ms);
         const ms = typeof r.duration_ms === "number" ? r.duration_ms : null;

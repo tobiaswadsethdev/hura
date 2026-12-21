@@ -17,33 +17,38 @@ struct GitPane: View {
     @State private var discarding: String?
 
     var body: some View {
-        Loaded(value: answer, error: error) { answer in
+        Loaded(value: answer, error: error, canvas: false) { answer in
             List {
-                header(answer)
-                let s = answer.status
-                if s.staged.isEmpty && s.unstaged.isEmpty {
-                    Section {
-                        Label("Nothing to commit", glyph: .passing).foregroundStyle(Color.ok)
-                    }
-                } else {
-                    Section {
-                        TextField("Commit message", text: $message, axis: .vertical)
-                            .lineLimit(1...5)
-                        Button {
-                            run("commit", [.commit(message)])
-                        } label: {
-                            Label(s.staged.isEmpty ? "Stage something first" : "Commit \(s.staged.count)",
-                                  glyph: .commit)
+                Group {
+                    header(answer)
+                    let s = answer.status
+                    if s.staged.isEmpty && s.unstaged.isEmpty {
+                        Section {
+                            Label("Nothing to commit", glyph: .passing).foregroundStyle(Color.ok)
                         }
-                        .disabled(running != nil || s.staged.isEmpty
-                            || message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    } else {
+                        Section {
+                            TextField("Commit message", text: $message, axis: .vertical)
+                                .lineLimit(1...5)
+                            Button {
+                                run("commit", [.commit(message)])
+                            } label: {
+                                Label(s.staged.isEmpty ? "Stage something first" : "Commit \(s.staged.count)",
+                                      glyph: .commit)
+                            }
+                            .disabled(running != nil || s.staged.isEmpty
+                                || message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                        changes("Staged", s.staged, against: .staged, verb: "Unstage") { .unstage($0) }
+                        changes("Changes", s.unstaged, against: .worktree, verb: "Stage") { .stage($0) }
                     }
-                    changes("Staged", s.staged, against: .staged, verb: "Unstage") { .unstage($0) }
-                    changes("Changes", s.unstaged, against: .worktree, verb: "Stage") { .stage($0) }
+                    review
                 }
-                review
+                .listRowBackground(Color.cardTint)
             }
             .listStyle(.insetGrouped)
+            // On the dock's canvas (`DockView`), not the system's background.
+            .scrollContentBackground(.hidden)
         }
         .refreshable { await load() }
         .task { await load() }
@@ -121,9 +126,10 @@ struct GitPane: View {
         if !files.isEmpty {
             Section {
                 ForEach(files, id: \.self) { f in
+                    // All of them in one scroll, as a pull request's, at this one.
                     NavigationLink {
-                        FileDiffView(server: server, name: name, path: f.path, against: against)
-                            .toolbar(.hidden, for: .tabBar)
+                        SessionChangesView(server: server, name: name, title: title, files: files, against: against,
+                                           at: f.path)
                     } label: {
                         ChangeRow(file: f)
                     }
@@ -282,14 +288,12 @@ struct FileDiffView: View {
     @State private var comments: [Comment] = []
     @State private var error: String?
     @State private var failed: String?
-    @State private var writing: UnifiedDiff.Line?
-    @State private var draft = ""
+    @State private var writing: Remarking?
     @State private var jump: String?
     /// Counts loads, so each one starts with nothing unfolded.
     @State private var loads = 0
     @AppStorage("diff.wrap") private var wrap = false
     @AppStorage(DiffModel.hideWhitespaceKey) private var hideWhitespace = true
-    @FocusState private var typing: Bool
 
     init(server: Server, name: String, path: String, against: Against) {
         self.server = server
@@ -299,34 +303,49 @@ struct FileDiffView: View {
     }
 
     private var mine: [Comment] { comments.filter { $0.file == path } }
+    /// Folded shut from its header, as among the rest of the files.
+    @State private var shut = false
 
     var body: some View {
-        Loaded(value: diff, error: error) { diff in
+        Loaded(value: diff, error: error, canvas: false) { diff in
             if diff.binary {
                 ContentUnavailableView("Binary file", image: Glyph.binary.name,
                                        description: Text("There's no diff to show."))
             } else if let model {
                 VStack(spacing: 0) {
-                    Text("\(diff.originalLabel) → \(diff.modifiedLabel)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(6)
-                        .background(.bar)
-                    DiffLines(model: model, jump: $jump, tap: { line in
-                        guard line.new != nil else { return }
-                        draft = ""
-                        writing = line
-                    }) { line, layout in
-                        remarks(line, layout)
+                    // The header it has among the rest (`SessionChangesView`).
+                    DiffFileHeader(path: path, shut: shut, additions: model.added, deletions: model.removed) {
+                        shut.toggle()
+                    } extras: {
+                        EmptyView()
+                    } actions: {
+                        Button("Copy Path", systemImage: "doc.on.doc") { UIPasteboard.general.string = path }
                     }
-                    .id(loads)
+                    if shut {
+                        Spacer()
+                    } else {
+                        DiffLines(model: model, jump: $jump, tap: { line in
+                            if line.new != nil { writing = Remarking(path: path, line: line) }
+                        }) { line, layout in
+                            SessionRemarks(line: line, layout: layout, remarks: mine, wrap: wrap) { c in
+                                Task {
+                                    do { comments = try await server.api.uncomment(name, id: c.id) } catch {
+                                        failed = error.userMessage
+                                    }
+                                }
+                            }
+                        }
+                        .id(loads)
+                    }
                 }
             }
         }
+        .groveCanvas()
         .navigationTitle((path as NSString).lastPathComponent)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            DiffTitle(title: (path as NSString).lastPathComponent,
+                      under: diff.map { "\($0.originalLabel) → \($0.modifiedLabel)" })
             ToolbarItemGroup(placement: .primaryAction) {
                 if (model?.changes.count ?? 0) > 1 {
                     Button("Previous Change", systemImage: "chevron.up") { jump = model?.step(-1, from: jump) }
@@ -339,40 +358,13 @@ struct FileDiffView: View {
                         Text("Working copy against the index").tag(Against.worktree)
                         Text("Against the base branch").tag(Against.base)
                     }
-                    Button("Copy Path", systemImage: "doc.on.doc") { UIPasteboard.general.string = path }
                 } label: {
-                    Label("Compare", glyph: .diff)
+                    Label("View", systemImage: "gearshape")
                 }
             }
         }
-        .sheet(item: $writing) { line in
-            NavigationStack {
-                Form {
-                    Section {
-                        Text(line.text).font(.caption.monospaced())
-                    } header: {
-                        Text("\(path):\(line.new ?? 0)")
-                    }
-                    Section {
-                        TextField("Your remark", text: $draft, axis: .vertical)
-                            .lineLimit(3...10)
-                            .focused($typing)
-                            .onAppear { typing = true }
-                    } footer: {
-                        Text("Kept with the review until you send it to the agent from Git.")
-                    }
-                }
-                .navigationTitle("Comment")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { writing = nil } }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Add") { add(line) }
-                            .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
-                }
-            }
-            .presentationDetents([.medium])
+        .sheet(item: $writing) { r in
+            RemarkSheet(path: r.path, line: r.line) { body in await add(body, on: r.line) }
         }
         .task(id: against) { await load() }
         // The same two sides, compared again: there is nothing to fetch.
@@ -384,35 +376,6 @@ struct FileDiffView: View {
             jump = nil
         }
         .failure($failed)
-    }
-
-    @ViewBuilder
-    private func remarks(_ line: UnifiedDiff.Line, _ layout: DiffLayout) -> some View {
-        let remarks = line.kind != .removed ? mine.filter { $0.line == line.new } : []
-        ForEach(remarks) { c in
-            HStack(alignment: .top, spacing: 6) {
-                Image(glyph: .reviewComment).foregroundStyle(Color.accentColor)
-                // A width of its own when the diff scrolls sideways: there is
-                // no edge for the text to wrap at.
-                Text(c.body)
-                    .font(.caption)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: wrap ? .infinity : 240, alignment: .leading)
-                Button {
-                    Task {
-                        do { comments = try await server.api.uncomment(name, id: c.id) } catch { failed = error.userMessage }
-                    }
-                } label: {
-                    Image(systemName: "xmark.circle").foregroundStyle(.secondary)
-                }
-                .accessibilityLabel("Remove the comment on line \(c.line)")
-            }
-            .padding(6)
-            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
-            .padding(.leading, layout.indent)
-            .padding(.trailing, 8)
-            .padding(.vertical, 2)
-        }
     }
 
     private func load() async {
@@ -432,16 +395,14 @@ struct FileDiffView: View {
         }
     }
 
-    private func add(_ line: UnifiedDiff.Line) {
-        let body = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        Task {
-            do {
-                comments = try await server.api.comment(name, NewComment(file: path, line: line.new ?? 0,
-                                                                         excerpt: line.text, body: body))
-                writing = nil
-            } catch {
-                failed = error.userMessage
-            }
+    private func add(_ body: String, on line: UnifiedDiff.Line) async -> Bool {
+        do {
+            comments = try await server.api.comment(name, NewComment(file: path, line: line.new ?? 0,
+                                                                     excerpt: line.text, body: body))
+            return true
+        } catch {
+            failed = error.userMessage
+            return false
         }
     }
 }

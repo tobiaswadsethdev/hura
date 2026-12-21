@@ -214,6 +214,19 @@ struct MarkdownImageTests {
     folded = ChatItem.fold([prompt(1, "x", "old", receipt: false), reply(2, "old reply"), prompt(3, "y", "new")])
     #expect(shown(folded.items) == [">old", "old reply"])
     #expect(shown(folded.queued) == [">new"])
+
+    // Sent with no turn running, it starts the next one: placed before its
+    // receipt comes, so it does not wait under "Working" and then jump.
+    var end = TranscriptEntry(seq: 4, kind: TranscriptEntry.Kind.turnEnd, at: at(4))
+    end.durationMS = 1000
+    let idle = [prompt(1, "a", "one"), read(2, "a"), reply(3, "reply one"), end]
+    folded = ChatItem.fold(idle + [prompt(5, "b", "two")])
+    #expect(shown(folded.items) == [">one", "reply one", ">two"])
+    #expect(folded.queued.isEmpty)
+    // And one sent behind it, before that turn has ended, still waits.
+    folded = ChatItem.fold(idle + [prompt(5, "b", "two"), prompt(6, "c", "three")])
+    #expect(shown(folded.items) == [">one", "reply one", ">two"])
+    #expect(shown(folded.queued) == [">three"])
 }
 
 /// Claude's words and the end of a turn say when, as your messages do, from
