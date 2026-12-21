@@ -2,13 +2,17 @@
 // went wrong). One window, no pages to step through: the NSIS installer's
 // welcome, folder and finish pages are the two rows here and a button.
 //
+// The app's updater runs it too. Then it starts installing on its own, since
+// the button for that was pressed in the app, and closes once the app is open
+// again.
+//
 // The work is the Rust side's (`src-tauri/src/main.rs`), which runs the NSIS
 // installer silently. That installer reports nothing while it runs, so the
 // bar says it is busy rather than how far along it is; it takes seconds.
 
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import mark from "../src-tauri/icons/icon.svg";
 import { CaptionClose, CaptionMinimize } from "../src/icons";
@@ -26,6 +30,9 @@ type About = {
   running: boolean;
   shortcut: boolean;
   unavailable: string | null;
+  /// Set when the app's updater started the setup. `restart` when the
+  /// installer is to start the app again afterwards, as the app asks it to.
+  update: { restart: boolean } | null;
 };
 
 type Phase =
@@ -46,6 +53,7 @@ const BROWSER: About = {
   running: false,
   shortcut: true,
   unavailable: "Open the setup itself to install.",
+  update: null,
 };
 
 export function Setup() {
@@ -80,6 +88,37 @@ export function Setup() {
       setPhase({ at: "failed", error: String(e) });
     }
   };
+
+  // An update installs where the app is and leaves its shortcuts alone, so
+  // it has nothing to ask. The installer starts the app again, and this
+  // window waits for it rather than leave the screen empty in between.
+  const update = async (restart: boolean) => {
+    setPhase({ at: "installing" });
+    try {
+      await invoke("update");
+    } catch (e) {
+      setPhase({ at: "failed", error: String(e) });
+      return;
+    }
+    if (restart) {
+      setPhase({ at: "done", opening: true });
+      if (await invoke<boolean>("started").catch(() => false)) {
+        await getCurrentWindow().close();
+        return;
+      }
+    }
+    setPhase({ at: "done" });
+  };
+
+  // Once, for the update the setup was started for. Not again after a
+  // failure: Try Again goes back to the button.
+  const begun = useRef(false);
+  useEffect(() => {
+    if (about?.update && !about.unavailable && !begun.current) {
+      begun.current = true;
+      void update(about.update.restart);
+    }
+  }, [about]);
 
   const change = async () => {
     const picked = await invoke<string | null>("choose", { location });
@@ -133,7 +172,14 @@ export function Setup() {
               title="Desktop shortcut"
               description={`A shortcut to ${product} on the desktop.`}
               control={
-                <Switch checked={shortcut} disabled={locked} onCheckedChange={setShortcut} aria-label="Desktop shortcut" />
+                // An update leaves the shortcuts as they are, so for one this
+                // only says whether there is one.
+                <Switch
+                  checked={shortcut}
+                  disabled={locked || !!about.update}
+                  onCheckedChange={setShortcut}
+                  aria-label="Desktop shortcut"
+                />
               }
             />
           </SettingsGroup>
@@ -161,7 +207,12 @@ export function Setup() {
 
         <div className="setup-foot">
           {phase.at === "ready" && about && (
-            <Button size="lg" disabled={!!about.unavailable} autoFocus onClick={() => void install()}>
+            <Button
+              size="lg"
+              disabled={!!about.unavailable}
+              autoFocus
+              onClick={() => void (about.update ? update(about.update.restart) : install())}
+            >
               {action(about)}
             </Button>
           )}
@@ -196,7 +247,7 @@ function line(about: About, phase: Phase): string {
   const { product, version, installed } = about;
   switch (phase.at) {
     case "installing":
-      return `Installing ${product} ${version}…`;
+      return about.update ? `Updating ${product} to ${version}…` : `Installing ${product} ${version}…`;
     case "done":
       return `${product} ${version} is installed.`;
     case "failed":

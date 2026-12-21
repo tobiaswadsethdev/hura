@@ -865,7 +865,9 @@ it comes back into focus after six hours, and whenever **Check** is pressed on
 About -- so learning about a release never needs a restart. When there is one,
 a badge with the new version appears at the head of the sidebar; it opens
 About, which shows what's new and **Install & Restart**. That downloads it,
-checks it, runs the installer and relaunches.
+checks it, runs the installer and relaunches. On Windows the installer is the
+setup, in the same window as a first install
+([install.md](install.md#windows)).
 
 About does the same for the server: it says whether a newer `hurad` is out, and
 **Update & Restart** fetches it and restarts `hurad` with it, after asking --

@@ -339,11 +339,12 @@ closed first. Then **Open hura**.
 Underneath, it is the NSIS installer. The setup carries it and runs it
 silently, so an install leaves behind exactly what the NSIS installer's would:
 the files, the Start menu and desktop shortcuts, the entry in Installed apps
-and the uninstaller. Updates run the NSIS installer on its own (see below), so
-nothing about them depends on the setup. If an install does not finish, **Use
-the Standard Installer** under the error opens the NSIS installer's own pages.
+and the uninstaller. Updates go through the setup as well (see below). If an
+install does not finish, **Use the Standard Installer** under the error opens
+the NSIS installer's own pages.
 
-Given any argument, the setup *is* the NSIS installer: `/S` installs silently,
+Given any argument other than an update's, the setup *is* the NSIS installer:
+`/S` installs silently,
 `/D=<folder>` (last, and unquoted even with spaces in it) chooses where, and the
 setup's exit code is the installer's. Like any windowed program, PowerShell
 does not wait for it unless told to:
@@ -383,12 +384,13 @@ describes. CI checks on every change that the desktop crate, the setup's and
 the libraries under them compile for Windows, and `hurad` with them.
 
 **The window updates itself, once you say so.** It checks for a newer release
-at launch, on focus after a few hours, and from *check* on the about screen
-(the wordmark in the corner), and shows a badge when there is one; *install &
-restart* downloads it, checks it against a signature made when the release was
-built, runs the installer and relaunches. The installer it runs is the NSIS
-one, which shows its own small progress window for the few seconds it takes.
-It never does that without being clicked, as
+at launch, on focus after a few hours, and from **Check** on **About** (the
+name at the head of the sidebar opens it), and shows a badge when there is
+one. **Install & Restart** downloads the new setup, checks it against a
+signature made when the release was built, and runs it. The setup opens
+already updating, with **Location** showing where hura is, and closes once
+the new hura is open; an update keeps the shortcuts as they are. It never
+does that without being clicked, as
 [desktop.md](desktop.md#keeping-it-current) explains.
 
 Windows and the Mac: the Linux window is built from the tree, so there is

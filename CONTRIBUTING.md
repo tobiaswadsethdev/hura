@@ -208,8 +208,12 @@ name, version and executable the setup installs are read from the app's
 `tauri.conf.json`, so a copy with another `productName` and `mainBinaryName`
 there makes a setup that installs beside a real hura rather than over it.
 Built without `HURA_SETUP_PAYLOAD` it still opens, and says it has nothing to
-install. The updater's `latest.json` points at the NSIS installer
-(`-nsis.exe`), not the setup.
+install. The updater's `latest.json` points at the setup too, signed with
+the updater key by `tauri signer sign` after it is built: the updater runs it
+with the NSIS installer's update arguments, and the setup shows its window
+for those and runs the NSIS installer with them, silently. To try that
+without an updater, run it as the updater does, from PowerShell:
+`Start-Process .\hura-setup.exe -ArgumentList '/P /UPDATE /R /ARGS'`.
 
 Windows installs from v0.54.0 and before read
 `/releases/latest/download/latest.json` instead, which is now a hurad release.

@@ -40,11 +40,12 @@ jobs:
   # see docs/desktop.md -- which is what makes an installer on its own useful.
   #
   # Three installers come out of it. The MSI, for managed installs. The NSIS
-  # installer, which is what the installed app updates itself with. And the
-  # setup people download, `-setup.exe`: hura's own window in front of that
-  # same NSIS installer, which it carries inside it and runs silently (see
-  # apps/desktop/setup/src-tauri/src/main.rs). Given any argument, the setup is
-  # the NSIS installer, so `-setup.exe /S` installs silently as it always has.
+  # installer on its own. And the setup, `-setup.exe`, which is what people
+  # download and what the installed app updates itself with: hura's own window
+  # in front of that same NSIS installer, which it carries inside it and runs
+  # silently (see apps/desktop/setup/src-tauri/src/main.rs). Given any argument
+  # other than an update's, the setup is the NSIS installer, so `-setup.exe /S`
+  # installs silently as it always has.
   #
   # Linux is deliberately not built here. A Tauri bundle links against the
   # webkit2gtk of the distribution that built it, so one .deb or AppImage would
@@ -236,12 +237,28 @@ jobs:
             apps\desktop\setup\src-tauri\target\release\hura-setup.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
+      # For the updater, which fetches the setup and checks it against this
+      # signature before it runs it: `hura-setup.exe.sig`, made as `tauri
+      # build` makes the NSIS installer's. After the step above, since that
+      # one changes the bytes this one covers. The path is from apps/desktop,
+      # where npm runs the CLI.
+      - name: Sign the setup for the updater
+        if: env.HAS_UPDATER_KEY == 'true'
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -eu
+          npm --prefix apps/desktop run tauri -- signer sign setup/src-tauri/target/release/hura-setup.exe
+          test -s apps/desktop/setup/src-tauri/target/release/hura-setup.exe.sig
+
       # Renamed to carry the tag and the target, like the tarballs, and
       # checksummed into the same SHA256SUMS -- an installer downloaded from a
       # release page deserves the same verification as a binary.
       #
-      # `-setup.exe` is the setup, which is the name gethura.app and the docs
-      # link to. The bare NSIS installer is `-nsis.exe`, for the updater.
+      # `-setup.exe` is the setup, which is the name gethura.app, the docs and
+      # the updater link to. The bare NSIS installer is `-nsis.exe`.
       - name: Package
         shell: bash
         run: |
@@ -273,22 +290,20 @@ jobs:
       # below does not invalidate it. The `url` therefore points at the renamed
       # asset, which is where it actually ends up.
       #
-      # The NSIS installer and not the setup: the updater runs what it fetches
-      # with the NSIS installer's own arguments (`/P /UPDATE`), and the
-      # signature was made over the NSIS installer. The setup would pass those
-      # arguments through and work, but at the cost of a larger download and a
-      # second thing for every update to depend on.
+      # The setup and not the bare NSIS installer, so that an update shows the
+      # same window an install does. The updater runs what it fetches with the
+      # NSIS installer's update arguments (`/P /UPDATE /R /ARGS ...`), which
+      # the setup knows: it shows its window and runs the NSIS installer it
+      # carries with those arguments, silently. An install from before this
+      # was the case fetches the setup as well, since it reads the same
+      # manifest, and it is the setup it fetches that decides what is shown.
       - name: Write the update manifest
         if: env.HAS_UPDATER_KEY == 'true'
         shell: bash
         run: |
           set -eu
-          bundle=apps/desktop/src-tauri/target/release/bundle
-          # Discovered rather than spelled out: the bundle carries the version
-          # in its filename, and a pattern that has to be kept in step with
-          # `tauri.conf.json` is a pattern that will not be.
-          sig=$(ls "$bundle"/nsis/*-setup.exe.sig)
-          asset="hura-desktop-v${VERSION}-x86_64-pc-windows-msvc-nsis.exe"
+          sig=apps/desktop/setup/src-tauri/target/release/hura-setup.exe.sig
+          asset="hura-desktop-v${VERSION}-x86_64-pc-windows-msvc-setup.exe"
           jq -n \
             --arg version "$VERSION" \
             --arg pub_date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
