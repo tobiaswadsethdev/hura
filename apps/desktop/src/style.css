@@ -1243,9 +1243,6 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
   .inbox-row:focus-within .inbox-start,
   .inbox-row .inbox-start:focus-visible { opacity: 1; }
 }
-/* Picking it, for a review a Jira ticket handed out. */
-.inbox-pick { flex: none; padding: 1px 8px; font-size: 11px; }
-.inbox-refused { grid-column: 2 / 4; margin: 2px 0 0; font-size: 11px; color: var(--bad); }
 /* A pull request's checks, as one mark, where the sidebar shows them. */
 .inbox-checks { width: 13px; height: 13px; }
 .inbox-checks.ok { color: var(--ok); }
@@ -3048,14 +3045,6 @@ img.zoomable { cursor: zoom-in; }
 .panel .tracker-filter input { width: 140px; }
 .panel .tracker-filter input.jql { flex: 1; width: auto; font-family: var(--font-mono); font-size: 12px; }
 .panel .tracker-shows > button.add-filter { display: inline-flex; gap: 4px; align-items: center; margin-top: 4px; }
-/* A review queue: two statuses and a field, side by side, and its scope
-   across the row like a filter's query. */
-.panel .tracker-shows > label.tick + label.tick,
-.panel .tracker-shows > button.add-filter + label.tick { margin-top: 12px; }
-.panel .tracker-review { display: grid; grid-template-columns: repeat(3, minmax(0, 180px)); gap: 6px 10px; max-width: 72ch; }
-.panel .tracker-review label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
-.panel .tracker-review label:last-child { grid-column: 1 / -1; }
-.panel .tracker-review input.jql { font-family: var(--font-mono); font-size: 12px; }
 .panel .tracker-shows .setting-actions { margin-top: 8px; }
 .panel .tracker-shows .setting-actions .unsaved { margin-right: auto; }
 

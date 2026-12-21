@@ -63,8 +63,6 @@ pub fn handle(request: &Value) -> Result<Value, String> {
         }
         "transitions" => to_value(super::transitions(&stored()?, arg("key")?)?),
         "transition" => done(super::transition(&stored()?, arg("key")?, arg("id")?)),
-        // A ticket in a Jira tracker's review queue, picked by you.
-        "review_pick" => done(super::review_pick(&stored()?, arg("key")?)),
         "comment" => done(super::comment(&stored()?, arg("key")?, arg("markdown")?)),
         "edit_comment" => done(super::edit_comment(
             &stored()?,

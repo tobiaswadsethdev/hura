@@ -412,9 +412,6 @@ export const api = {
     invoke<Transition[]>("transitions", { tracker, key }),
   transition: (tracker: string, key: string, id: string) =>
     invoke<void>("transition", { tracker, key, id }),
-  /// Pick a ticket's review off a Jira tracker's review queue: you as its
-  /// reviewer, and the ticket moved on.
-  reviewPick: (tracker: string, key: string) => invoke<void>("review_pick", { tracker, key }),
   addComment: (tracker: string, key: string, markdown: string) =>
     invoke<void>("add_comment", { tracker, key, markdown }),
   editComment: (tracker: string, key: string, id: string, markdown: string) =>
