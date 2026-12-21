@@ -424,7 +424,7 @@ struct ChatView: View {
                 Text("No messages yet").font(.headline).foregroundStyle(Color.ink)
                 Text("Send Claude a message below.")
             } else {
-                Spinner().foregroundStyle(Color.dim)
+                Sprout(size: 20).foregroundStyle(Color.dim)
             }
         }
         .font(.subheadline)

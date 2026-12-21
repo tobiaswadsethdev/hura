@@ -546,6 +546,45 @@ export function Working({ size = ICON_SIZE, className }: { size?: number; classN
   return <LoaderCircle size={size} className={`working ${className ?? ""}`} aria-hidden />;
 }
 
+/// Something being fetched, made or applied: a seedling coming up out of the
+/// soil -- the stem, then a leaf each side -- swaying once and going again.
+/// The neutral wait, as against `Working`'s, which is an agent and wears the
+/// working blue; this one takes `currentColor` like any glyph (`.sprout` in
+/// style.css has the motion, and stands still, grown, for reduced motion).
+///
+/// Drawn rather than lucide's, because lucide's sprout is one still picture
+/// and this is three parts that move on their own. `.spin` on it is the inline
+/// size a row or a button gives it; `size` is for `Empty`, which passes its
+/// own.
+export function Sprout({
+  size = ICON_SIZE,
+  className,
+  ...rest
+}: { size?: number; className?: string } & Omit<React.SVGProps<SVGSVGElement>, "ref">) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={`sprout ${className ?? ""}`}
+      aria-hidden={rest.role ? undefined : true}
+      {...rest}
+    >
+      <path className="sprout-soil" d="M6 21h12" />
+      <g className="sprout-plant">
+        <path className="sprout-stem" pathLength={1} d="M12 21c0-3.5.6-6.5 0-10" />
+        <path className="sprout-leaf left" fill="currentColor" d="M12 13.5C11 10 8.5 8.5 4.5 8.8c.6 3.6 3.4 5.2 7.5 4.7z" />
+        <path className="sprout-leaf right" fill="currentColor" d="M12 11c.4-3.6 2.8-5.6 7-5.8-.2 3.7-2.7 5.9-7 5.8z" />
+      </g>
+    </svg>
+  );
+}
+
 /// Whether what a session waits on is read before it is answered -- a
 /// question, or a plan -- rather than a yes or no.
 export function asksToRead(asking: string | null | undefined): boolean {

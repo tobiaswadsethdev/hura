@@ -166,18 +166,67 @@ struct ChatRows: View {
     }
 }
 
-/// A hairline across the column with a few words on it: a day, or the
-/// conversation compacted.
+/// A line across the column with a few words on it: a day, or the
+/// conversation compacted. The line is a stalk either side, as the desktop's
+/// `.chat-divider` draws it.
 private struct Rule: View {
     let text: String
 
     var body: some View {
         HStack(spacing: 8) {
-            Rectangle().fill(Color.line).frame(height: 1)
+            Stalk()
             Text(text).font(.caption).foregroundStyle(Color.dimmer).fixedSize()
-            Rectangle().fill(Color.line).frame(height: 1)
+            Stalk().scaleEffect(x: -1)
         }
     }
+}
+
+/// A gentle wave with a single rounded leaf each way along it, the desktop's
+/// 64-by-12 tile repeated. The tile is pinned to the trailing end, where the
+/// words are, so the stalk always arrives there whole; the one after the words
+/// is this one mirrored, so both grow towards them, and each fades out towards
+/// the edge of the column.
+private struct Stalk: View {
+    var body: some View {
+        Canvas { g, box in
+            let tiles = Int((box.width / 64).rounded(.up))
+            for i in 0..<tiles {
+                let x = box.width - CGFloat(i + 1) * 64
+                var at = g
+                at.translateBy(x: x, y: (box.height - 12) / 2)
+                at.stroke(Self.stem, with: .foreground, style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+                at.fill(Self.leaves, with: .foreground)
+            }
+        }
+        .frame(height: 12)
+        .foregroundStyle(Color.dimmer.opacity(0.55))
+        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.85)], startPoint: .leading, endPoint: .trailing))
+        .accessibilityHidden(true)
+    }
+
+    private static let stem: Path = {
+        var p = Path()
+        p.move(to: CGPoint(x: 0, y: 6))
+        p.addCurve(to: CGPoint(x: 32, y: 6), control1: CGPoint(x: 10.7, y: 4.5), control2: CGPoint(x: 21.3, y: 4.5))
+        p.addCurve(to: CGPoint(x: 64, y: 6), control1: CGPoint(x: 42.7, y: 7.5), control2: CGPoint(x: 53.3, y: 7.5))
+        return p
+    }()
+
+    /// One above the stalk and one below, each with a rounded tip.
+    private static let leaves: Path = {
+        var p = Path()
+        p.move(to: CGPoint(x: 13, y: 5))
+        p.addCurve(to: CGPoint(x: 18.6, y: 1.7), control1: CGPoint(x: 13.8, y: 2.8), control2: CGPoint(x: 16, y: 1.6))
+        p.addCurve(to: CGPoint(x: 19.4, y: 3), control1: CGPoint(x: 19.5, y: 1.7), control2: CGPoint(x: 19.8, y: 2.3))
+        p.addCurve(to: CGPoint(x: 13, y: 5), control1: CGPoint(x: 18.3, y: 4.7), control2: CGPoint(x: 16, y: 5.4))
+        p.closeSubpath()
+        p.move(to: CGPoint(x: 45, y: 7))
+        p.addCurve(to: CGPoint(x: 50.6, y: 10.3), control1: CGPoint(x: 45.8, y: 9.2), control2: CGPoint(x: 48, y: 10.4))
+        p.addCurve(to: CGPoint(x: 51.4, y: 9), control1: CGPoint(x: 51.5, y: 10.3), control2: CGPoint(x: 51.8, y: 9.7))
+        p.addCurve(to: CGPoint(x: 45, y: 7), control1: CGPoint(x: 50.3, y: 7.3), control2: CGPoint(x: 48, y: 6.6))
+        p.closeSubpath()
+        return p
+    }()
 }
 
 extension ChatItem {

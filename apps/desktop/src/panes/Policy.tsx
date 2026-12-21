@@ -15,7 +15,7 @@ import { useEffect, useState } from "react";
 import { useConfirm } from "../Confirm";
 import { copy, useContextMenu } from "../ContextMenu";
 import { Waiting } from "../Empty";
-import { Copy, Forget, Grant, Heads, Policy as PolicyGlyph, Record, Revoke } from "../icons";
+import { Copy, Forget, Grant, Heads, Policy as PolicyGlyph, Record, Revoke, Sprout } from "../icons";
 import { useFetch } from "../useFetch";
 import { api, messageOf } from "../api";
 import type { View } from "../gen/View";
@@ -272,7 +272,7 @@ function HostCard({
             <span className="method">{r.methods.length ? r.methods.join(",") : "any"}</span>
             <span className="path">{r.methods.length ? (r.path ?? "/**") : "every request"}</span>
             {busy === r.id ? (
-              <span className="spin" />
+              <Sprout className="spin" />
             ) : (
               !r.allow && <span className="deny-word">deny</span>
             )}
@@ -296,7 +296,7 @@ function State({
   no: string;
   warnOff?: boolean;
 }) {
-  if (busy) return <span className="spin" />;
+  if (busy) return <Sprout className="spin" />;
   return <span className={`state${on ? "" : warnOff ? " warn" : " off"}`}>{on ? yes : no}</span>;
 }
 

@@ -842,7 +842,7 @@ private struct StatusSummary: View {
                 if let subtitle { Text(subtitle).font(.subheadline).foregroundStyle(.dim) }
             }
             Spacer(minLength: 8)
-            if busy { Spinner().foregroundStyle(Color.dim) }
+            if busy { Sprout().foregroundStyle(Color.dim) }
             if let detail { Text(detail).font(.subheadline).foregroundStyle(.dim).lineLimit(1) }
             if let open {
                 Image(systemName: "chevron.down")
@@ -934,7 +934,7 @@ struct PullEntryRow: View {
                     if t.resolved { WordChip("resolved", color: Color.ok) }
                     if t.outdated { WordChip("outdated") }
                     Spacer()
-                    if let b = store.busy, [t.id, t.resolve].contains(b) { Spinner().foregroundStyle(Color.dim) }
+                    if let b = store.busy, [t.id, t.resolve].contains(b) { Sprout().foregroundStyle(Color.dim) }
                     if t.resolved {
                         Image(systemName: folded ? "chevron.right" : "chevron.down")
                             .font(.caption2.weight(.semibold))
@@ -976,7 +976,7 @@ struct PullEntryRow: View {
                        note: c.edited != nil ? "· edited" : nil)
                 if let v = t.verdict { WordChip(verdictSaid(v), color: verdictColor(v)) }
                 Spacer()
-                if let id = c.id, store.busy == id { Spinner().foregroundStyle(Color.dim) }
+                if let id = c.id, store.busy == id { Sprout().foregroundStyle(Color.dim) }
             }
             MarkdownText(text: c.body)
         }

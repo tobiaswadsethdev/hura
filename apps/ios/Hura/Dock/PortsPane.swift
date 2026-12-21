@@ -81,7 +81,7 @@ struct PortsPane: View {
                             if p.protected {
                                 Text("agent").font(.caption).foregroundStyle(.secondary)
                             } else if busy == -p.pid {
-                                Spinner().foregroundStyle(Color.dim)
+                                Sprout().foregroundStyle(Color.dim)
                             }
                         }
                         .swipeActions {
@@ -143,7 +143,7 @@ struct PortsPane: View {
                     .lineLimit(1)
                 Spacer()
                 if busy == row.port {
-                    Spinner().foregroundStyle(Color.dim)
+                    Sprout().foregroundStyle(Color.dim)
                 } else {
                     Button {
                         open(row.port, host: row.host)

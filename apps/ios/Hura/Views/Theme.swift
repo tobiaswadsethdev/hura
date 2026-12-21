@@ -381,7 +381,7 @@ struct CommentBox: View {
                 ZStack {
                     Circle().fill(ready ? Color.accentColor : Color.surface2)
                     if busy {
-                        Spinner().foregroundStyle(Color.dim)
+                        Sprout().foregroundStyle(Color.dim)
                     } else {
                         Image(systemName: "arrow.up")
                             .font(.system(size: 14, weight: .bold))

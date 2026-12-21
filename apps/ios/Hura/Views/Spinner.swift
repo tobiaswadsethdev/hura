@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// Something under way, T3 Code's way, as the desktop now draws it (`Working`
-/// in `apps/desktop/src/icons.tsx`): lucide's `LoaderCircle`, an arc of a
-/// circle with a gap at the top right, turning once a second. It took the
-/// place of the three turning dots everywhere something waits. Drawn in the
-/// foreground style, so it takes the colour of where it is, and still for
-/// someone who asked for less motion.
+/// An agent at work, T3 Code's way, as the desktop draws it (`Working` in
+/// `apps/desktop/src/icons.tsx`): lucide's `LoaderCircle`, an arc of a circle
+/// with a gap at the top right, turning once a second, in the working blue.
+/// Anything else waiting is a `Sprout`, below. Drawn in the foreground style,
+/// so it takes the colour of where it is, and still for someone who asked for
+/// less motion.
 struct Spinner: View {
     var size: CGFloat = 14
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -71,4 +71,100 @@ private struct Shine: ViewModifier {
             content
         }
     }
+}
+
+/// Something being fetched, made or saved: a seedling coming up out of the
+/// soil -- the stem, then a leaf each side -- swaying once and going again,
+/// every 2.6 seconds, as the desktop's `Sprout` in `apps/desktop/src/icons.tsx`
+/// draws it. The neutral wait, as against `Spinner`, which an agent at work
+/// wears in the working blue. Drawn in the foreground style, and still and
+/// fully grown for someone who asked for less motion.
+struct Sprout: View {
+    var size: CGFloat = 14
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(paused: reduceMotion)) { context in
+            let t = reduceMotion ? 0.5 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.6) / 2.6
+            Canvas { g, box in
+                Self.draw(&g, in: box, at: t)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+
+    /// The drawing at `t` through a cycle, in lucide's 24-unit box like the
+    /// desktop's SVG, so the two read as one mark.
+    private static func draw(_ g: inout GraphicsContext, in box: CGSize, at t: Double) {
+        let k = min(box.width, box.height) / 24
+        g.scaleBy(x: k, y: k)
+        let line = StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round)
+
+        var soil = Path()
+        soil.move(to: CGPoint(x: 6, y: 21))
+        soil.addLine(to: CGPoint(x: 18, y: 21))
+        g.stroke(soil, with: .foreground, style: line)
+
+        // The plant sways about its root and fades out at the end, as one
+        // layer, so a leaf's outline does not show through its fill.
+        let (sway, alpha) = swayAt(t)
+        g.opacity = alpha
+        g.drawLayer { plant in
+            plant.translateBy(x: 12, y: 21)
+            plant.rotate(by: .degrees(sway))
+            plant.translateBy(x: -12, y: -21)
+            drawPlant(&plant, at: t, style: line)
+        }
+    }
+
+    private static func drawPlant(_ plant: inout GraphicsContext, at t: Double, style line: StrokeStyle) {
+        var stem = Path()
+        stem.move(to: CGPoint(x: 12, y: 21))
+        stem.addCurve(to: CGPoint(x: 12, y: 11), control1: CGPoint(x: 12, y: 17.5), control2: CGPoint(x: 12.6, y: 14.5))
+        let grown = easeOut(phase(t, 0, 0.30))
+        if grown > 0 { plant.stroke(stem.trimmedPath(from: 0, to: grown), with: .foreground, style: line) }
+
+        var left = Path()
+        left.move(to: CGPoint(x: 12, y: 13.5))
+        left.addCurve(to: CGPoint(x: 4.5, y: 8.8), control1: CGPoint(x: 11, y: 10), control2: CGPoint(x: 8.5, y: 8.5))
+        left.addCurve(to: CGPoint(x: 12, y: 13.5), control1: CGPoint(x: 5.1, y: 12.4), control2: CGPoint(x: 7.9, y: 14))
+        leaf(&plant, left, from: CGPoint(x: 12, y: 13.5), open: easeOut(phase(t, 0.22, 0.44)), turn: 35, style: line)
+
+        var right = Path()
+        right.move(to: CGPoint(x: 12, y: 11))
+        right.addCurve(to: CGPoint(x: 19, y: 5.2), control1: CGPoint(x: 12.4, y: 7.4), control2: CGPoint(x: 14.8, y: 5.4))
+        right.addCurve(to: CGPoint(x: 12, y: 11), control1: CGPoint(x: 18.8, y: 8.9), control2: CGPoint(x: 16.3, y: 11.1))
+        leaf(&plant, right, from: CGPoint(x: 12, y: 11), open: easeOut(phase(t, 0.32, 0.54)), turn: -35, style: line)
+    }
+
+    /// A leaf opening from where it joins the stem: scaled up from nothing
+    /// and turned out from upright.
+    private static func leaf(_ g: inout GraphicsContext, _ path: Path, from joint: CGPoint, open: Double, turn: Double, style: StrokeStyle) {
+        guard open > 0 else { return }
+        var l = g
+        l.translateBy(x: joint.x, y: joint.y)
+        l.rotate(by: .degrees(turn * (1 - open)))
+        l.scaleBy(x: open, y: open)
+        l.translateBy(x: -joint.x, y: -joint.y)
+        l.fill(path, with: .foreground)
+        l.stroke(path, with: .foreground, style: style)
+    }
+
+    /// Still until it has grown, then left, right, and back as it fades.
+    private static func swayAt(_ t: Double) -> (Double, Double) {
+        switch t {
+        case ..<0.52: return (0, 1)
+        case ..<0.66: return (-5 * easeInOut(phase(t, 0.52, 0.66)), 1)
+        case ..<0.80: return (-5 + 9 * easeInOut(phase(t, 0.66, 0.80)), 1)
+        case ..<0.94: let p = easeInOut(phase(t, 0.80, 0.94)); return (4 * (1 - p), 1 - p)
+        default: return (0, 0)
+        }
+    }
+
+    private static func phase(_ t: Double, _ from: Double, _ to: Double) -> Double {
+        min(1, max(0, (t - from) / (to - from)))
+    }
+    private static func easeOut(_ p: Double) -> Double { 1 - (1 - p) * (1 - p) }
+    private static func easeInOut(_ p: Double) -> Double { p < 0.5 ? 2 * p * p : 1 - pow(-2 * p + 2, 2) / 2 }
 }

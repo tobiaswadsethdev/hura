@@ -195,7 +195,7 @@ struct CommandScreen: View {
                             .font(.caption)
                             .foregroundStyle(Color.dim)
                     } else if failure == nil {
-                        Spinner().foregroundStyle(Color.dim).frame(maxWidth: .infinity)
+                        Sprout().foregroundStyle(Color.dim).frame(maxWidth: .infinity)
                     }
                     Color.clear.frame(height: 1).id("end")
                 }

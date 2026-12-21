@@ -75,6 +75,7 @@ import {
   PullRequest,
   Refresh,
   Review,
+  Sprout,
   Start,
   Tracker,
 } from "./icons";
@@ -262,7 +263,7 @@ export function InboxBar({
             the agent's: the trackers being re-read is not an agent working.
             Always in the row and only hidden, so a read does not take its
             width from the tabs and turn their names off and on each time. */}
-        <span
+        <Sprout
           className="spin inbox-reading"
           role="status"
           aria-label="Loading"

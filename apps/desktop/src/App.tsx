@@ -49,8 +49,8 @@ import {
   SettingsKeys,
   UsageGlyph,
   SidebarToggle,
+  Sprout,
   Tracker,
-  Working,
 } from "./icons";
 import { CommandPalette, type PaletteItem, scoped } from "./shell/CommandPalette";
 import { FindBar } from "./Find";
@@ -1832,7 +1832,7 @@ export default function App() {
               // The create's own progress, said once in the middle: the steps
               // are seconds of runtime and then however long the clone takes,
               // and a spinner with the step beside it is all there is to know.
-              <Empty size="page" icon={Working} note={preparingNote(session)} />
+              <Empty size="page" icon={Sprout} note={preparingNote(session)} />
             ) : gone && session ? (
               // Why there is nothing here, which is what used to be missing: the
               // panes each said `sandbox not found`, and the reason was on the

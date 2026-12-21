@@ -324,7 +324,7 @@ struct NewWorktreeView: View {
             ZStack {
                 Circle().fill(ready ? Color.accentColor : Color.surface2)
                 if busy {
-                    Spinner().foregroundStyle(Color.accentInk)
+                    Sprout().foregroundStyle(Color.accentInk)
                 } else {
                     Image(systemName: when == .now ? "arrow.up" : whenSymbol)
                         .font(.system(size: 14, weight: .bold))
