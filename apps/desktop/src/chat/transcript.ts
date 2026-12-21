@@ -42,6 +42,11 @@ export type ToolCall = {
   result: ToolResult | null;
   /// What a subagent did inside this call, when the call started one.
   children: Item[];
+  /// For a TaskCreate or TaskUpdate call, the task list as it stood once it
+  /// was made, and whether it is the last such call: see `taskLists`.
+  /// `subject` is the task the call was about, which an update names only by
+  /// its id.
+  tasks?: { list: Task[]; latest: boolean; subject: string };
   /// How a permission request for it was answered, when there was one.
   answer: {
     allow: boolean;
@@ -50,6 +55,54 @@ export type ToolCall = {
     answers: { [question in string]?: string } | null;
   } | null;
 };
+
+/// One task of the list Claude Code keeps with TaskCreate and TaskUpdate, which
+/// took over from TodoWrite's: TodoWrite sent the whole list each time, these
+/// send a task at a time.
+export type Task = { id: string; subject: string; activeForm: string; status: string };
+
+/// Each TaskCreate and TaskUpdate call with the list as it stood after it, so
+/// its card can show the plan as TodoWrite's did. A task's id is in what
+/// TaskCreate answered ("Task #3 created successfully"); a call that failed,
+/// or has no answer yet, changes nothing.
+export function taskLists(calls: Iterable<ToolCall>): void {
+  const tasks = new Map<string, Task>();
+  let last: ToolCall | null = null;
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  for (const call of calls) {
+    if (call.name !== "TaskCreate" && call.name !== "TaskUpdate") continue;
+    const subject = str(call.input.subject) || tasks.get(String(call.input.taskId ?? ""))?.subject || "";
+    const ok = call.result !== null && !call.result.isError;
+    if (call.name === "TaskCreate" && ok) {
+      const id = /#(\w+)/.exec(call.result!.text)?.[1];
+      if (id) {
+        tasks.set(id, {
+          id,
+          subject: str(call.input.subject),
+          activeForm: str(call.input.activeForm),
+          status: "pending",
+        });
+      }
+    } else if (call.name === "TaskUpdate" && ok) {
+      const id = String(call.input.taskId ?? "");
+      const task = tasks.get(id);
+      if (task) {
+        if (call.input.status === "deleted") tasks.delete(id);
+        else {
+          tasks.set(id, {
+            ...task,
+            subject: str(call.input.subject) || task.subject,
+            activeForm: str(call.input.activeForm) || task.activeForm,
+            status: str(call.input.status) || task.status,
+          });
+        }
+      }
+    }
+    call.tasks = { list: [...tasks.values()], latest: false, subject };
+    last = call;
+  }
+  if (last?.tasks) last.tasks.latest = true;
+}
 
 export type Item =
   /// `at` is when it was sent and `read` when Claude Code took it into a turn,
@@ -341,6 +394,7 @@ export function build(entries: ChatEntry[]): Built {
         break;
     }
   }
+  taskLists(calls.values());
   return {
     items,
     queued: [...held.values()],
@@ -690,16 +744,20 @@ export function arrived(entries: ChatEntry[], messageId: string): number {
   return n;
 }
 
+/// Calls that are said to you rather than done on the way: a plan, a question,
+/// and a review's findings, which the agent goes on to talk about by number.
+const ADDRESSED = new Set(["ExitPlanMode", "AskUserQuestion", "ReportFindings"]);
+
 /// Whether an item is one of a turn's steps, to be folded with the others:
 /// what the agent did and thought on the way. Not what it said, which is read
-/// rather than opened; not what you said or ran, not a failure, and not a plan
-/// or a question, which are waiting on you or are what you answered.
+/// rather than opened; not what you said or ran, not a failure, and not a plan,
+/// a question or findings, which are waiting on you or are said to you.
 function isStep(item: Item): boolean {
   switch (item.kind) {
     case "thinking":
       return true;
     case "tool":
-      return item.call.name !== "ExitPlanMode" && item.call.name !== "AskUserQuestion";
+      return !ADDRESSED.has(item.call.name);
     case "note":
       return item.tone === "dim";
   }

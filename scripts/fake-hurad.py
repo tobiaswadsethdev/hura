@@ -322,8 +322,75 @@ conversations = {
                         {"label": "Off", "description": "Only those who turn it on see it."}]}]),
         result("t0", 'User has answered your questions: "Should the flag default to on in staging?"="On". '
                      "You can now continue with the user's answers in mind."),
+        # The plan as Claude Code keeps it now: a task at a time, each update
+        # naming its task by the id TaskCreate answered with.
+        tool("tk1", "TaskCreate", subject="Read the flag in the checkout route",
+             description="routes/checkout.ts picks the flow from one_page_checkout.", activeForm="Reading the flag"),
+        result("tk1", "Task #1 created successfully: Read the flag in the checkout route"),
+        tool("tk2", "TaskCreate", subject="Default the flag on in staging",
+             description="flags.ts: on in staging, off elsewhere.", activeForm="Setting the staging default"),
+        result("tk2", "Task #2 created successfully: Default the flag on in staging"),
+        tool("tk3", "TaskCreate", subject="Test both flows",
+             description="One test per flow in test/checkout.test.ts.", activeForm="Testing both flows"),
+        result("tk3", "Task #3 created successfully: Test both flows"),
+        tool("tk4", "TaskUpdate", taskId="1", status="in_progress"),
+        result("tk4", "Updated task #1 status"),
+        # Several edits to one file in one call.
+        tool("t0b", "MultiEdit", file_path="/sandbox/repo/src/routes/checkout.ts", edits=[
+            {"old_string": 'import { cart } from "../cart";',
+             "new_string": 'import { cart } from "../cart";\nimport { flags } from "../flags";'},
+            {"old_string": "export async function checkout(req: Request) {\n  return multiStep(req);",
+             "new_string": "export async function checkout(req: Request) {\n"
+                           "  const onePage = flags.get(\"one_page_checkout\", req);\n"
+                           "  return onePage ? onePageCheckout(req) : multiStep(req);"},
+        ]),
+        result("t0b", "Applied 2 edits to /sandbox/repo/src/routes/checkout.ts:\n"
+                      "1. Replaced \"import { cart } from \"../cart\";\" with \"import { cart } from \"../cart\";\n"
+                      "import { flags } from \"../flags\";\"\n"
+                      "2. Replaced \"export async function checkout(req: Request) {\n  return multiStep(req);\" with ..."),
+        tool("tk5", "TaskUpdate", taskId="1", status="completed"),
+        result("tk5", "Updated task #1 status"),
+        tool("tk6", "TaskUpdate", taskId="2", status="completed"),
+        result("tk6", "Updated task #2 status"),
+        tool("tk7", "TaskUpdate", taskId="3", status="in_progress"),
+        result("tk7", "Updated task #3 status"),
+        tool("tk8", "TaskUpdate", taskId="3", status="completed"),
+        result("tk8", "Updated task #3 status"),
         say("m1", "Done: the flag is read once per request in `routes/checkout.ts`, and both flows have a test."),
         done(840, 2.35),
+        # A code review, which reports what it found with ReportFindings and
+        # then talks about the findings by number.
+        prompt("/code-review", "u3"),
+        {"kind": "read", "uuid": "u3"},
+        {"kind": "sdk", "msg": {"type": "assistant", "parent_tool_use_id": None, "message": {"id": "m_think3", "content": [
+            {"type": "thinking", "thinking": "The branch is small: the route, the flag and a test file. "
+                                             "Start from what it changes, then read the route, since that is where "
+                                             "the flag is read."}]}}},
+        tool("t5", "Bash", command="git diff main...HEAD --stat", description="List what the branch changes"),
+        result("t5", " src/routes/checkout.ts      | 24 ++++++++++++++------\n"
+                     " src/flags.ts                |  9 +++++++\n"
+                     " test/checkout.test.ts       | 41 ++++++++++++++++++++++++++++++\n"
+                     " 3 files changed, 66 insertions(+), 8 deletions(-)"),
+        tool("t6", "Read", file_path="/sandbox/repo/src/routes/checkout.ts"),
+        result("t6", "export async function checkout(req: Request) {\n  const onePage = flags.get(\"one_page_checkout\");\n  ..."),
+        tool("t7", "ReportFindings", level="medium", findings=[
+            {"file": "src/routes/checkout.ts", "line": 31, "category": "correctness", "verdict": "CONFIRMED",
+             "short_summary": "Flag read after the cart is locked",
+             "summary": "The flag is read after `lockCart()`, so a request that fails the flag check leaves the cart locked.",
+             "failure_scenario": "Flag off for a user mid-session → the one-page route returns 404 → the cart stays "
+                                 "locked until it expires 15 minutes later."},
+            {"file": "src/flags.ts", "line": 12, "category": "correctness", "verdict": "PLAUSIBLE",
+             "short_summary": "Staging default ignores the env override",
+             "summary": "`defaultFor(\"staging\")` returns `true` before `FLAGS_OVERRIDE` is read.",
+             "failure_scenario": "Staging run with `FLAGS_OVERRIDE=one_page_checkout=off` still sees the one-page flow."},
+            {"file": "test/checkout.test.ts", "line": 58, "category": "test-coverage",
+             "short_summary": "No test for the flag turning off mid-session",
+             "summary": "Both flows are tested, but not a session that starts in one and continues in the other.",
+             "failure_scenario": "A regression in finding 1's path ships with every test green."},
+        ]),
+        result("t7", "Findings reported."),
+        say("m4", "Three findings. Finding 1 is the one to fix before merging; 2 is worth a look, and 3 would have caught 1."),
+        done(212, 0.88),
         # A turn you stopped: the call refused as Claude Code records an
         # interrupt, and the turn ended with `error_during_execution`.
         prompt("Now migrate every checkout test to the new flow.", "u2"),

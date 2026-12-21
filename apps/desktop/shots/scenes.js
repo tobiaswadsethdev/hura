@@ -84,6 +84,24 @@ export const scenes = {
     },
   },
 
+  // A code review's findings, on their own card in the conversation.
+  findings: {
+    out: ["docs/images/findings.png"],
+    crop: { x: 250, y: 183, w: 725, h: 440 },
+    async run(h) {
+      await open(h, "checkout-flow");
+      await noTickets(h);
+      const card = await h.until(() => h.$(".chat-findings")?.closest(".chat-tool"));
+      // The folded steps above it, and the reply that talks about it.
+      card.scrollIntoView({ block: "start" });
+      const { scrollParent } = await import("/src/Fold.tsx");
+      scrollParent(card)?.scrollBy(0, -50);
+      await h.sleep(500);
+      const r = card.getBoundingClientRect();
+      return [r.x, r.y, r.width, r.height].map(Math.round).join(" ");
+    },
+  },
+
   // The Git tab with a review written and not yet sent.
   review: {
     out: ["docs/images/review.png"],
