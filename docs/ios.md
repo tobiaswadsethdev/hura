@@ -231,7 +231,7 @@ when, and how the text is encrypted.
 
 ## Inbox
 
-![The Inbox's pull requests: two waiting on your review, two of yours, one with changes asked for, and everyone else's, each with its author, checks and comments](../site/images/ios-inbox.png)
+![The Inbox's pull requests: two waiting on your review; four of yours, two of them stacked on the price-rounding one and set in under it, and one with changes asked for; and everyone else's, each with its author, checks and comments](../site/images/ios-inbox.png)
 
 Your tickets and pull requests from GitHub, Azure DevOps, Jira and Fizzy, kept
 in your hura cloud account and the same on every device signed in to it.
@@ -242,6 +242,14 @@ and fields and comment; a pull request opens with its checks,
 reviewers, conversation and files, to reply and review. Either starts a
 worktree. The **Trackers** button adds and edits trackers, and turns on being
 told when they change, whether or not the app is open.
+
+Stacked pull requests are drawn as a stack here as well: one opened onto
+another's branch is set in under it, its line says **on #231**, which a tap
+opens, and the bottom of the stack says how many are stacked on it. A pull
+request in a stack has a **Stack of 3** section, listing the stack in the
+order it merges, with this one in bold and the others a tap away, and while
+the one it is stacked on is still open, the merge summary says that merging it
+now puts it into that one's branch.
 
 All of it is in [tickets.md](tickets.md). A link to a ticket or pull request
 one of your trackers reads opens in the app, from anywhere in it.

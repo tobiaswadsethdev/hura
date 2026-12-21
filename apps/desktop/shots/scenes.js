@@ -164,6 +164,20 @@ export const scenes = {
     },
   },
 
+  // The middle of a stack of three: its merge card, and the stack beside it
+  // with the tickets column shut to make room.
+  "pull-request-stack": {
+    out: ["docs/images/pull-request-stack.png"],
+    async run(h) {
+      await open(h, "relay-tls");
+      await inbox(h, "Pull Requests");
+      h.click(h.find("Price rounding: show the rounded total in the cart"));
+      await h.sleep(1200);
+      // Room for the column beside the overview, where the stack is.
+      await noTickets(h);
+    },
+  },
+
   // Settings › Servers, with a pairing string pasted in.
   servers: {
     out: ["docs/images/servers.png"],
