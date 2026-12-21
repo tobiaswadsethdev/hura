@@ -56,6 +56,7 @@ import { CommandPalette, type PaletteItem, scoped } from "./shell/CommandPalette
 import { FindBar } from "./Find";
 import { useTriage } from "./triage";
 import { useGroups } from "./groups";
+import { keepLastWorktree, lastWorktree } from "./lastWorktree";
 import { hasLocal, migrateLocal } from "./migrateLocal";
 import { noteServerOffset } from "./repeats";
 import { type Script, useScripts } from "./scripts";
@@ -712,11 +713,13 @@ export default function App() {
       // A session still being created is the exception: it is selected before
       // its record exists, and moving off it would take the window away from
       // the thing that was just asked for.
-      setSelected((current) =>
-        current && (current === pending.current || list.some((s) => s.name === current))
-          ? current
-          : (list[0]?.name ?? null),
-      );
+      // With none selected, as on opening the window or choosing another
+      // server, the one last open on this server, if it is still there.
+      setSelected((current) => {
+        if (current && (current === pending.current || list.some((s) => s.name === current))) return current;
+        const last = lastWorktree(server);
+        return last && list.some((s) => s.name === last) ? last : (list[0]?.name ?? null);
+      });
       return list;
     } catch (e) {
       setError(messageOf(e));
@@ -740,6 +743,13 @@ export default function App() {
   useEffect(() => {
     loadedFor.current = null;
   }, [server]);
+  // Only once this server's list is read, and only a worktree on it: until
+  // then `selected` is still the last server's.
+  useEffect(() => {
+    if (server && selected && loadedFor.current === server && sessions.some((s) => s.name === selected)) {
+      keepLastWorktree(server, selected);
+    }
+  }, [server, selected, sessions]);
   useEffect(() => {
     if (!server || migrated.current.has(server) || loadedFor.current !== server) return;
     migrated.current.add(server);
@@ -1119,6 +1129,16 @@ export default function App() {
           .catch((e) => setError(messageOf(e)));
       },
     });
+  };
+
+  /// Another server, chosen: none of its worktrees is selected until its
+  /// list is read, which then opens the one last open there. Keeping the
+  /// selection would show the last server's worktree, or another of the
+  /// same name.
+  const chooseServer = (name: string) => {
+    if (name === server) return;
+    setServer(name);
+    setSelected(null);
   };
 
   /// A search result, opened where it happened: its server, its worktree, its
@@ -1638,7 +1658,7 @@ export default function App() {
               }}
               servers={servers ?? []}
               server={server}
-              onServer={setServer}
+              onServer={chooseServer}
               reached={reached}
               account={account}
             >
@@ -1768,7 +1788,7 @@ export default function App() {
                 key={`${server}:${draftCount}`}
                 server={server}
                 servers={(servers ?? []).map((s) => s.name)}
-                onServer={setServer}
+                onServer={chooseServer}
                 projects={projects}
                 project={draftProject}
                 onProject={(p) => setCreatingIn(p ?? CHAT)}

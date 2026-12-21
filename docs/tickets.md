@@ -414,9 +414,13 @@ of the way while the files are read. The tabs:
   it and is counted; it is kept on this computer and forgotten when the branch
   moves.
 
-**From here you can do what a reviewer does.** Comment on the pull request, or
-on a line by clicking its number in a diff; reply to a thread, resolve it or
-open it again, or **Reply and Resolve** in one; rewrite or delete a comment of
+**From here you can do what a reviewer does.** Comment on the pull request;
+on a line by clicking its number in a diff, or on several by dragging down the
+numbers; or on words by selecting them and clicking **Comment** beside them.
+The comment is written under the lines it is on. Azure DevOps marks the words
+themselves; GitHub only takes whole lines, so there the words are quoted at the
+top of the comment, as they are in a draft added to the review. Reply to a
+thread, resolve it or open it again, or **Reply and Resolve** in one; rewrite or delete a comment of
 your own; and review it from **Submit Review** in the bar. On GitHub that is
 its two verdicts, Approve and Request Changes, and a request for changes needs
 a comment, as on GitHub. Your own pull request offers neither, because GitHub

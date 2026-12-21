@@ -192,7 +192,8 @@ is no project to put one in.
 **The foot says where you are**: your initials (from your hura cloud account),
 the server by name, and whether it answers -- *Connected*, *Connecting…* or *Not
 reachable*, with a dot in the states' colours. A click opens a menu of the
-paired servers, to switch between them, then **Pair a Server…**, **Search
+paired servers, to switch between them (each opens on the worktree you last
+had open there), then **Pair a Server…**, **Search
 Conversations**, **Usage**, **Integrations**, **Settings**, and **Account** (or
 **Sign In to hura cloud…**). Beside it are **Tickets** and **Pull Requests**, two
 toggles with their counts; the pull requests' count turns amber, and counts
@@ -1317,8 +1318,11 @@ them.
 
 The comments are the half with no equivalent in a code host. They are not going
 to a pull request; they are going to an agent that is **still running**. Click
-any line of a file's diff to write one; it is marked in the margin, listed
-under the diff with a bin to remove it, and the review waits until it is sent.
+a line's number in a file's diff to write one about that line, or select words
+in it and click **Comment** beside them to write one about those, which are
+quoted to the agent in place of the line; a click in the text only selects. A
+remark is marked in the margin, listed under the diff with a bin to remove it,
+and the review waits until it is sent.
 
 The whole review is the **Review** section at the foot of the **Git** tab: every
 remark under its file and line, which opens that diff, with **Send Review to the
