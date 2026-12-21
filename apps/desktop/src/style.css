@@ -2815,7 +2815,9 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
   cursor: pointer;
   white-space: nowrap;
 }
-.pull-picked-button:hover { background: var(--row-hover); }
+/* The hover tint over the surface, not instead of it: in the dark theme the
+   tint is nearly clear, and the code under the button showed through. */
+.pull-picked-button:hover { background: linear-gradient(var(--row-hover), var(--row-hover)), var(--surface); }
 .pull-picked-button .lucide { width: 13px; height: 13px; }
 
 /* A tracker's rich text. Prose in the UI font at a reading size; code in the
@@ -2882,6 +2884,10 @@ img.zoomable { cursor: zoom-in; }
    input in them as a full-width field. */
 .doc li.check input { flex: none; width: auto; margin: 0; padding: 0; accent-color: var(--primary); transform: translateY(1px); }
 .doc li.check > div { flex: 1; min-width: 0; }
+/* The same box in Markdown, where GFM puts it inline before the item's text
+   (inside the item's paragraph when the list is loose), so it stays inline. */
+.doc li.task-list-item { list-style: none; margin-left: -18px; }
+.doc li.task-list-item input { width: auto; margin: 0 7px 0 0; padding: 0; accent-color: var(--primary); vertical-align: middle; position: relative; top: -1px; }
 .doc a { color: var(--text); text-decoration: underline; text-decoration-color: var(--dimmer); text-underline-offset: 2px; }
 .doc a:hover { text-decoration-color: var(--text); }
 /* A path the agent named, which opens a menu to download it: the code's own

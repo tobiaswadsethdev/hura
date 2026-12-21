@@ -169,6 +169,10 @@ const components: Components = {
     </div>
   ),
   img: ({ src, alt }) => <Img src={typeof src === "string" ? src : undefined} alt={alt} />,
+  // A task list's box, ticked or not, as `Doc` draws one: shown, not a
+  // control, and not greyed out as the disabled one GFM writes would be.
+  input: ({ type, checked }) =>
+    type === "checkbox" ? <input type="checkbox" checked={!!checked} readOnly tabIndex={-1} /> : null,
 };
 
 /// `forge`: the tracker a pull request's text is from, for its images.
