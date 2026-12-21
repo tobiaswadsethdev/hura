@@ -32,7 +32,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { copy, type MenuItem, useContextMenu } from "../ContextMenu";
 import { Empty, Waiting } from "../Empty";
-import { AsLog, ByEndpoint, Chevron, Close, Copy, Events, Grant, Plus, Record, Refresh, Revoke } from "../icons";
+import { AsLog, ByEndpoint, Chevron, Close, Copy, Events, Grant, Plus, Record, Refresh, Revoke, Sprout } from "../icons";
 import { Select } from "../Select";
 import { api, messageOf } from "../api";
 import type { FeedEvent } from "../gen/FeedEvent";
@@ -368,7 +368,7 @@ function EndpointRow({
         </button>
         {busy ? (
           <span className="ep-age applying">
-            <span className="spin" /> applying
+            <Sprout className="spin" /> applying
           </span>
         ) : (
           <>
@@ -452,7 +452,7 @@ function LogRow({ event: e, ...actions }: { event: FeedEvent } & Actions) {
         </span>
         {e.target && actions.busy === e.target.endpoint ? (
           <span className="ep-age applying">
-            <span className="spin" /> applying
+            <Sprout className="spin" /> applying
           </span>
         ) : (
           <>
@@ -796,7 +796,7 @@ function ChangePanel({
         >
           {busy ? (
             <>
-              <span className="spin" /> Applying
+              <Sprout className="spin" /> Applying
             </>
           ) : kind === "allow" ? (
             "Allow"

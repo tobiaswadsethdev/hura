@@ -26,6 +26,7 @@ import {
   Restart,
   Secret as SecretGlyph,
   Skill as SkillGlyph,
+  Sprout,
   Start,
   Stop,
   Store,
@@ -257,7 +258,7 @@ function McpRow({
                 title={`Restart ${status.name} (recreates it from the catalog)`}
                 onClick={() => onAction("restart")}
               >
-                {working ? <span className="spin" /> : <Restart aria-label="Restart" />}
+                {working ? <Sprout className="spin" /> : <Restart aria-label="Restart" />}
               </button>
               <button
                 className="quiet-icon"
@@ -275,7 +276,7 @@ function McpRow({
               title={`Start ${status.name}`}
               onClick={() => onAction("start")}
             >
-              {working ? <span className="spin" /> : <Start aria-label="Start" />}
+              {working ? <Sprout className="spin" /> : <Start aria-label="Start" />}
             </button>
           )}
         </span>

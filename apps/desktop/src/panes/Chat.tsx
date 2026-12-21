@@ -53,7 +53,7 @@ import {
   SendSteer,
   Shell,
   Skill,
-  Working,
+  Sprout,
 } from "../icons";
 import { useButtonMenu } from "../ContextMenu";
 import type { ChatModel } from "../gen/ChatModel";
@@ -1846,9 +1846,9 @@ export function ChatPane({
               <div className="chat-log" ref={log}>
                 {nothing &&
                   (view.notice ? (
-                    <Empty icon={Working} note={view.notice} />
+                    <Empty icon={Sprout} note={view.notice} />
                   ) : !view.caughtUp && view.entries.length > 0 ? (
-                    <Empty icon={Working} />
+                    <Empty icon={Sprout} />
                   ) : view.state ? (
                     <Empty icon={ChatGlyph} />
                   ) : null)}

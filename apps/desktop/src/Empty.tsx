@@ -24,7 +24,7 @@
 // that has grown back. The glyph says what is empty; the note says what to do
 // about it, and most absences have nothing to say.
 
-import { ICON_BIG, ICON_PAGE, ICON_SIZE } from "./icons";
+import { ICON_BIG, ICON_PAGE, ICON_SIZE, Sprout } from "./icons";
 
 /// How much room the absence has, which decides how big its mark is.
 ///
@@ -90,9 +90,9 @@ export function Empty({
   );
 }
 
-/// Still asking. The same spinner the worktree list uses for a working agent.
+/// Still asking: the sprout, the neutral wait (`Sprout` in icons.tsx).
 ///
-/// Deliberately the same mark, and deliberately without words. Every pane in
+/// One mark for every such wait, and deliberately without words. Every pane in
 /// the window used to name what it was waiting for -- "reading git…", "asking
 /// the trackers…", "reading the options…" -- and a label on a wait is only
 /// worth its space if the wait is long enough to read it *and* the thing being
@@ -104,17 +104,16 @@ export function Empty({
 /// install, an upload -- where the label is the only thing saying that
 /// something irreversible is in progress.
 ///
-/// It draws its own spinner rather than reusing `StateDot`'s, and the
-/// difference is the colour rather than the shape. The four state hues mean
-/// "an agent is working", "an agent wants you", "it passed", "it failed", and
+/// It is not `StateDot`'s spinner. The four state hues mean "an agent is
+/// working", "an agent wants you", "it passed", "it failed", and
 /// nothing else in the window may wear one -- see the top of `style.css`. A
 /// pane fetching its own contents is not an agent doing anything, so this is
-/// the neutral one. The animation is shared, because the *motion* carries no
-/// such claim.
+/// the neutral one, and it grows rather than turns so the two are not
+/// mistaken for each other.
 export function Waiting({ size = "pane" }: { size?: Size }) {
   return (
     <div className={`empty ${size}`} role="status" aria-label="Loading">
-      <span className="spin" />
+      <Sprout className="spin" />
     </div>
   );
 }
