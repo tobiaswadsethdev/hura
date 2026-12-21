@@ -62,11 +62,14 @@ struct InboxView: View {
                         tickets(inbox, title: "Created by me") { $0.relation == "created" }
                     }
                 case .pulls:
-                    pulls(inbox.pulls.filter(\.reviewRequested), title: "Waiting on my review")
-                    pulls(inbox.pulls.filter { !$0.reviewRequested }, title: "My pull requests")
+                    // Which are stacked on which, across every group: see
+                    // HuraKit's `Stacks`.
+                    let stacked = Stacks.of(inbox.pulls + inbox.others)
+                    pulls(inbox.pulls.filter(\.reviewRequested), title: "Waiting on my review", stacked: stacked)
+                    pulls(inbox.pulls.filter { !$0.reviewRequested }, title: "My pull requests", stacked: stacked)
                     // Under yours, as on the desktop; not one of them is
                     // yours, so nothing else counts them.
-                    pulls(inbox.others, title: "Everyone else")
+                    pulls(inbox.others, title: "Everyone else", stacked: stacked)
                 }
             }
             if let e = trackers.lastError {
@@ -201,15 +204,20 @@ struct InboxView: View {
     }
 
     @ViewBuilder
-    private func pulls(_ rows: [PullRequestSummary], title: String) -> some View {
+    private func pulls(_ rows: [PullRequestSummary], title: String, stacked: [String: Stacked]) -> some View {
         if !rows.isEmpty {
             let id = "pulls/\(title)"
             Section {
                 head(id, title, count: rows.count)
                 if !folded.contains(id) {
-                    ForEach(pullSort.sorted(rows)) { p in
+                    let ordered = Stacks.order(pullSort.sorted(rows), stacked)
+                    let lines = StackLines.of(ordered)
+                    ForEach(Array(ordered.enumerated()), id: \.element.id) { i, row in
+                        let p = row.pull
                         let on = pullSession(p)
-                        PullRow(pull: p, session: on?.name)
+                        PullRow(pull: p, session: on?.name, stack: stacked[p.stackID], depth: row.depth, lines: lines[i]) {
+                            path.append($0)
+                        }
                             .background { NavigationLink(value: p) { EmptyView() }.opacity(0) }
                             .cardSwipe(trailing: [
                                 CardAction(label: "Review", systemImage: "eye") { starting = .pull(p, review: true) },
@@ -340,8 +348,22 @@ private struct AuthorCircle: View {
 struct PullRow: View {
     let pull: PullRequestSummary
     let session: String?
+    /// Where it is in a stack, if it is in one.
+    var stack: Stacked? = nil
+    /// How far under the pull request it is stacked on it is drawn, when
+    /// that one is just above it in the same group, and the lines to it.
+    var depth = 0
+    var lines = StackLines()
+    /// The pull request it is stacked on, tapped.
+    var onParent: ((PullRequestSummary) -> Void)? = nil
 
     var body: some View {
+        line
+            .padding(.leading, CGFloat(min(depth, 3)) * StackLines.step)
+            .background { lines.drawn(depth: min(depth, 3)) }
+    }
+
+    private var line: some View {
         InboxLine(
             lead: {
                 AuthorCircle(name: pull.author, avatar: pull.authorAvatar, tracker: pull.tracker)
@@ -362,6 +384,18 @@ struct PullRow: View {
                 if let word = reviewSaid {
                     Text("·").foregroundStyle(.dimmer)
                     Text(word.0).fontWeight(.semibold).foregroundStyle(word.1)
+                }
+                // Where it is in a stack: what it is opened onto, a tap
+                // away, or for the bottom of one, how many wait on it.
+                if let parent = stack?.parent {
+                    Text("·").foregroundStyle(.dimmer)
+                    Button("on \(parent.key)") { onParent?(parent) }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.dim)
+                        .accessibilityLabel("Stacked on \(parent.key) \(parent.title)")
+                } else if let n = stack?.above, n > 0 {
+                    Text("·").foregroundStyle(.dimmer)
+                    Text("\(n) stacked on it").foregroundStyle(.dimmer)
                 }
             },
             marks: {
@@ -390,6 +424,66 @@ struct PullRow: View {
         case .some: return ("In review", .dim)
         case nil: return nil
         }
+    }
+}
+
+/// The lines of a stack, as the desktop draws them: each stacked pull
+/// request set in by a picture's width, with a hairline from the picture of
+/// the one it is on down to its own. Each row draws its own piece of them, so
+/// they run on from row to row.
+struct StackLines {
+    /// The line goes on down from this row's picture, to one stacked on it.
+    var stub = false
+    /// The line comes in from above to this row's picture.
+    var elbow = false
+    /// Depths whose line passes straight through this row, on its way to one
+    /// further down.
+    var rails: Set<Int> = []
+
+    /// How far each step of a stack is set in.
+    static let step: CGFloat = 24
+    /// Where a row's picture is: its centre across at depth 0, and down.
+    private static let across: CGFloat = 21
+    private static let centre: CGFloat = 26
+    private static let bottom: CGFloat = 43
+
+    /// Each row's piece, from the rows in the order they are drawn.
+    static func of(_ rows: [StackRow]) -> [StackLines] {
+        var out = Array(repeating: StackLines(), count: rows.count)
+        for (i, row) in rows.enumerated() where row.depth > 0 {
+            // The one it is drawn under: the nearest above it, one shallower.
+            guard let j = rows[..<i].lastIndex(where: { $0.depth == row.depth - 1 }) else { continue }
+            out[j].stub = true
+            out[i].elbow = true
+            for k in (j + 1)..<i { out[k].rails.insert(min(row.depth - 1, 2)) }
+        }
+        return out
+    }
+
+    func drawn(depth: Int) -> some View {
+        Canvas { ctx, size in
+            let x = { (d: Int) in CGFloat(d) * Self.step + Self.across }
+            var path = Path()
+            if stub {
+                path.move(to: CGPoint(x: x(depth), y: Self.bottom))
+                path.addLine(to: CGPoint(x: x(depth), y: size.height))
+            }
+            for d in rails {
+                path.move(to: CGPoint(x: x(d), y: 0))
+                path.addLine(to: CGPoint(x: x(d), y: size.height))
+            }
+            if elbow, depth > 0 {
+                let from = x(depth - 1)
+                let to = CGFloat(depth) * Self.step + 3
+                path.move(to: CGPoint(x: from, y: 0))
+                path.addLine(to: CGPoint(x: from, y: Self.centre - 6))
+                path.addQuadCurve(to: CGPoint(x: from + 6, y: Self.centre), control: CGPoint(x: from, y: Self.centre))
+                path.addLine(to: CGPoint(x: to, y: Self.centre))
+            }
+            ctx.stroke(path, with: .color(.lineStrong), lineWidth: 1.5)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

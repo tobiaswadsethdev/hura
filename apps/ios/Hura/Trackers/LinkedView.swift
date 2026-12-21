@@ -36,6 +36,8 @@ struct LinkedView: View {
                 case nil: ProgressView()
                 }
             }
+            // Another in its stack, from its Stack section.
+            .navigationDestination(for: PullRequestSummary.self) { PullView(pull: $0, starting: $starting) }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }

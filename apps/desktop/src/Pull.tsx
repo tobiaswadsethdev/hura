@@ -83,6 +83,7 @@ import {
   Start,
   StateDot,
 } from "./icons";
+import { samePull } from "./Inbox";
 import { pullName } from "./inboxNotify";
 import { onLook } from "./look";
 import { Markdown } from "./Markdown";
@@ -149,9 +150,16 @@ export function PullPanel({
   onSelect,
   onClose,
   onChanged,
+  stack = null,
+  onShowPull,
   sidebarOpen = true,
   onSidebar,
 }: {
+  /// The stack it is in, from the bottom up as the list draws it, when it is
+  /// in one: see `stacks.ts`.
+  stack?: { pull: Pull; depth: number }[] | null;
+  /// Another pull request, from its stack.
+  onShowPull?: (pull: Pull) => void;
   /// Whether the projects sidebar is showing; when it is not, the header
   /// offers it back, as a worktree's does.
   sidebarOpen?: boolean;
@@ -300,6 +308,9 @@ export function PullPanel({
   const fork = d?.fork ?? pull.fork;
   const title = d?.title ?? pull.title;
   const ready = d ? readiness(d) : null;
+  // What it is stacked on, and where the stack's bottom merges to.
+  const base = d?.base ?? pull.base;
+  const stackedOn = stack?.find((r) => r.pull.branch === base && !samePull(r.pull, pull))?.pull ?? null;
   const comment = (text: string, thread: string | null) =>
     change(thread ?? "comment", () => api.pullComment(pull.tracker, pull.repo, pull.id, text, thread));
   const { ask, dialog } = useConfirm();
@@ -618,6 +629,9 @@ export function PullPanel({
                   }
                   onComments={showComments}
                   onThread={showThread}
+                  stackedOn={stackedOn}
+                  stackBase={stack?.[0]?.pull.base ?? null}
+                  onShowPull={onShowPull}
                 />
                 <section className="page-card">
                   <header className="page-card-head">
@@ -654,6 +668,8 @@ export function PullPanel({
                 reviewing={reviewing}
                 fork={fork}
                 projects={projects}
+                stack={stack}
+                onShowPull={onShowPull}
                 working={working}
                 canTell={!!server}
                 onSelect={onSelect}
@@ -959,9 +975,17 @@ function MergeCard({
   onAutoMerge,
   onComments,
   onThread,
+  stackedOn,
+  stackBase,
+  onShowPull,
 }: {
   detail: PullDetail;
   ready: Readiness;
+  /// The open pull request it is opened onto, which merges first, and
+  /// where the bottom of its stack merges to.
+  stackedOn: Pull | null;
+  stackBase: string | null;
+  onShowPull?: (pull: Pull) => void;
   working: string | null;
   onMerge: (how: PullMerge, deleteBranch: boolean) => void;
   /// `how` null takes it back.
@@ -1044,6 +1068,21 @@ function MergeCard({
                 .map((part) => (
                   <span key={String(part)}> · {part}</span>
                 ))}
+            </span>
+          )}
+          {stackedOn && d.state === "open" && (
+            <span className="merge-card-stack">
+              Stacked on{" "}
+              <button className="merge-card-stack-link" title={stackedOn.title} onClick={() => onShowPull?.(stackedOn)}>
+                {stackedOn.key}
+              </button>
+              , which merges first. Merged now, it goes into <code>{stackedOn.branch}</code>
+              {stackBase && stackBase !== stackedOn.branch && (
+                <>
+                  , not <code>{stackBase}</code>
+                </>
+              )}
+              .
             </span>
           )}
         </div>
@@ -1406,6 +1445,8 @@ function PullSide({
   reviewing,
   fork,
   projects,
+  stack,
+  onShowPull,
   working,
   canTell,
   onSelect,
@@ -1418,6 +1459,8 @@ function PullSide({
   reviewing: Session | null;
   fork: boolean;
   projects: Project[];
+  stack: { pull: Pull; depth: number }[] | null;
+  onShowPull?: (pull: Pull) => void;
   working: string | null;
   canTell: boolean;
   onSelect: (name: string) => void;
@@ -1476,6 +1519,35 @@ function PullSide({
           <p className="side-none">None yet. Work on It starts one on its branch.</p>
         )}
       </SideSection>
+      {stack && (
+        <SideSection title={`Stack of ${stack.length}`}>
+          <ol className="side-stack" aria-label="The stack, merging from the top down">
+            {stack.map(({ pull: p, depth }) => {
+              const here = samePull(p, pull);
+              const Mark = p.draft ? PullDraft : PullRequest;
+              return (
+                <li
+                  key={`${p.tracker}:${p.repo}:${p.id}`}
+                  className={depth > 0 ? "stacked" : undefined}
+                  style={{ "--depth": Math.min(depth, 3) } as React.CSSProperties}
+                >
+                  <button
+                    className={`side-row${here ? " on" : ""}`}
+                    aria-current={here ? "true" : undefined}
+                    disabled={here}
+                    title={`${pullName(p)} ${p.title}\n${p.branch} → ${p.base}`}
+                    onClick={() => onShowPull?.(p)}
+                  >
+                    <Mark aria-hidden />
+                    <span className="side-stack-key">{p.key}</span>
+                    <span>{p.title}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </SideSection>
+      )}
       <SideSection title="Reviewers">
         <ReviewerList detail={d} />
       </SideSection>
