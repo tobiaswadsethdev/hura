@@ -134,7 +134,7 @@ with what you have open in it as tabs; beside those, the **panel** carries what
 is true about that worktree; and at the window's right edge, when it is open,
 **your tickets and pull requests**, whatever is selected.
 
-![The window: the hura and storefront projects and their worktrees down the left, docs-search working and relay-tls and price-rounding needing you; relay-tls open as a page, its title, state, branch, diff and model over the conversation, where the agent asks to edit relay/src/tls.ts with Allow, Allow and don't ask again, and Decline; the Files tab of its panel beside it; and the pull requests waiting on you, yours and everyone else's at the right edge](images/workspace.png)
+![The window: the hura and storefront projects and their worktrees down the left, docs-search working and relay-tls and price-rounding needing you; relay-tls open as a page, its title, state, branch and diff over the conversation, where the agent asks to edit relay/src/tls.ts with Allow, Allow and don't ask again, and Decline; the Files tab of its panel beside it; and the pull requests waiting on you, yours and everyone else's at the right edge](images/workspace.png)
 
 Every edge between them drags.
 
@@ -142,12 +142,12 @@ Every edge between them drags.
 header says where you are -- the project, then the worktree; the project's name
 starts another worktree in it -- and carries the project's
 [scripts](#scripts), and at its right the toggles for the panel and for the
-tickets column. Under it is the worktree's head: its title, its slug beside it
-when it has been renamed, then where it stands as a pill in the sidebar's
-words, its branch and what it grew from, the diff, the model, whether it runs
-in a sandbox, and its pull request and ticket as chips that open them. Under
-the head are two columns: what is open, in tabs, and the panel, whose tabs sit
-in the same row.
+tickets column. Under it is the worktree's head: its title, then where it
+stands as a pill in the sidebar's words, its branch and what it grew from, the
+diff, whether it runs in a sandbox, and its pull request and ticket as chips
+that open them. Its name, the one `hurad` knows it by, and its model are in the
+panel's **Facts** tab. Under the head are two columns: what is open, in tabs,
+and the panel, whose tabs sit in the same row.
 
 On macOS the header and the sidebar's head are the title bar, with the traffic
 lights inset; on Windows and Linux the window has no frame of its own and draws
