@@ -31,6 +31,7 @@ import {
   Read,
   Thought,
   ToolEdit,
+  ToolFindings,
   ToolOther,
   ToolRead,
   ToolRun,
@@ -60,11 +61,15 @@ const str = (v: unknown): string => (typeof v === "string" ? v : v === undefined
 
 /// A tool call in a few words: what kind of thing, and what it was done to.
 /// What a tool call did, as its row says it: a verb, then what it did it to.
-/// `title` is the row's tooltip, when that is not the subject again.
+/// `title` is the row's tooltip, when that is not the subject again. `prose`
+/// is a subject that is words rather than a path or a command, set as the
+/// verb is. `task` is the task a TaskUpdate was about, which it names only by
+/// its id.
 export function describe(
   name: string,
   input: Record<string, unknown>,
-): { verb: string; subject: string; title?: string } {
+  task?: string,
+): { verb: string; subject: string; title?: string; prose?: boolean } {
   switch (name) {
     case "Bash": {
       // Claude Code's description of a command is a sentence with its own
@@ -94,6 +99,21 @@ export function describe(
       return { verb: "Search the web", subject: str(input.query) };
     case "TodoWrite":
       return { verb: "Plan", subject: "" };
+    case "TaskCreate":
+      return { verb: "Add task", subject: str(input.subject), prose: true };
+    case "TaskUpdate":
+      return {
+        verb:
+          input.status === "in_progress"
+            ? "Start"
+            : input.status === "completed"
+              ? "Finish"
+              : input.status === "deleted"
+                ? "Drop"
+                : "Update task",
+        subject: str(input.subject) || task || `#${str(input.taskId)}`,
+        prose: true,
+      };
     case "Task":
     case "Agent":
       return { verb: str(input.subagent_type) || "Agent", subject: str(input.description) };
@@ -103,6 +123,10 @@ export function describe(
       return { verb: "Asked", subject: "" };
     case "Skill":
       return { verb: "Skill", subject: str(input.skill) };
+    case "ReportFindings": {
+      const n = findingsOf(input).length;
+      return { verb: "Review", subject: n === 0 ? "no findings" : n === 1 ? "1 finding" : `${n} findings` };
+    }
   }
   if (name.startsWith("mcp__")) {
     const [, server, tool] = name.split("__");
@@ -203,7 +227,69 @@ function Todos({ todos }: { todos: Todo[] }) {
   );
 }
 
+/// One finding from a code review's ReportFindings call. Only `file`,
+/// `summary` and `failure_scenario` are always there.
+type Finding = {
+  file?: string;
+  line?: number;
+  summary?: string;
+  short_summary?: string;
+  failure_scenario?: string;
+  category?: string;
+  verdict?: string;
+  outcome?: string;
+};
+
+function findingsOf(input: Record<string, unknown>): Finding[] {
+  return Array.isArray(input.findings) ? (input.findings as Finding[]) : [];
+}
+
+/// A tag's words as a person would write them: `no_change_needed` and
+/// `CONFIRMED` are the tool's spelling, not the reader's.
+const tagWords = (tag: string) => tag.replace(/[_-]+/g, " ").toLowerCase();
+
+/// A review's findings, numbered as the agent goes on to talk about them:
+/// where, what is wrong, and how it goes wrong, with what kind of thing it is,
+/// whether it was checked and, after a fix, what became of it.
+function Findings({ findings }: { findings: Finding[] }) {
+  if (findings.length === 0) return <p className="chat-quiet">No findings</p>;
+  return (
+    <ol className="chat-findings">
+      {findings.map((f, i) => {
+        const tags = [f.category, f.verdict, f.outcome].filter((t): t is string => typeof t === "string" && t !== "");
+        return (
+          <li key={i}>
+            <div className="head">
+              {f.file && (
+                <span className="where" title={f.file}>
+                  {relative(f.file)}
+                  {typeof f.line === "number" && `:${f.line}`}
+                </span>
+              )}
+              {tags.map((t) => (
+                <span key={t} className={`tag${t === "fixed" ? " ok" : ""}`}>
+                  {tagWords(t)}
+                </span>
+              ))}
+            </div>
+            <Markdown text={str(f.summary ?? f.short_summary)} />
+            {f.failure_scenario && (
+              <div className="scenario">
+                <Markdown text={f.failure_scenario} />
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 type Question = { question?: string; header?: string };
+
+function editsOf(input: Record<string, unknown>): Record<string, unknown>[] {
+  return Array.isArray(input.edits) ? (input.edits as Record<string, unknown>[]) : [];
+}
 
 /// The choices out of Claude Code's own sentence about them, for a transcript
 /// kept before the answers were: `"Which one?"="This one"`, once a question.
@@ -285,6 +371,16 @@ function ToolBody({ call }: { call: ToolCall }) {
           {failed}
         </>
       );
+    // Each edit's own diff, in the order they were made.
+    case "MultiEdit":
+      return (
+        <>
+          {editsOf(input).map((e, i) => (
+            <Diff key={i} lines={diffLines(str(e.old_string), str(e.new_string))} />
+          ))}
+          {failed}
+        </>
+      );
     case "Write":
       return (
         <>
@@ -294,8 +390,26 @@ function ToolBody({ call }: { call: ToolCall }) {
       );
     case "TodoWrite":
       return <Todos todos={Array.isArray(input.todos) ? (input.todos as Todo[]) : []} />;
+    // The whole list as this call left it, rather than the one task it sent.
+    case "TaskCreate":
+    case "TaskUpdate":
+      return (
+        <>
+          {call.tasks && (
+            <Todos todos={call.tasks.list.map((t) => ({ content: t.subject, activeForm: t.activeForm, status: t.status }))} />
+          )}
+          {failed}
+        </>
+      );
     case "ExitPlanMode":
       return <Markdown text={str(input.plan)} />;
+    case "ReportFindings":
+      return (
+        <>
+          <Findings findings={findingsOf(input)} />
+          {failed}
+        </>
+      );
     case "AskUserQuestion": {
       const questions = Array.isArray(input.questions) ? (input.questions as Question[]) : [];
       const answers = call.answer?.answers ?? (input.answers as Record<string, string> | undefined) ?? said(call);
@@ -343,15 +457,25 @@ function opensItself(call: ToolCall): boolean {
   switch (call.name) {
     case "TodoWrite":
     case "SubagentHandback":
+    case "ReportFindings":
       return true;
+    // The plan where it now stands, once: the latest of these, not every
+    // step on the way to it.
+    case "TaskCreate":
+    case "TaskUpdate":
+      return call.tasks?.latest === true;
     case "ExitPlanMode":
     case "AskUserQuestion":
       return call.result !== null;
     case "Edit":
-      return (
-        call.result !== null &&
-        str(call.input.old_string).split("\n").length + str(call.input.new_string).split("\n").length <= 40
+    case "MultiEdit": {
+      const edits = call.name === "Edit" ? [call.input] : editsOf(call.input);
+      const lines = edits.reduce(
+        (n, e) => n + str(e.old_string).split("\n").length + str(e.new_string).split("\n").length,
+        0,
       );
+      return call.result !== null && !call.result.isError && lines <= 40;
+    }
     case "Task":
     case "Agent":
       return call.result === null;
@@ -384,7 +508,8 @@ function ToolIcon({ name }: { name: string }) {
   if (name === "Grep" || name === "Glob") return <ToolSearch />;
   if (name === "WebFetch" || name === "WebSearch") return <Ports />;
   if (name === "Task" || name === "Agent") return <Agent />;
-  if (name === "TodoWrite") return <ToolTodo />;
+  if (name === "TodoWrite" || name === "TaskCreate" || name === "TaskUpdate") return <ToolTodo />;
+  if (name === "ReportFindings") return <ToolFindings />;
   return <ToolOther />;
 }
 
@@ -394,7 +519,7 @@ export const ToolCard = memo(function ToolCard({ call }: { call: ToolCall }) {
   const files = fetch && call.result && !call.result.isError ? filesOf(call) : [];
   const [open, setOpen] = useState<boolean | null>(null);
   const shown = open ?? opensItself(call);
-  const { verb, subject, title } = describe(call.name, call.input);
+  const { verb, subject, title, prose } = describe(call.name, call.input, call.tasks?.subject);
   const state =
     call.answer && !call.answer.allow
       ? "declined"
@@ -423,7 +548,7 @@ export const ToolCard = memo(function ToolCard({ call }: { call: ToolCall }) {
             different heights, because their metrics differ. */}
         <span className="what" title={title ?? (subject || undefined)}>
           <span className="verb">{verb}</span>
-          {subject && <span className="subject">{subject}</span>}
+          {subject && <span className={`subject${prose ? " prose" : ""}`}>{subject}</span>}
         </span>
         <span className="mark" aria-label={state}>
           {state === "running" && (
@@ -548,16 +673,25 @@ function SentFiles({ files, seq, from }: { files: ChatFile[]; seq: number; from?
   );
 }
 
+/// A row of the work log like a tool call's: its glyph in the same slot, so
+/// the rows line up, and what it thought under it once opened.
 function Thinking({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="chat-thinking">
-      <button aria-expanded={open} onClick={() => setOpen(!open)}>
+    <div className="chat-tool chat-thought">
+      <button className="chat-tool-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="tool-icon" aria-hidden>
+          <Thought />
+        </span>
+        <span className="what">
+          <span className="verb">Thinking</span>
+        </span>
         <Twisty open={open} />
-        Thinking
       </button>
       <Fold open={open}>
-        <div className="body">{text}</div>
+        <div className="chat-tool-body">
+          <p className="chat-thought-text">{text}</p>
+        </div>
       </Fold>
     </div>
   );
@@ -579,7 +713,7 @@ export function summarize(items: Item[]): string {
       else if (name === "Grep" || name === "Glob") add("search");
       else if (name === "WebFetch" || name === "WebSearch") add("web");
       else if (name === "Task" || name === "Agent") add("agent");
-      else if (name === "TodoWrite") add("todo");
+      else if (name === "TodoWrite" || name === "TaskCreate" || name === "TaskUpdate") add("todo");
       else add("tool");
     }
   }

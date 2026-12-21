@@ -229,6 +229,7 @@ export const ToolEdit = FilePen;
 export const ToolRun = TerminalGlyph;
 export const ToolSearch = Search;
 export const ToolTodo = ListTodo;
+export const ToolFindings = ListChecks;
 export const ToolOther = Wrench;
 /// The send button while a turn runs, T3 Code's two: say it after the turn
 /// (the default), or stop the turn and say it now (with Ctrl or Command held).

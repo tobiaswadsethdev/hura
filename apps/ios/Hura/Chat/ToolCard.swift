@@ -171,7 +171,10 @@ struct ToolCard: View {
     private var opensItself: Bool {
         if call.result?.pictures?.isEmpty == false { return true }
         switch call.name {
-        case "TodoWrite", "SubagentHandback": return true
+        case "TodoWrite", "SubagentHandback", "ReportFindings": return true
+        // The plan where it now stands, once: the latest of these, not every
+        // step on the way to it.
+        case "TaskCreate", "TaskUpdate": return call.tasks?.latest == true
         // What you answered, as the desktop opens it once there is an answer.
         case "AskUserQuestion": return call.result != nil
         case "Edit":
@@ -209,8 +212,19 @@ struct ToolCard: View {
                 errorOutput
             case "TodoWrite":
                 TodoList(todos: call.input["todos"])
+            // The whole list as this call left it, rather than the one task it sent.
+            case "TaskCreate", "TaskUpdate":
+                if let tasks = call.tasks {
+                    TodoList(todos: .array(tasks.list.map {
+                        .object(["content": .string($0.subject), "status": .string($0.status)])
+                    }))
+                }
+                errorOutput
             case "AskUserQuestion":
                 QuestionAnswers(call: call)
+            case "ReportFindings":
+                FindingList(findings: call.input["findings"])
+                errorOutput
             // A background subagent's report to the agent that started it.
             case "SubagentHandback":
                 MarkdownText(text: call.input["message"]?.string ?? "")
@@ -501,6 +515,67 @@ struct DiffView: View {
             // Square: the block it is in rounds the corners, and a background
             // with no shape given comes out rounded on its own.
             .background(color.opacity(0.15), in: Rectangle())
+    }
+}
+
+/// A review's findings, numbered as the agent goes on to talk about them:
+/// where, what is wrong and how it goes wrong, with what kind of thing it is,
+/// whether it was checked and, after a fix, what became of it. As the
+/// desktop's `Findings` in `chat/Items.tsx`.
+struct FindingList: View {
+    let findings: JSONValue?
+
+    var body: some View {
+        if case let .array(list)? = findings, !list.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(Array(list.enumerated()), id: \.offset) { i, f in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("\(i + 1).").font(.footnote.monospacedDigit()).foregroundStyle(Color.dimmer)
+                        VStack(alignment: .leading, spacing: 3) {
+                            if let file = f["file"]?.string {
+                                Text(Self.place(file, f["line"]))
+                                    .font(.footnote.monospaced())
+                                    .foregroundStyle(Color.ink)
+                            }
+                            let tags = ["category", "verdict", "outcome"].compactMap { f[$0]?.string }.filter { !$0.isEmpty }
+                            if !tags.isEmpty {
+                                HStack(spacing: 4) {
+                                    ForEach(tags, id: \.self) { t in
+                                        Text(Self.words(t))
+                                            .font(.caption2)
+                                            .foregroundStyle(t == "fixed" ? Color.ok : Color.dim)
+                                            .padding(.horizontal, 7)
+                                            .padding(.vertical, 1)
+                                            .background(Color.surface2, in: Capsule())
+                                    }
+                                }
+                            }
+                            MarkdownText(text: f["summary"]?.string ?? f["short_summary"]?.string ?? "")
+                            if let scenario = f["failure_scenario"]?.string, !scenario.isEmpty {
+                                Text((try? AttributedString(markdown: scenario)) ?? AttributedString(scenario))
+                                    .font(.footnote).foregroundStyle(Color.dim)
+                                    // Wrapped in full rather than cut to a line when the row is laid out.
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            Text("No findings").font(.footnote).foregroundStyle(Color.dim)
+        }
+    }
+
+    /// The path as the repository names it, past `/sandbox/repo/`, and its line.
+    private static func place(_ file: String, _ line: JSONValue?) -> String {
+        let path = file.hasPrefix("/sandbox/repo/") ? String(file.dropFirst("/sandbox/repo/".count)) : file
+        if case let .number(n)? = line { return "\(path):\(Int(n))" }
+        return path
+    }
+
+    /// `no_change_needed` and `CONFIRMED` as a person would write them.
+    private static func words(_ tag: String) -> String {
+        tag.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ").lowercased()
     }
 }
 
