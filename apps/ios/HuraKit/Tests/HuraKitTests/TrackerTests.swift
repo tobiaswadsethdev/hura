@@ -193,10 +193,11 @@ struct TrackerCoreTests {
             "auto": .object(["by": .object(["name": .string("Ann"), "me": .bool(false)]),
                              "method": .string("squash"), "delete_branch": .bool(true)]),
             "can_auto": .bool(true), "deletes_branch": .null, "head": .string("abc1234"),
+            "stack": .array([.number(11), .number(12)]),
         ])
         let m = try TrackerCore.decode(v, as: PullMerging.self)
         #expect(m.methods == ["squash", "rebase-merge"])
         #expect(m.auto?.deleteBranch == true && m.auto?.by?.name == "Ann")
-        #expect(m.canAuto && m.deletesBranch == nil && m.head == "abc1234")
+        #expect(m.canAuto && m.deletesBranch == nil && m.head == "abc1234" && m.stack == [11, 12])
     }
 }

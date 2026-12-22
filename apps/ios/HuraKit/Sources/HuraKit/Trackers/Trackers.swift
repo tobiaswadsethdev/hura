@@ -664,9 +664,12 @@ public struct PullMerging: Decodable, Equatable, Sendable {
     public var deletesBranch: Bool?
     /// The commit that would be merged, which the merge is checked against.
     public var head: String?
+    /// The open pull requests below it in its GitHub stack, which GitHub
+    /// merges with it; nil when it is in none.
+    public var stack: [Int]?
 
     enum CodingKeys: String, CodingKey {
-        case methods, auto, head
+        case methods, auto, head, stack
         case canAuto = "can_auto"
         case deletesBranch = "deletes_branch"
     }
@@ -920,11 +923,13 @@ extension TrackerCore {
     /// Merge it now (Azure DevOps: complete it) with one of
     /// `PullMerging.methods`. `head` is `PullMerging.head`: the forge refuses
     /// when the branch has moved since. `deleteBranch` is Azure DevOps' to
-    /// act on; GitHub does as the repository says.
+    /// act on; GitHub does as the repository says. `below` is
+    /// `PullMerging.stack`, the ones the screen said merge with it.
     public static func pullMerge(_ t: StoredTracker, repo: String, id: String, how: String, head: String?,
-                                 deleteBranch: Bool) async throws {
+                                 deleteBranch: Bool, with below: [Int]) async throws {
         _ = try await call("pull_merge", ["tracker": .string(t.source.name), "repo": .string(repo), "id": .string(id), "how": .string(how),
-                                          "head": .string(head ?? ""), "delete_branch": .bool(deleteBranch)])
+                                          "head": .string(head ?? ""), "delete_branch": .bool(deleteBranch),
+                                          "with": .array(below.map { .number(Double($0)) })])
     }
 
     /// Set it to merge itself once it can (GitHub's auto-merge, Azure DevOps'

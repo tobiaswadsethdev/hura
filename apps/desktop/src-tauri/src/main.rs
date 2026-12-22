@@ -1758,7 +1758,8 @@ fn pull_review(
 }
 
 /// Merge it now (Azure DevOps: complete it). `head` is the commit the window
-/// showed, so that something pushed since is refused rather than merged.
+/// showed, so that something pushed since is refused rather than merged, and
+/// `with` the ones below it in its stack that the window said merge with it.
 #[tauri::command(async)]
 fn pull_merge(
     tracker: String,
@@ -1767,11 +1768,12 @@ fn pull_merge(
     how: hura_core::tracker::PullMerge,
     head: Option<String>,
     delete_branch: bool,
+    with: Vec<u64>,
 ) -> Result<(), Failed> {
     on_tracker(
         "pull_merge",
         &tracker,
-        json!({ "repo": repo, "id": id, "how": how, "head": head, "delete_branch": delete_branch }),
+        json!({ "repo": repo, "id": id, "how": how, "head": head, "delete_branch": delete_branch, "with": with }),
     )
 }
 

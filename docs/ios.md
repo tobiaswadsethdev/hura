@@ -251,7 +251,8 @@ opens, and the bottom of the stack says how many are stacked on it. A pull
 request in a stack has a **Stack of 3** section, listing the stack in the
 order it merges, with this one in bold and the others a tap away, and while
 the one it is stacked on is still open, the merge summary says that merging it
-now puts it into that one's branch.
+now puts it into that one's branch, or, in one of GitHub's own stacks, that
+GitHub merges that one with it.
 
 All of it is in [tickets.md](tickets.md). A link to a ticket or pull request
 one of your trackers reads opens in the app, from anywhere in it.

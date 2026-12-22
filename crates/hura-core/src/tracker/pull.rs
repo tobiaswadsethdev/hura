@@ -424,7 +424,7 @@ pub struct PullMerging {
     pub auto: Option<PullAutoMerge>,
     /// Whether it can be set to merge itself. GitHub refuses on a repository
     /// that has auto-merge turned off, and on a pull request that could merge
-    /// already; Azure DevOps on a draft.
+    /// already, and on any in a stack; Azure DevOps on a draft.
     pub can_auto: bool,
     /// Whether the branch is deleted once merged, when the repository
     /// decides it (GitHub's "Automatically delete head branches"). `None`
@@ -433,6 +433,13 @@ pub struct PullMerging {
     /// The commit that would be merged. A merge names it, so that something
     /// pushed after you looked does not go in unseen.
     pub head: Option<String>,
+    /// The open pull requests below it in its GitHub stack, by number and the
+    /// bottom first: GitHub merges those with it, all into the stack's base.
+    /// `None` when it is in no such stack, which one merely opened onto
+    /// another's branch is not.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(type = "Array<number> | null"))]
+    pub stack: Option<Vec<u64>>,
 }
 
 /// One way of putting a branch into its base.
@@ -467,12 +474,11 @@ pub fn pull(stored: &Stored, repo: &str, id: &str) -> Result<PullDetail, String>
     match source.kind {
         Kind::GitHub => {
             let (owner, name) = github_repo(repo)?;
-            let data = graphql(
-                source,
-                token,
-                GITHUB_PULL,
-                json!({ "owner": owner, "name": name, "number": number(id)? }),
-            )?;
+            let variables = json!({ "owner": owner, "name": name, "number": number(id)? });
+            let data = match graphql(source, token, &github_pull_query(), variables.clone()) {
+                Err(e) if no_stacks(&e) => graphql(source, token, GITHUB_PULL, variables)?,
+                other => other?,
+            };
             parse_github(&data, source)
         }
         Kind::AzureDevOps => {
@@ -1681,6 +1687,9 @@ fn azure_review_thread(c: &PullReviewComment, path: &str) -> Value {
 /// forges refuse rather than merge what was not looked at. `delete_branch`
 /// is Azure DevOps' to act on; GitHub deletes the branch or not as the
 /// repository says ([`PullMerging::deletes_branch`]).
+///
+/// `with` is [`PullMerging::stack`], the ones the window said merge with it:
+/// a stack that has gained another since is refused rather than merged.
 pub fn pull_merge(
     stored: &Stored,
     repo: &str,
@@ -1688,6 +1697,7 @@ pub fn pull_merge(
     how: PullMerge,
     head: &str,
     delete_branch: bool,
+    with: &[u64],
 ) -> Result<(), String> {
     let (source, token) = connect(stored, id)?;
     if !head.is_empty() && !is_sha(head) {
@@ -1701,12 +1711,19 @@ pub fn pull_merge(
             if !head.is_empty() {
                 body["sha"] = json!(head);
             }
-            send(
-                "PUT",
-                &format!("{api}/repos/{owner}/{name}/pulls/{}/merge", number(id)?),
-                &format!("Bearer {token}"),
-                Some(&body),
-            )?;
+            let auth = format!("Bearer {token}");
+            let at = format!("{api}/repos/{owner}/{name}/pulls/{}", number(id)?);
+            match github_stack(source, token, owner, name, number(id)?)? {
+                Some(below) => {
+                    check_stack(&below, with)?;
+                    // What the plain endpoint does, which takes no stacks.
+                    body["merge_action"] = json!("direct_merge");
+                    github_merge_stacked(&at, &auth, &body)?;
+                }
+                None => {
+                    send("PUT", &format!("{at}/merge"), &auth, Some(&body))?;
+                }
+            }
         }
         Kind::AzureDevOps => {
             let auth = azure_auth(token);
@@ -1734,6 +1751,78 @@ pub fn pull_merge(
         Kind::Jira | Kind::Fizzy => unreachable!("connect refuses trackers without pull requests"),
     }
     Ok(())
+}
+
+/// The open pull requests below this one in its GitHub stack, read as it is
+/// about to merge; `None` when it is in none, or the server has no stacks.
+fn github_stack(
+    source: &Source,
+    token: &str,
+    owner: &str,
+    name: &str,
+    number: u64,
+) -> Result<Option<Vec<u64>>, String> {
+    let query = format!(
+        "query($owner: String!, $name: String!, $number: Int!) {{
+  repository(owner: $owner, name: $name) {{ pullRequest(number: $number) {{ number {GITHUB_STACK} }} }}
+}}"
+    );
+    let variables = json!({ "owner": owner, "name": name, "number": number });
+    match graphql(source, token, &query, variables) {
+        Ok(data) => Ok(stack_below(&data["repository"]["pullRequest"])),
+        Err(e) if no_stacks(&e) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Refuse a merge that would take in pull requests nobody was told about.
+fn check_stack(below: &[u64], with: &[u64]) -> Result<(), String> {
+    let unsaid: Vec<String> = below
+        .iter()
+        .filter(|n| !with.contains(n))
+        .map(|n| format!("#{n}"))
+        .collect();
+    if unsaid.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "GitHub would merge {} with it, from its stack: look again before merging",
+        unsaid.join(", ")
+    ))
+}
+
+/// How long a merge in the background is waited for. The apps give a request
+/// thirty seconds.
+const MERGE_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Merge one in a stack, and the open ones below it. GitHub does this in the
+/// background, so it is asked until it says how it went.
+fn github_merge_stacked(at: &str, auth: &str, body: &Value) -> Result<(), String> {
+    let started = std::time::Instant::now();
+    let mut answer = send("PUT", &format!("{at}/merge-async"), auth, Some(body))?;
+    let uuid = string(&answer["details"], "uuid");
+    while !merge_settled(&answer)? {
+        if !is_guid(&uuid) {
+            return Err("GitHub is merging it, and did not say how to follow it".into());
+        }
+        if started.elapsed() >= MERGE_WAIT {
+            return Err("GitHub is still merging it: look again in a moment".into());
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        answer = get(&format!("{at}/merge-async/{uuid}"), auth, &[])?;
+    }
+    Ok(())
+}
+
+/// Whether a merge in the background is over, or why it failed.
+fn merge_settled(answer: &Value) -> Result<bool, String> {
+    match string(answer, "status").as_str() {
+        "merged" | "enqueued" => Ok(true),
+        "pending" => Ok(false),
+        "failed" => Err(text_of(&answer["details"], "message")
+            .unwrap_or_else(|| "GitHub could not merge it, and did not say why".into())),
+        other => Err(format!("GitHub answered the merge with `{other}`")),
+    }
 }
 
 /// Set it to merge itself once its checks and reviews allow, or with `how`
@@ -1926,6 +2015,43 @@ const GITHUB_PULL: &str = r#"query($owner: String!, $name: String!, $number: Int
   }
 }"#;
 
+/// The stack a pull request is in. Apart from [`GITHUB_PULL`] because a
+/// GitHub Enterprise Server from before stacks refuses a query naming it.
+const GITHUB_STACK: &str = "stackEntry { position } stack { entries(first: 100) { nodes { position pullRequest { number state } } } }";
+
+/// [`GITHUB_PULL`], and its stack.
+fn github_pull_query() -> String {
+    GITHUB_PULL.replacen(
+        "viewerCanEnableAutoMerge",
+        &format!("viewerCanEnableAutoMerge {GITHUB_STACK}"),
+        1,
+    )
+}
+
+/// Whether a query was refused for naming [`GITHUB_STACK`].
+fn no_stacks(error: &str) -> bool {
+    error.contains("'stack'") || error.contains("'stackEntry'")
+}
+
+/// [`PullMerging::stack`], from a pull request read with [`GITHUB_STACK`].
+fn stack_below(p: &Value) -> Option<Vec<u64>> {
+    let at = p["stackEntry"]["position"].as_u64()?;
+    let mut below: Vec<(u64, u64)> = p["stack"]["entries"]["nodes"]
+        .as_array()?
+        .iter()
+        .filter(|e| e["pullRequest"]["state"] == "OPEN")
+        .filter_map(|e| {
+            Some((
+                e["position"].as_u64()?,
+                e["pullRequest"]["number"].as_u64()?,
+            ))
+        })
+        .filter(|(position, _)| *position < at)
+        .collect();
+    below.sort_unstable();
+    Some(below.into_iter().map(|(_, number)| number).collect())
+}
+
 /// One check run and its steps. A job has far fewer than a hundred.
 const GITHUB_CHECK_RUN: &str = r#"query($id: ID!) {
   node(id: $id) {
@@ -2011,15 +2137,19 @@ fn github_merging(p: &Value, viewer: &str) -> PullMerging {
             method: github_method(&string(a, "mergeMethod")),
             delete_branch: allowed("deleteBranchOnMerge"),
         });
+    let stack = stack_below(p);
     PullMerging {
         methods,
         auto,
-        can_auto: p
-            .get("viewerCanEnableAutoMerge")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
+        // GitHub says yes of one in a stack, and then refuses:
+        // "Auto-merge is not supported for stacked pull requests".
+        can_auto: stack.is_none()
+            && p.get("viewerCanEnableAutoMerge")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
         deletes_branch: Some(allowed("deleteBranchOnMerge")),
         head: text_of(p, "headRefOid").filter(|h| is_sha(h)),
+        stack,
     }
 }
 
@@ -3066,6 +3196,7 @@ fn azure_merging(
         can_auto: !draft,
         deletes_branch: None,
         head: azure_head(pr),
+        stack: None,
     }
 }
 
@@ -4120,6 +4251,57 @@ mod tests {
         assert_eq!(d.state, PullState::Merged);
         assert!(d.offers.is_empty());
         assert!(d.merging.is_none());
+    }
+
+    #[test]
+    fn a_github_stack_says_which_open_ones_merge_with_it() {
+        let mut v: Value = serde_json::from_str(GITHUB_DETAIL).unwrap();
+        let plain = parse_github(&v, &github_source()).unwrap().merging.unwrap();
+        assert_eq!(plain.stack, None);
+        let entry = |position: u64, number: u64, state: &str| json!({ "position": position, "pullRequest": { "number": number, "state": state } });
+        let p = &mut v["repository"]["pullRequest"];
+        p["viewerCanEnableAutoMerge"] = json!(true);
+        p["stackEntry"] = json!({ "position": 4 });
+        p["stack"] = json!({ "entries": { "nodes": [
+            entry(3, 12, "OPEN"), entry(1, 10, "MERGED"), entry(2, 11, "OPEN"),
+            entry(4, 13, "OPEN"), entry(5, 14, "OPEN"),
+        ] } });
+        let m = parse_github(&v, &github_source()).unwrap().merging.unwrap();
+        assert_eq!(m.stack, Some(vec![11, 12]));
+        assert!(!m.can_auto, "GitHub refuses it for a stack");
+        // The bottom one is in a stack too, and takes nothing with it.
+        v["repository"]["pullRequest"]["stackEntry"]["position"] = json!(1);
+        let m = parse_github(&v, &github_source()).unwrap().merging.unwrap();
+        assert_eq!(m.stack, Some(vec![]));
+    }
+
+    #[test]
+    fn a_stack_merges_only_what_the_window_said() {
+        assert!(check_stack(&[], &[]).is_ok());
+        assert!(check_stack(&[12], &[11, 12]).is_ok(), "one merged since");
+        let refused = check_stack(&[11, 12], &[12]).unwrap_err();
+        assert!(refused.contains("#11") && !refused.contains("#12"));
+    }
+
+    #[test]
+    fn a_server_without_stacks_is_told_from_other_refusals() {
+        assert!(github_pull_query().contains(GITHUB_STACK));
+        assert!(no_stacks(
+            "github: Field 'stack' doesn't exist on type 'PullRequest'"
+        ));
+        assert!(!no_stacks("github: Could not resolve to a Repository"));
+    }
+
+    #[test]
+    fn a_merge_in_the_background_is_read_as_it_goes() {
+        let said = |status: &str| {
+            merge_settled(&json!({ "status": status, "details": { "message": "Not approved" } }))
+        };
+        assert_eq!(said("pending"), Ok(false));
+        assert_eq!(said("merged"), Ok(true));
+        assert_eq!(said("enqueued"), Ok(true));
+        assert_eq!(said("failed"), Err("Not approved".into()));
+        assert!(said("").is_err());
     }
 
     #[test]

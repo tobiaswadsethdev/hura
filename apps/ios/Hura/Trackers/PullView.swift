@@ -339,7 +339,8 @@ struct PullView: View {
             }
         } message: { _ in
             if let m = detail?.merging {
-                Text(m.deletesBranch == false ? "The branch is kept." : "The branch is deleted after merging.")
+                Text([m.deletesBranch == false ? "The branch is kept." : "The branch is deleted after merging.", m.stackSaid]
+                    .compactMap { $0 }.joined(separator: " "))
             }
         }
         .sheet(isPresented: $voting) {
@@ -656,6 +657,9 @@ struct PullView: View {
                 Button(words.auto, glyph: .autoMerge) { merging = .auto }
                     .padding(.leading, 34)
                     .disabled(busy != nil)
+            } else if m.stack != nil {
+                Text("GitHub has no auto-merge for a stack").font(.caption).foregroundStyle(.dim)
+                    .padding(.leading, 34)
             }
         }
     }
@@ -665,6 +669,9 @@ struct PullView: View {
     /// doing and rarely what was meant.
     private func stackSaid(_ d: PullDetail) -> String? {
         guard d.state == "open", let on = stackedOn(d) else { return nil }
+        if d.merging?.stack?.isEmpty == false {
+            return "Stacked on \(on.key), which GitHub merges with it."
+        }
         let root = stackRows?.first?.pull.base
         let not = root.map { $0 != on.branch ? ", not \($0)" : "" } ?? ""
         return "Stacked on \(on.key), which merges first. Merged now, it goes into \(on.branch)\(not)."
@@ -714,7 +721,7 @@ struct PullView: View {
             switch mode {
             case .now:
                 try await TrackerCore.pullMerge($0, repo: pull.repo, id: pull.id, how: how, head: m.head,
-                                                deleteBranch: deleteBranch)
+                                                deleteBranch: deleteBranch, with: m.stack ?? [])
             case .auto:
                 try await TrackerCore.pullAutoMerge($0, repo: pull.repo, id: pull.id, how: how,
                                                     deleteBranch: deleteBranch)
@@ -1068,6 +1075,14 @@ struct MergeWords {
     }
 }
 
+extension PullMerging {
+    /// The ones below it in its stack that GitHub merges with it, said.
+    var stackSaid: String? {
+        guard let stack, !stack.isEmpty else { return nil }
+        return "GitHub merges \(stack.map { "#\($0)" }.joined(separator: ", ")) below it in the stack too."
+    }
+}
+
 /// Merging now, or once it can: which way, and whether the branch goes.
 struct MergeSheet: View {
     enum Mode: String, Identifiable {
@@ -1103,7 +1118,11 @@ struct MergeSheet: View {
                     if mode == .auto {
                         Text("It merges into \(base) by itself once its checks and required reviews pass.")
                     } else if let head = merging.head {
-                        Text("Merges \(head.prefix(7)) into \(base). If anything was pushed since, it is refused: refresh and look again.")
+                        // One with others below it goes into the stack's base, not its own.
+                        let into = merging.stackSaid == nil ? " into \(base)" : ""
+                        Text(["Merges \(head.prefix(7))\(into).", merging.stackSaid,
+                              "If anything was pushed since, it is refused: refresh and look again."]
+                            .compactMap { $0 }.joined(separator: " "))
                     }
                 }
             }

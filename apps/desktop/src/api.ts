@@ -469,8 +469,8 @@ export const api = {
   /// are on the forge, and why it stopped if it did.
   pullReview: (tracker: string, repo: string, id: string, review: PullSubmission) =>
     invoke<PullPublished>("pull_review", { tracker, repo, id, review }),
-  pullMerge: (tracker: string, repo: string, id: string, how: PullMerge, head: string | null, deleteBranch: boolean) =>
-    invoke<void>("pull_merge", { tracker, repo, id, how, head, deleteBranch }),
+  pullMerge: (tracker: string, repo: string, id: string, how: PullMerge, head: string | null, deleteBranch: boolean, below: number[]) =>
+    invoke<void>("pull_merge", { tracker, repo, id, how, head, deleteBranch, with: below }),
   pullAutoMerge: (tracker: string, repo: string, id: string, how: PullMerge | null, deleteBranch: boolean) =>
     invoke<void>("pull_auto_merge", { tracker, repo, id, how, deleteBranch }),
 
