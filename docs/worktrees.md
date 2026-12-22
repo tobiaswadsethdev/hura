@@ -65,12 +65,37 @@ run Claude Code as anyway.
   for three minutes has its agent and shells ended, and the worktree is left
   as it is. Both apps mark it with a moon. Opening its terminal or chat starts
   the agent again, resumed.
+* **One that has slept for an hour is cleared of its builds.** See
+  [below](#what-a-sleeping-worktree-keeps).
 * **Removing** one stops its tmux sessions and removes the worktree. Its
   branch is deleted only when there is nothing on it; a branch carrying
   commits is left in the checkout.
 
 `hurad doctor` checks for `git`, `tmux`, `claude`, `node` and `npm` when
 worktrees are on.
+
+## What a sleeping worktree keeps
+
+A worktree that has been built is mostly build output: on a .NET repository,
+20 GB of 21. Once a settled worktree session has been asleep for an hour,
+`hurad serve` deletes what a build would make again:
+
+| | |
+| --- | --- |
+| `node_modules` | wherever it is |
+| `target` | Cargo's, known by the `CACHEDIR.TAG` in it |
+| `bin` and `obj` | beside a `.csproj`, `.fsproj` or `.vbproj` |
+
+Each goes only if git ignores it and tracks nothing in it. Everything else
+stays: the source, the commits, changes not committed, files git does not know
+about, and ignored files such as a `.env`. The project's own checkout is never
+cleared.
+
+Nothing brings the output back when the session wakes. The next build makes it
+again, so it takes as long as a first one, and `node_modules` needs its
+install run, which may need the network. A session opened within the hour
+keeps its builds, and the hour starts again when it next goes to sleep. The
+server's log says what was cleared.
 
 ## On Windows
 

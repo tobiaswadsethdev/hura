@@ -301,6 +301,16 @@ pub trait Backend {
     /// [`crate::seed::resume_check`], as after any other restart.
     fn wake(&self, session: &Session) -> Result<()>;
 
+    /// Clear what builds left in a sleeping session's working copy, keeping
+    /// everything a build would not make again. Answers how many directories
+    /// went. `stop` is asked along the way, for a session opened meanwhile.
+    ///
+    /// Nothing, unless the backend says otherwise: a sandbox's disk is inside
+    /// it, and reaching it would start what was just stopped.
+    fn clear_builds(&self, _session: &Session, _stop: &dyn Fn() -> bool) -> Result<usize> {
+        Ok(0)
+    }
+
     /// Reconcile the cache against what the backend can see.
     fn live(&self, cached: Vec<Session>) -> Result<crate::store::Reconciliation>;
 

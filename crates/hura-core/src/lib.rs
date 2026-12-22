@@ -22,6 +22,7 @@
 pub mod agent_auth;
 pub mod ansi;
 pub mod backend;
+pub mod builds;
 pub mod chat;
 pub mod chatgpt;
 pub mod cloud;
