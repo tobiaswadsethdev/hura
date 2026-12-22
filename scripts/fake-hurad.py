@@ -23,6 +23,9 @@ agent's -- no status line, the mouse on, copies passed out as OSC 52 -- with a
 few hundred lines of history to scroll back through. For looking at what the
 terminals do with the mouse, the wheel and a selection.
 
+With FAKE_SLOW=<seconds> every request the server or the cloud answers, and
+the cloud's inbox, takes that long, for looking at the apps while they wait.
+
 Not the protocol in full -- an op it does not know answers `unsupported`,
 which the apps show as they would any other failure. The shapes are
 hura-proto's: see apps/desktop/src/gen for each, since the desktop's client
@@ -38,6 +41,7 @@ import base64, fcntl, hashlib, json, os, pty, random, socket, ssl, struct, subpr
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 18555
+SLOW = float(os.environ.get("FAKE_SLOW") or 0)
 TOKEN = "fake-token"
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 now = int(time.time())
@@ -1184,6 +1188,7 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.headers.get("Authorization") != f"Bearer {TOKEN}": return self.send(401, {})
         req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        time.sleep(SLOW)
         ok = answer(req)
         if ok is None:
             print("unknown op:", req.get("op"), flush=True)
@@ -1197,11 +1202,12 @@ class H(BaseHTTPRequestHandler):
 # code; the trackers' tickets and pull requests are canned.
 CLOUD = PORT + 1
 iso = lambda hours: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - hours * 3600))
-def task(key, title, status, relation, hours, item_type="Story", comments=None, by=None, mine=False, session=None):
+def task(key, title, status, relation, hours, item_type="Story", comments=None, by=None, mine=False, session=None, parent=None):
     return {"tracker": "acme-jira", "kind": "jira", "id": key, "key": key, "title": title,
             "url": f"https://acme.atlassian.net/browse/{key}", "status": status, "item_type": item_type,
             "session_name": session or key.lower(), "branch": f"tobias/{key}", "repo": None, "relation": relation,
-            "filters": [], "updated": iso(hours), "comments": comments, "last_commenter": by, "last_comment_mine": mine}
+            "filters": [], "updated": iso(hours), "comments": comments, "last_commenter": by, "last_comment_mine": mine,
+            "parent": parent}
 def pull(n, title, review, hours, checks="passing", verdict=None, draft=False, conflicts=False, comments=None, branch=None):
     return {"tracker": "github", "kind": "git-hub", "id": str(n), "key": f"#{n}", "title": title,
             "url": f"https://github.com/acme/storefront/pull/{n}", "repo": "acme/storefront",
@@ -1212,9 +1218,11 @@ def pull(n, title, review, hours, checks="passing", verdict=None, draft=False, c
             "review": verdict, "comments": comments, "updated": iso(hours)}
 inbox = {
     "tasks": [
-        task("SHOP-412", "Checkout total rounds before tax instead of after", "In Progress", "assigned", 2, "Bug", 3, "Sam", session="price-rounding"),
+        # Under an epic that is not in the list, so it stays where it is.
+        task("SHOP-412", "Checkout total rounds before tax instead of after", "In Progress", "assigned", 2, "Bug", 3, "Sam", session="price-rounding", parent="SHOP-300"),
         task("SHOP-398", "Saved carts survive signing out", "To Do", "assigned", 26, session="saved-carts"),
-        task("SHOP-377", "Order confirmation email shows the wrong currency", "In Review", "assigned", 50, "Bug", 1, mine=True),
+        # A sub-task of the one above it, which the lists nest under it.
+        task("SHOP-377", "Saved carts keep their coupon", "In Review", "assigned", 50, "Sub-task", 1, mine=True, parent="SHOP-398"),
         task("SHOP-350", "Spike: one-page checkout", "To Do", "created", 120, "Task"),
     ],
     "pulls": [
@@ -1404,7 +1412,9 @@ def cloud(method, path, body):
     if path == "/v1/connect": return {"github": True, "jira": True}
     if path == "/v1/tracker":
         op = body.get("op")
-        if op == "inbox": return {"ok": inbox}
+        if op == "inbox":
+            time.sleep(SLOW)
+            return {"ok": inbox}
         if op == "issue": return {"ok": issue(body.get("key"))}
         if op == "transitions": return {"ok": transitions}
         if op == "pull": return {"ok": pull_detail(body.get("id"))}

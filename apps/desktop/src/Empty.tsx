@@ -113,7 +113,13 @@ export function Empty({
 export function Waiting({ size = "pane" }: { size?: Size }) {
   return (
     <div className={`empty ${size}`} role="status" aria-label="Loading">
-      <Sprout className="spin" />
+      {/* Sized in the stylesheet, so the stroke is thinned here to keep a
+          large one the weight of the 20-pixel mark rather than bold. */}
+      <Sprout className="spin" strokeWidth={size === "row" ? 2 : (2 * 20) / WAIT[size]} />
     </div>
   );
 }
+
+/// How large the sprout is where it has room: `.empty.pane .spin` and
+/// `.empty.page .spin` in style.css say the same.
+const WAIT = { pane: 28, page: 44 } as const;

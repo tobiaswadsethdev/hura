@@ -104,7 +104,7 @@ struct Loaded<T, Content: View>: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(canvas ? Color.canvas : .clear, ignoresSafeAreaEdges: .all)
         } else {
-            Sprout(size: 20).foregroundStyle(Color.dim).frame(maxWidth: .infinity, maxHeight: .infinity)
+            Sprout(size: Sprout.screen).foregroundStyle(Color.dim).frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(canvas ? Color.canvas : .clear, ignoresSafeAreaEdges: .all)
         }
     }
@@ -115,6 +115,6 @@ struct Loaded<T, Content: View>: View {
 /// the leading edge, and some sections did that while others centred.
 struct WaitingRow: View {
     var body: some View {
-        Sprout().foregroundStyle(Color.dim).frame(maxWidth: .infinity)
+        Sprout(size: Sprout.section).foregroundStyle(Color.dim).frame(maxWidth: .infinity)
     }
 }

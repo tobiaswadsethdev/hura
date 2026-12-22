@@ -410,6 +410,14 @@ pub struct Task {
     /// Whether the newest comment is the credential owner's own -- which is
     /// the one comment nobody needs to be told about.
     pub last_comment_mine: bool,
+    /// The `id` of the ticket this one is part of: a Jira sub-task's or an
+    /// epic's child's parent, an Azure DevOps work item's parent, a GitHub
+    /// sub-issue's parent in the same repository. What the lists nest it
+    /// under, where the parent is in the list too. `None` where it has none,
+    /// or the tracker's list answer does not say (Fizzy, GitHub Enterprise
+    /// Server).
+    #[serde(default)]
+    pub parent: Option<String>,
 }
 
 /// Which side of "mine" a ticket or a pull request is on.
@@ -756,6 +764,7 @@ fragment issue on Issue {
   repository { nameWithOwner }
   labels(first: 1) { nodes { name } }
   comments(last: 1) { totalCount nodes { author { login } } }
+  # parent
 }
 "#,
     r#"fragment pull on PullRequest {
@@ -767,6 +776,18 @@ fragment issue on Issue {
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
 }"#
 );
+
+/// [`GITHUB_QUERY`] for this tracker's host. A sub-issue's parent is asked
+/// for only where the host has sub-issues: github.com and GHE.com. GitHub
+/// Enterprise Server may predate them, and GraphQL refuses a whole query
+/// with a field it does not know, so there the line stays a comment.
+fn github_query(source: &Source) -> String {
+    if source.site.is_none() || ghe_com_api(source).is_some() {
+        GITHUB_QUERY.replace("# parent", "parent { number repository { nameWithOwner } }")
+    } else {
+        GITHUB_QUERY.to_string()
+    }
+}
 
 /// The searches, scoped to the tracker's repository when it names one.
 ///
@@ -800,7 +821,7 @@ fn github_searches(repo: Option<&str>, own_host: bool) -> serde_json::Value {
 
 fn github(source: &Source, token: &str, prefix: &str) -> Result<GitHubMine, String> {
     let body = serde_json::json!({
-        "query": GITHUB_QUERY,
+        "query": github_query(source),
         "variables": github_searches(source.repo.as_deref(), source.site.is_some()),
     });
     let answer = post(
@@ -945,7 +966,6 @@ fn github_issue(
         // `OPEN` in GraphQL, `open` everywhere else GitHub says it.
         status: string(i, "state").to_lowercase(),
         item_type: label_of(i).unwrap_or_default(),
-        repo,
         relation,
         filters: Vec::new(),
         updated: Some(string(i, "updatedAt")).filter(|s| !s.is_empty()),
@@ -955,6 +975,19 @@ fn github_issue(
             .map(|c| c as u32),
         last_comment_mine: !me.is_empty() && last.as_deref() == Some(me),
         last_commenter: last,
+        // A parent in another repository is a different `#n`, and the lists
+        // match a parent by its number, so only one in this one is said.
+        parent: i
+            .get("parent")
+            .filter(|p| {
+                p.get("repository")
+                    .map(|r| string(r, "nameWithOwner"))
+                    .as_deref()
+                    == repo.as_deref()
+            })
+            .and_then(|p| p.get("number")?.as_u64())
+            .map(|n| n.to_string()),
+        repo,
     })
 }
 
@@ -1046,7 +1079,7 @@ fn azure(source: &Source, token: &str, me: &AzureMe, prefix: &str) -> Result<Vec
     // `fields` rather than the whole work item: a work item with its history is
     // tens of kilobytes and these are the whole row.
     let detail_url = format!(
-        "https://dev.azure.com/{org}/{project}/_apis/wit/workitems?ids={}&fields=System.Id,System.Title,System.State,System.WorkItemType,System.ChangedDate,System.CommentCount,System.AssignedTo&api-version=7.1",
+        "https://dev.azure.com/{org}/{project}/_apis/wit/workitems?ids={}&fields=System.Id,System.Title,System.State,System.WorkItemType,System.ChangedDate,System.CommentCount,System.AssignedTo,System.Parent&api-version=7.1",
         ids.join(",")
     );
     let detail = get(&detail_url, &auth, &[])?;
@@ -1118,6 +1151,10 @@ fn parse_azure(
                     .map(|c| c as u32),
                 last_commenter: None,
                 last_comment_mine: false,
+                parent: fields
+                    .get("System.Parent")
+                    .and_then(|p| p.as_u64())
+                    .map(|p| p.to_string()),
             })
         })
         .collect())
@@ -1238,10 +1275,10 @@ fn jira_search(
     let api = jira_api(source);
     // `/search/jql`, not `/search`: the older endpoint is deprecated on Jira
     // Cloud and answers 410 on newer sites. `comment` is what makes a new
-    // comment noticeable without a request per issue, and `assignee` is what
-    // says which group a ticket goes in.
+    // comment noticeable without a request per issue, `assignee` is what
+    // says which group a ticket goes in, and `parent` is what it nests under.
     let url = format!(
-        "{api}/rest/api/3/search/jql?jql={}&fields=summary,status,issuetype,updated,comment,assignee&maxResults=100",
+        "{api}/rest/api/3/search/jql?jql={}&fields=summary,status,issuetype,updated,comment,assignee,parent&maxResults=100",
         urlencode(jql)
     );
     let body = get(
@@ -1353,6 +1390,12 @@ fn jira_task(
             (Some(me), Some(author)) => string(author, "accountId") == me,
             _ => false,
         },
+        // A sub-task's parent, or an epic's child's epic: Jira says both as
+        // `parent` now.
+        parent: fields
+            .get("parent")
+            .map(|p| string(p, "key"))
+            .filter(|k| !k.is_empty()),
     })
 }
 
@@ -2198,6 +2241,7 @@ mod tests {
             "System.Title": "Filed, and handed to somebody else",
             "System.State": "New",
             "System.WorkItemType": "Task",
+            "System.Parent": 1234,
             "System.AssignedTo": { "id": "them-2", "uniqueName": "them@example.com" }
           }
         }
@@ -2239,6 +2283,9 @@ mod tests {
             t.branch,
             "tobias/AB#1234-order-backfill-throws-on-empty-batch"
         );
+        // Its parent's id, which is what the other row is under.
+        assert_eq!(t.parent, None);
+        assert_eq!(tasks[1].parent.as_deref(), Some("1234"));
     }
 
     const JIRA: &str = r#"{
@@ -2258,7 +2305,8 @@ mod tests {
             "summary": "Reported, and nobody has it",
             "status": { "name": "To Do" },
             "issuetype": { "name": "Bug" },
-            "assignee": null
+            "assignee": null,
+            "parent": { "id": "10042", "key": "PROJ-123", "fields": { "summary": "Add the changelog" } }
           }
         }
       ]
@@ -2291,6 +2339,66 @@ mod tests {
         assert_eq!(t.url, "https://example.atlassian.net/browse/PROJ-123");
         assert_eq!(t.session_name, "proj-123-add-the-changelog");
         assert_eq!(t.branch, "tobias/PROJ-123-add-the-changelog");
+        assert_eq!(t.parent, None);
+        assert_eq!(
+            tasks[1].parent.as_deref(),
+            Some("PROJ-123"),
+            "by key, its id"
+        );
+    }
+
+    /// A sub-issue says its parent by number, and only one in its own
+    /// repository: `#3` of another is not this one's `#3`.
+    #[test]
+    fn a_github_sub_issue_is_under_its_parent_in_the_same_repository() {
+        let body = r#"{
+          "data": {
+            "viewer": { "login": "me" },
+            "assigned": { "nodes": [
+              { "number": 45, "title": "Readme", "url": "u", "state": "OPEN",
+                "repository": { "nameWithOwner": "o/r" },
+                "parent": { "number": 40, "repository": { "nameWithOwner": "o/r" } } },
+              { "number": 9, "title": "Flaky", "url": "u", "state": "OPEN",
+                "repository": { "nameWithOwner": "o/other" },
+                "parent": { "number": 3, "repository": { "nameWithOwner": "o/r" } } },
+              { "number": 40, "title": "Docs", "url": "u", "state": "OPEN",
+                "repository": { "nameWithOwner": "o/r" }, "parent": null }
+            ] },
+            "created": { "nodes": [] }, "mine": { "nodes": [] }, "review": { "nodes": [] },
+            "reviewed": { "nodes": [] }, "assignee": { "nodes": [] }
+          }
+        }"#;
+        let mine = parse_github(
+            &serde_json::from_str(body).unwrap(),
+            &source(Kind::GitHub),
+            "tobias",
+        )
+        .unwrap();
+        let parents: Vec<(&str, Option<&str>)> = mine
+            .tasks
+            .iter()
+            .map(|t| (t.key.as_str(), t.parent.as_deref()))
+            .collect();
+        assert_eq!(parents, [("#45", Some("40")), ("#9", None), ("#40", None)]);
+    }
+
+    /// Asked for on github.com and GHE.com, and left a comment on a server of
+    /// one's own, which may not know the field.
+    #[test]
+    fn a_sub_issues_parent_is_asked_for_where_the_host_has_them() {
+        let asks = |s: &Source| github_query(s).contains("parent { number");
+        let at = |site: Option<&str>| Source {
+            site: site.map(String::from),
+            ..source(Kind::GitHub)
+        };
+        assert!(asks(&at(None)));
+        assert!(asks(&at(Some("https://acme.ghe.com"))));
+        let server = Source {
+            site: Some("https://git.example.com".into()),
+            ..source(Kind::GitHub)
+        };
+        assert!(!asks(&server));
+        assert!(github_query(&server).contains("# parent"));
     }
 
     /// What a notification is made from: when it last changed, how many

@@ -363,6 +363,7 @@ fn task(
         comments: None,
         last_commenter: None,
         last_comment_mine: false,
+        parent: None,
     })
 }
 

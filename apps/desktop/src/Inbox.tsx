@@ -81,7 +81,7 @@ import {
 } from "./icons";
 import { pullName } from "./inboxNotify";
 import { openExternal } from "./open";
-import { type Stacked, stackOrder, stacks } from "./stacks";
+import { type Stacked, stackOrder, stacks, ticketOrder } from "./stacks";
 import { statusOf } from "./Tree";
 import { ago } from "./Ticket";
 
@@ -339,10 +339,11 @@ export function InboxBar({
                 loading={inbox === null}
                 onToggle={() => toggle(key)}
               >
-                {rows.map((t) => (
+                {ticketOrder(rows).map(({ task: t, depth }) => (
                   <TicketRow
                     key={`${t.tracker}:${t.id}`}
                     task={t}
+                    depth={depth}
                     session={ticketSession(t, sessions)}
                     projects={projects}
                     currentProject={currentProject}
@@ -430,6 +431,7 @@ function Group({
 
 function TicketRow({
   task,
+  depth,
   session,
   projects,
   currentProject,
@@ -439,6 +441,8 @@ function TicketRow({
   onStart,
 }: {
   task: Task;
+  /// How far under its parent it is set in, as a stacked pull request is.
+  depth: number;
   session: Session | null;
   projects: Project[];
   currentProject: string | null;
@@ -477,7 +481,8 @@ function TicketRow({
 
   return (
     <li
-      className={`inbox-row${on ? " on" : ""}`}
+      className={`inbox-row${on ? " on" : ""}${depth > 0 ? " stacked" : ""}`}
+      style={depth > 0 ? ({ "--depth": Math.min(depth, 3) } as React.CSSProperties) : undefined}
       tabIndex={0}
       aria-current={on ? "true" : undefined}
       title={`${task.key} ${task.title}\n${task.tracker}`}

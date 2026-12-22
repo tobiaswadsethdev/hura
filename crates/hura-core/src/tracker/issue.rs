@@ -175,6 +175,12 @@ impl Issue {
             comments: Some(self.comments_total),
             last_commenter: None,
             last_comment_mine: false,
+            // Only Jira's is read, and there the key is the id.
+            parent: self
+                .parent
+                .as_ref()
+                .filter(|_| self.kind == Kind::Jira)
+                .map(|p| p.key.clone()),
         }
     }
 }

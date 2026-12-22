@@ -302,7 +302,7 @@ export function TicketPanel({
               {failed && <p className="error">{failed}</p>}
             </div>
           )}
-          {!issue && !error && <Waiting />}
+          {!issue && !error && <Waiting size="page" />}
 
           {issue && (
             <div className="page-wrap page-columns">

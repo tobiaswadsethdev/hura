@@ -174,7 +174,7 @@ struct DiffFileSection<Below: View>: View {
             } else if let model {
                 if model.all.isEmpty { note(empty) } else { lines(model) }
             } else {
-                ProgressView().frame(maxWidth: .infinity).padding()
+                Sprout(size: Sprout.section).foregroundStyle(Color.dim).frame(maxWidth: .infinity).padding()
             }
         }
         .background(fill)

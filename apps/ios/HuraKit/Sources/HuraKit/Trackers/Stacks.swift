@@ -9,6 +9,9 @@ import Foundation
 // The list keeps its own order and grouping. A stack only changes where its
 // upper pull requests sit: each straight under the one it is on, when both
 // are in the same group, so a stack reads top to bottom as it merges.
+//
+// Tickets nest the same way, a sub-task under its parent, from the parent
+// each tracker names (`TrackerTask.parent`).
 
 /// Where one pull request sits in a stack.
 public struct Stacked: Equatable, Sendable {
@@ -24,6 +27,19 @@ public struct StackRow: Equatable, Identifiable, Sendable {
     public var pull: PullRequestSummary
     public var depth: Int
     public var id: String { pull.stackID }
+}
+
+/// A ticket in the list's order, and how far under its parent it is drawn.
+public struct TicketNest: Equatable, Identifiable, Sendable {
+    public var task: TrackerTask
+    public var depth: Int
+    public var id: String { task.nestID }
+}
+
+extension TrackerTask {
+    /// `tracker:repo:id`, which is one ticket across every tracker.
+    public var nestID: String { "\(tracker):\(repo ?? ""):\(id)" }
+    fileprivate var parentNestID: String? { parent.map { "\(tracker):\(repo ?? ""):\($0)" } }
 }
 
 extension PullRequestSummary {
@@ -69,27 +85,40 @@ public enum Stacks {
     /// too, and how deep under it is. One whose parent is elsewhere keeps its
     /// place.
     public static func order(_ rows: [PullRequestSummary], _ info: [String: Stacked]) -> [StackRow] {
-        let here = Set(rows.map(\.stackID))
-        var under: [String: [PullRequestSummary]] = [:]
-        var tops: [PullRequestSummary] = []
-        for p in rows {
-            if let parent = info[p.stackID]?.parent, here.contains(parent.stackID) {
-                under[parent.stackID, default: []].append(p)
+        nest(rows, key: \.stackID, up: { info[$0.stackID]?.parent?.stackID }).map { StackRow(pull: $0.0, depth: $0.1) }
+    }
+
+    /// `rows` in their order, with each sub-task moved to straight under its
+    /// parent when that is in `rows` too, and how deep under it is. One whose
+    /// parent is elsewhere, or not in the list at all, keeps its place.
+    public static func tickets(_ rows: [TrackerTask]) -> [TicketNest] {
+        nest(rows, key: \.nestID, up: \.parentNestID).map { TicketNest(task: $0.0, depth: $0.1) }
+    }
+
+    /// `rows` in their order, each moved to under the one `up` names when
+    /// that one is in `rows` too.
+    private static func nest<T>(_ rows: [T], key: (T) -> String, up: (T) -> String?) -> [(T, Int)] {
+        let here = Set(rows.map(key))
+        var under: [String: [T]] = [:]
+        var tops: [T] = []
+        for r in rows {
+            if let parent = up(r), parent != key(r), here.contains(parent) {
+                under[parent, default: []].append(r)
             } else {
-                tops.append(p)
+                tops.append(r)
             }
         }
-        var out: [StackRow] = []
+        var out: [(T, Int)] = []
         var placed = Set<String>()
-        func walk(_ p: PullRequestSummary, _ depth: Int) {
-            guard placed.insert(p.stackID).inserted else { return }
-            out.append(StackRow(pull: p, depth: depth))
-            for c in under[p.stackID] ?? [] { walk(c, depth + 1) }
+        func walk(_ r: T, _ depth: Int) {
+            guard placed.insert(key(r)).inserted else { return }
+            out.append((r, depth))
+            for c in under[key(r)] ?? [] { walk(c, depth + 1) }
         }
-        for p in tops { walk(p, 0) }
-        // Two opened onto each other have no top to start from; they keep
-        // their places rather than vanish.
-        for p in rows { walk(p, 0) }
+        for r in tops { walk(r, 0) }
+        // Two under each other have no top to start from; they keep their
+        // places rather than vanish.
+        for r in rows { walk(r, 0) }
         return out
     }
 

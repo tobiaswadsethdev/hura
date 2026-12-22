@@ -7,7 +7,7 @@ else's under them. It is there whatever worktree is selected and whatever
 screen is open, because "what is mine right now?" is not a question about the
 worktree in front of you.
 
-![The column on Tickets: Assigned to me, with SHOP-412 In Progress carrying its worktree's mark and three comments, SHOP-398 To Do and SHOP-377 In Review; and Created by me, with SHOP-350](images/tickets.png)
+![The column on Tickets: Assigned to me, with SHOP-412 In Progress carrying its worktree's mark and three comments, SHOP-398 To Do, and its sub-task SHOP-377 In Review set in under it; and Created by me, with SHOP-350](images/tickets.png)
 ![The column on Pull Requests: two waiting on your review; four of yours, two of them stacked on the price-rounding one and set in under it, and one with changes asked for and failing checks; and everyone else's, each with its author's picture, checks and comments](images/pulls.png)
 
 It shows one list at a time, **Tickets** or **Pull Requests**, from the two
@@ -40,6 +40,14 @@ says a pull request is stacked; it is worked out from each one's branch and
 base, in one repository, among the pull requests in the list. One whose base is
 in another group, such as someone else's in **Everyone else**, keeps its place
 in its own group and still says what it is on.
+
+**A sub-task is drawn under its parent** in the same way: set in under it with
+a line from its mark, and its own sub-tasks under it. The parent is the one
+the tracker names: on Jira a sub-task's parent or an epic's child's epic, on
+Azure DevOps a work item's parent, and on GitHub a sub-issue's parent in the
+same repository. Fizzy, and a GitHub Enterprise Server tracker, do not say. A
+ticket is only set in under a parent in the same group; one whose parent is
+in another group, or not in the list at all, keeps its place.
 
 The ⋯ at the top sorts the list: tickets by when they last changed (newest
 first, which is the default, or oldest first), key, title or status; pull
@@ -401,7 +409,9 @@ of the way while the files are read. The tabs:
   Commits** narrows to one commit, or with a shift-click to a run of them,
   with arrows to the one before and after. A **Viewed** box on each file folds
   it and is counted; it is kept on this computer and forgotten when the branch
-  moves.
+  moves. The bar over the files, and each file's name, stay at the top as
+  its diff goes by; folding a file part way down its diff leaves its name
+  where it was, with the next file straight under it.
 
 **From here you can do what a reviewer does.** Comment on the pull request;
 on a line by clicking its number in a diff, or on several by dragging down the

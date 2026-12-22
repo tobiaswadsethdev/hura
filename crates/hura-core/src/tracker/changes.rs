@@ -341,6 +341,7 @@ mod tests {
             comments: Some(0),
             last_commenter: None,
             last_comment_mine: false,
+            parent: None,
         }
     }
 

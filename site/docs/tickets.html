@@ -58,7 +58,7 @@ and the pull requests you opened or that are waiting on you, with everybody
 else's under them. It is there whatever worktree is selected and whatever
 screen is open, because "what is mine right now?" is not a question about the
 worktree in front of you.</p>
-<p><img src="images/tickets.png" alt="The column on Tickets: Assigned to me, with SHOP-412 In Progress carrying its worktree&#x27;s mark and three comments, SHOP-398 To Do and SHOP-377 In Review; and Created by me, with SHOP-350" width="580" height="720" loading="lazy">
+<p><img src="images/tickets.png" alt="The column on Tickets: Assigned to me, with SHOP-412 In Progress carrying its worktree&#x27;s mark and three comments, SHOP-398 To Do, and its sub-task SHOP-377 In Review set in under it; and Created by me, with SHOP-350" width="580" height="720" loading="lazy">
 <img src="images/pulls.png" alt="The column on Pull Requests: two waiting on your review; four of yours, two of them stacked on the price-rounding one and set in under it, and one with changes asked for and failing checks; and everyone else&#x27;s, each with its author&#x27;s picture, checks and comments" width="580" height="1120" loading="lazy"></p>
 <p>It shows one list at a time, <strong>Tickets</strong> or <strong>Pull Requests</strong>, from the two
 tabs at its top, each with its count, so neither is scrolled past to reach the
@@ -88,6 +88,13 @@ says a pull request is stacked; it is worked out from each one's branch and
 base, in one repository, among the pull requests in the list. One whose base is
 in another group, such as someone else's in <strong>Everyone else</strong>, keeps its place
 in its own group and still says what it is on.</p>
+<p><strong>A sub-task is drawn under its parent</strong> in the same way: set in under it with
+a line from its mark, and its own sub-tasks under it. The parent is the one
+the tracker names: on Jira a sub-task's parent or an epic's child's epic, on
+Azure DevOps a work item's parent, and on GitHub a sub-issue's parent in the
+same repository. Fizzy, and a GitHub Enterprise Server tracker, do not say. A
+ticket is only set in under a parent in the same group; one whose parent is
+in another group, or not in the list at all, keeps its place.</p>
 <p>The ⋯ at the top sorts the list: tickets by when they last changed (newest
 first, which is the default, or oldest first), key, title or status; pull
 requests by when they last changed, by what needs attention, number, title or
@@ -376,7 +383,9 @@ what landed on the base since is not shown as this pull request's. <strong>All
 Commits</strong> narrows to one commit, or with a shift-click to a run of them,
 with arrows to the one before and after. A <strong>Viewed</strong> box on each file folds
 it and is counted; it is kept on this computer and forgotten when the branch
-moves.</li>
+moves. The bar over the files, and each file's name, stay at the top as
+its diff goes by; folding a file part way down its diff leaves its name
+where it was, with the next file straight under it.</li>
 </ul>
 <p><strong>From here you can do what a reviewer does.</strong> Comment on the pull request;
 on a line by clicking its number in a diff, or on several by dragging down the

@@ -84,4 +84,13 @@ last_commenter: string | null,
  * Whether the newest comment is the credential owner's own -- which is
  * the one comment nobody needs to be told about.
  */
-last_comment_mine: boolean, };
+last_comment_mine: boolean, 
+/**
+ * The `id` of the ticket this one is part of: a Jira sub-task's or an
+ * epic's child's parent, an Azure DevOps work item's parent, a GitHub
+ * sub-issue's parent in the same repository. What the lists nest it
+ * under, where the parent is in the list too. `None` where it has none,
+ * or the tracker's list answer does not say (Fizzy, GitHub Enterprise
+ * Server).
+ */
+parent: string | null, };

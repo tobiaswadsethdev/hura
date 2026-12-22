@@ -91,7 +91,7 @@ struct InboxView: View {
                     Button("Add a Tracker") { settings = true }.prominentButton()
                 }
             } else if trackers.inbox == nil {
-                Sprout().foregroundStyle(Color.dim)
+                Sprout(size: Sprout.screen).foregroundStyle(Color.dim)
             } else if let inbox = trackers.inbox {
                 switch showing {
                 case .tickets where inbox.tasks.isEmpty:
@@ -186,9 +186,12 @@ struct InboxView: View {
             Section {
                 head(id, title, count: rows.count)
                 if !folded.contains(id) {
-                    ForEach(rows) { t in
+                    let ordered = Stacks.tickets(rows)
+                    let lines = StackLines.of(ordered.map(\.depth))
+                    ForEach(Array(ordered.enumerated()), id: \.element.id) { i, row in
+                        let t = row.task
                         let on = ticketSession(t)
-                        TicketRow(task: t, session: on?.name)
+                        TicketRow(task: t, session: on?.name, depth: row.depth, lines: lines[i])
                             // Behind the card, so the list draws no chevron, as
                             // a server's worktrees have it.
                             .background { NavigationLink(value: t) { EmptyView() }.opacity(0) }
@@ -211,7 +214,7 @@ struct InboxView: View {
                 head(id, title, count: rows.count)
                 if !folded.contains(id) {
                     let ordered = Stacks.order(pullSort.sorted(rows), stacked)
-                    let lines = StackLines.of(ordered)
+                    let lines = StackLines.of(ordered.map(\.depth))
                     ForEach(Array(ordered.enumerated()), id: \.element.id) { i, row in
                         let p = row.pull
                         let on = pullSession(p)
@@ -275,8 +278,19 @@ struct InboxView: View {
 struct TicketRow: View {
     let task: TrackerTask
     let session: String?
+    /// How far under its parent it is drawn, when that is just above it in
+    /// the same group, and the lines to it, as a stacked pull request's.
+    var depth = 0
+    var lines = StackLines()
 
     var body: some View {
+        line
+            .padding(.leading, CGFloat(min(depth, 3)) * StackLines.step)
+            .background { lines.drawn(depth: min(depth, 3)) }
+    }
+
+    @ViewBuilder
+    private var line: some View {
         let tone = statusTone(task.status)
         InboxLine(
             lead: {
@@ -428,9 +442,9 @@ struct PullRow: View {
 }
 
 /// The lines of a stack, as the desktop draws them: each stacked pull
-/// request set in by a picture's width, with a hairline from the picture of
-/// the one it is on down to its own. Each row draws its own piece of them, so
-/// they run on from row to row.
+/// request, or sub-task, set in by a picture's width, with a hairline from
+/// the picture of the one it is on down to its own. Each row draws its own
+/// piece of them, so they run on from row to row.
 struct StackLines {
     /// The line goes on down from this row's picture, to one stacked on it.
     var stub = false
@@ -447,15 +461,15 @@ struct StackLines {
     private static let centre: CGFloat = 26
     private static let bottom: CGFloat = 43
 
-    /// Each row's piece, from the rows in the order they are drawn.
-    static func of(_ rows: [StackRow]) -> [StackLines] {
-        var out = Array(repeating: StackLines(), count: rows.count)
-        for (i, row) in rows.enumerated() where row.depth > 0 {
+    /// Each row's piece, from the rows' depths in the order they are drawn.
+    static func of(_ depths: [Int]) -> [StackLines] {
+        var out = Array(repeating: StackLines(), count: depths.count)
+        for (i, depth) in depths.enumerated() where depth > 0 {
             // The one it is drawn under: the nearest above it, one shallower.
-            guard let j = rows[..<i].lastIndex(where: { $0.depth == row.depth - 1 }) else { continue }
+            guard let j = depths[..<i].lastIndex(where: { $0 == depth - 1 }) else { continue }
             out[j].stub = true
             out[i].elbow = true
-            for k in (j + 1)..<i { out[k].rails.insert(min(row.depth - 1, 2)) }
+            for k in (j + 1)..<i { out[k].rails.insert(min(depth - 1, 2)) }
         }
         return out
     }

@@ -618,7 +618,7 @@ export function PullPanel({
               />
             </div>
           )}
-          {!d && !error && tab !== "files" && tab !== "agent" && tab !== "commits" && <Waiting />}
+          {!d && !error && tab !== "files" && tab !== "agent" && tab !== "commits" && <Waiting size="page" />}
 
           {d && tab === "overview" && (
             <div className="page-wrap page-columns">
@@ -1963,7 +1963,7 @@ function CommitList({
   onOpen: (sha: string) => void;
 }) {
   if (error && !commits) return <p className="error">{error}</p>;
-  if (!commits) return <Waiting />;
+  if (!commits) return <Waiting size="page" />;
   if (commits.length === 0) return <Empty icon={Commit} note="No commits" />;
   const days: { label: string; commits: PullCommit[] }[] = [];
   for (const c of commits) {
@@ -2213,7 +2213,7 @@ function Files({
     if (!files) {
       return (
         <div className="pull-files-alone">
-          <Waiting />
+          <Waiting size="page" />
         </div>
       );
     }
@@ -2637,6 +2637,25 @@ function FileSection({
     setShut(viewed === true);
   }, [viewed]);
 
+  // Folded from its stuck head, part way down a long diff, it would leave
+  // the head far above and the page somewhere in the files after it. Kept
+  // where it was instead, with the next file straight under it.
+  const pin = useRef(false);
+  const pinIfStuck = () => {
+    const el = section.current;
+    const scroll = scroller.current;
+    pin.current =
+      !!el && !!scroll && el.getBoundingClientRect().top < scroll.getBoundingClientRect().top + barHeight(el);
+  };
+  useLayoutEffect(() => {
+    if (!pin.current) return;
+    pin.current = false;
+    const el = section.current;
+    const scroll = scroller.current;
+    if (!el || !scroll || !shut) return;
+    scroll.scrollTop += el.getBoundingClientRect().top - scroll.getBoundingClientRect().top - barHeight(el);
+  }, [shut]);
+
   // Read once it is within a screen or two of being seen, and kept.
   useEffect(() => {
     const el = section.current;
@@ -2648,6 +2667,39 @@ function FileSection({
     seen.observe(el);
     return () => seen.disconnect();
   }, [near, scroller]);
+
+  // Whether its head is stuck at the top, part way down the diff, where it
+  // draws the card's round top itself; and whether the card's end has come
+  // up to the head and is pushing it away, where it draws the whole card,
+  // closed (see `.stuck` and `.ending` in style.css).
+  const top = useRef<HTMLDivElement>(null);
+  const end = useRef<HTMLDivElement>(null);
+  const [stuck, setStuck] = useState(false);
+  const [ending, setEnding] = useState(false);
+  useEffect(() => {
+    const start = top.current;
+    const finish = end.current;
+    const head = section.current?.querySelector<HTMLElement>(".pull-file-head");
+    if (!start || !finish || !head) return;
+    // Past a line `inset` below the top of the scroll. Everything below the
+    // line counts as in, so a fling from below the screen to above it, past
+    // being in it, is still a change.
+    const past = (el: HTMLElement, inset: number, set: (past: boolean) => void) => {
+      const watch = new IntersectionObserver(
+        ([e]) => set(!!e && !e.isIntersecting && !!e.rootBounds && e.boundingClientRect.top < e.rootBounds.top),
+        { root: scroller.current, rootMargin: `-${inset}px 0px 100000px 0px` },
+      );
+      watch.observe(el);
+      return watch;
+    };
+    // The head sticks under the bar, and its card's end reaches it at the
+    // head's own height below that.
+    const watches = [
+      past(start, barHeight(start), setStuck),
+      past(finish, barHeight(start) + head.offsetHeight, setEnding),
+    ];
+    return () => watches.forEach((w) => w.disconnect());
+  }, [scroller]);
 
   // The file at the top of the scroll, for the tree.
   useEffect(() => {
@@ -2675,9 +2727,20 @@ function FileSection({
   const kept = fileDrafts.filter((x) => x.state === "draft").length;
 
   return (
-    <section ref={section} className={`pull-file-section${viewed ? " viewed" : ""}`}>
+    <section
+      ref={section}
+      className={`pull-file-section${viewed ? " viewed" : ""}${stuck ? " stuck" : ""}${stuck && ending ? " ending" : ""}`}
+    >
+      <div ref={top} className="pull-file-top" aria-hidden />
       <header className="pull-file-head">
-        <button className="quiet-icon" title={shut ? "Show It" : "Fold It"} onClick={() => setShut((s) => !s)}>
+        <button
+          className="quiet-icon"
+          title={shut ? "Show It" : "Fold It"}
+          onClick={() => {
+            if (!shut) pinIfStuck();
+            setShut((s) => !s);
+          }}
+        >
           <Chevron open={!shut} />
         </button>
         <span className={`pull-file-change ${file.change}`} aria-label={file.change}>
@@ -2704,7 +2767,14 @@ function FileSection({
         )}
         {viewed !== null && (
           <label className={`viewed-tick${viewed ? " on" : ""}`} title="Mark it as read, which folds it">
-            <input type="checkbox" checked={viewed} onChange={onViewed} />
+            <input
+              type="checkbox"
+              checked={viewed}
+              onChange={() => {
+                if (!viewed && !shut) pinIfStuck();
+                onViewed();
+              }}
+            />
             Viewed
           </label>
         )}
@@ -2726,9 +2796,14 @@ function FileSection({
         ) : (
           <div className="pull-file-waiting" style={{ height: estimate }} />
         ))}
+      <div ref={end} className="pull-file-end" aria-hidden />
     </section>
   );
 }
+
+/// How tall the bar over the files is, which their heads stick under:
+/// `--pull-bar` in style.css.
+const barHeight = (el: Element) => parseFloat(getComputedStyle(el).getPropertyValue("--pull-bar")) || 0;
 
 /// A diff's text as GitHub sets it on a pull request: 12px, in 24px rows.
 const GITHUB_DIFF = { fontSize: 12, lineHeight: 24 } as const;

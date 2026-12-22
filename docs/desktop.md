@@ -475,6 +475,13 @@ terminal does, so it is seen without a tool call. A message carries up to
 A session whose agent started before this existed drops files, so the
 **Attach Files…** is not offered there and a drop says so; a new session takes them.
 
+**A picture opens over the window when clicked**, in a message or a ticket,
+fitted to the window. It zooms as Preview does: pinch, or scroll with ⌘
+held (Ctrl off a Mac), about the pointer; click it to see it pixel for pixel
+where you clicked, and click again to fit it; or **+**, **−** and **0**, which
+the bar at its foot also has, with how far in it is. Zoomed in, drag it or
+scroll to move around it. A click beside it, or Escape, puts it away.
+
 **Chat, under `+` in the tab strip, opens another conversation** beside the agent's: the same sandbox, the
 same working copy and the same policy, with a context of its own. Two agents in
 one working copy edit the same files, which is what running `claude` in a shell

@@ -173,9 +173,13 @@ public struct TrackerTask: Codable, Equatable, Identifiable, Hashable, Sendable 
     public var comments: Int?
     public var lastCommenter: String?
     public var lastCommentMine: Bool
+    /// The `id` of the ticket it is part of: a sub-task's parent, an epic's
+    /// child's epic. What the inbox nests it under. Missing from a hura cloud
+    /// from before there was one.
+    public var parent: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case tracker, kind, id, key, title, url, status, branch, repo, relation, filters, updated, comments
+        case tracker, kind, id, key, title, url, status, branch, repo, relation, filters, updated, comments, parent
         case itemType = "item_type"
         case sessionName = "session_name"
         case lastCommenter = "last_commenter"

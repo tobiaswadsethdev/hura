@@ -559,6 +559,7 @@ fn ticket(id: &str, status: &str) -> hura_core::tracker::Task {
         comments: Some(0),
         last_commenter: None,
         last_comment_mine: false,
+        parent: None,
     }
 }
 

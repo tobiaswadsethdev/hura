@@ -446,7 +446,7 @@ struct ChatView: View {
                 Text("No messages yet").font(.headline).foregroundStyle(Color.ink)
                 Text("Send \(speaker) a message below.")
             } else {
-                Sprout(size: 20).foregroundStyle(Color.dim)
+                Sprout(size: Sprout.screen).foregroundStyle(Color.dim)
             }
         }
         .font(.subheadline)
