@@ -22,7 +22,7 @@ auto: PullAutoMerge | null,
 /**
  * Whether it can be set to merge itself. GitHub refuses on a repository
  * that has auto-merge turned off, and on a pull request that could merge
- * already; Azure DevOps on a draft.
+ * already, and on any in a stack; Azure DevOps on a draft.
  */
 can_auto: boolean, 
 /**
@@ -35,4 +35,11 @@ deletes_branch: boolean | null,
  * The commit that would be merged. A merge names it, so that something
  * pushed after you looked does not go in unseen.
  */
-head: string | null, };
+head: string | null, 
+/**
+ * The open pull requests below it in its GitHub stack, by number and the
+ * bottom first: GitHub merges those with it, all into the stack's base.
+ * `None` when it is in no such stack, which one merely opened onto
+ * another's branch is not.
+ */
+stack: Array<number> | null, };

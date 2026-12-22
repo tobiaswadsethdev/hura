@@ -382,25 +382,29 @@ export function PullPanel({
 
   const merge = (how: PullMerge, deleteBranch: boolean) => {
     if (!d) return;
+    const below = d.merging?.stack ?? [];
+    // GitHub merges a stack into its base, whatever this one is opened onto.
+    const into = below.length > 0 ? (stack?.[0]?.pull.base ?? null) : d.base;
     ask({
       title: `${d.kind === "azure-dev-ops" ? "Complete" : "Merge"} ${pullName(pull)}?`,
       body: (
         <>
-          {mergeWords(d.kind).method(how)}: <code>{d.branch}</code> into <code>{d.base}</code>
+          {mergeWords(d.kind).method(how)}: <code>{d.branch}</code> into {into ? <code>{into}</code> : "its stack's base"}
           {d.merging?.head && (
             <>
               {" "}
               at <code>{d.merging.head.slice(0, 7)}</code>
             </>
           )}
-          {deleteBranch && d.merging?.deletes_branch == null && ", and the branch deleted"}. If anything was pushed
+          {deleteBranch && d.merging?.deletes_branch == null && ", and the branch deleted"}.
+          {below.length > 0 && ` GitHub merges ${below.map((n) => `#${n}`).join(", ")} below it in the stack too.`} If anything was pushed
           since this was read, it is refused.
         </>
       ),
       confirm: d.kind === "azure-dev-ops" ? "Complete" : "Merge",
       onConfirm: () =>
         void change("merge", () =>
-          api.pullMerge(pull.tracker, pull.repo, pull.id, how, d.merging?.head ?? null, deleteBranch),
+          api.pullMerge(pull.tracker, pull.repo, pull.id, how, d.merging?.head ?? null, deleteBranch, below),
         ),
     });
   };
@@ -1076,10 +1080,16 @@ function MergeCard({
               <button className="merge-card-stack-link" title={stackedOn.title} onClick={() => onShowPull?.(stackedOn)}>
                 {stackedOn.key}
               </button>
-              , which merges first. Merged now, it goes into <code>{stackedOn.branch}</code>
-              {stackBase && stackBase !== stackedOn.branch && (
+              {m?.stack?.length ? (
+                <>, which GitHub merges with it</>
+              ) : (
                 <>
-                  , not <code>{stackBase}</code>
+                  , which merges first. Merged now, it goes into <code>{stackedOn.branch}</code>
+                  {stackBase && stackBase !== stackedOn.branch && (
+                    <>
+                      , not <code>{stackBase}</code>
+                    </>
+                  )}
                 </>
               )}
               .
@@ -1106,6 +1116,7 @@ function MergeCard({
                 </button>
               )
             )}
+            {!auto && !ready.ready && canMerge && m.stack != null && <span className="hint">GitHub has no auto-merge for a stack</span>}
             {canMerge ? (
               <SplitButton
                 tone={ready.ready ? "go" : "quiet"}

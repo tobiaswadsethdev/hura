@@ -15,8 +15,8 @@ use std::sync::mpsc::{Sender, channel};
 
 use hura_core::tracker::markdown::Markdown;
 use hura_core::tracker::{
-    Editable, FieldChange, FilterRead, JqlFilter, Kind, Relation, Source, Stored, comment,
-    delete_comment, inbox, save, transition,
+    Editable, FieldChange, FilterRead, JqlFilter, Kind, PullMerge, Relation, Source, Stored,
+    comment, delete_comment, inbox, pull_merge, save, transition,
 };
 
 /// One request the stand-in received.
@@ -547,4 +547,59 @@ fn a_refused_save_says_which_field_and_why() {
         e.contains("customfield_10016: Number value expected"),
         "{e}"
     );
+}
+
+/// A pull request in a stack merges through GitHub's background endpoint,
+/// which is asked until it is done; the plain one refuses stacks.
+#[test]
+fn a_stacked_pull_request_merges_in_the_background() {
+    fn respond(method: &str, path: &str) -> (u16, String) {
+        let body = match (method, path) {
+            ("POST", "/api/graphql") => {
+                r#"{"data":{"repository":{"pullRequest":{"number":12,"stackEntry":{"position":2},"stack":{"entries":{"nodes":[
+                    {"position":1,"pullRequest":{"number":11,"state":"OPEN"}},
+                    {"position":2,"pullRequest":{"number":12,"state":"OPEN"}}]}}}}}}"#
+            }
+            ("PUT", "/api/v3/repos/o/r/pulls/12/merge-async") => {
+                r#"{"status":"pending","details":{"message":"","uuid":"0b9f8c4e-1d2a-4f3b-8c5d-6e7f8a9b0c1d"}}"#
+            }
+            (
+                "GET",
+                "/api/v3/repos/o/r/pulls/12/merge-async/0b9f8c4e-1d2a-4f3b-8c5d-6e7f8a9b0c1d",
+            ) => r#"{"status":"merged","details":{"message":"Merged","sha":"abc"}}"#,
+            _ => return (404, r#"{"message":"Not Found"}"#.into()),
+        };
+        (200, body.into())
+    }
+    let (tx, rx) = channel();
+    let port = answering(4, tx, respond);
+    let tracker = Stored {
+        source: Source {
+            kind: Kind::GitHub,
+            name: "gh".into(),
+            site: Some(format!("http://127.0.0.1:{port}")),
+            ..Default::default()
+        },
+        token: Some("t".into()),
+    };
+    let merge = |with: &[u64]| {
+        pull_merge(
+            &tracker,
+            "o/r",
+            "12",
+            PullMerge::Squash,
+            "abc1234",
+            false,
+            with,
+        )
+    };
+    let refused = merge(&[]).unwrap_err();
+    assert!(refused.contains("#11"), "{refused}");
+    merge(&[11]).unwrap();
+    let seen: Vec<Seen> = rx.iter().take(4).collect();
+    assert_eq!(seen[2].method, "PUT", "the refused one sent no merge");
+    let body: serde_json::Value = serde_json::from_str(&seen[2].body).unwrap();
+    assert_eq!(body["merge_method"], "squash");
+    assert_eq!(body["merge_action"], "direct_merge");
+    assert_eq!(body["sha"], "abc1234");
 }

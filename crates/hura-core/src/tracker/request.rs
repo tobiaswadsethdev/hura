@@ -172,6 +172,8 @@ pub fn handle(request: &Value) -> Result<Value, String> {
         }
         "pull_merge" => {
             let how: PullMerge = field(request, "how")?;
+            // An app from before stacks does not say.
+            let with: Vec<u64> = field(request, "with").unwrap_or_default();
             done(super::pull_merge(
                 &stored()?,
                 arg("repo")?,
@@ -179,6 +181,7 @@ pub fn handle(request: &Value) -> Result<Value, String> {
                 how,
                 request["head"].as_str().unwrap_or_default(),
                 request["delete_branch"].as_bool().unwrap_or(false),
+                &with,
             ))
         }
         // `how` null takes it back.

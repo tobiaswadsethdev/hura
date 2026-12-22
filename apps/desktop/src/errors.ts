@@ -38,7 +38,8 @@ export function friendly(message: string): string {
   if (text.length <= LONG) return text;
   // The chain reads outermost first, and the outermost clause is the one that
   // says what was being done: `could not create the session: …`.
-  const first = text.split(/:\s/)[0].replace(/\s*\(os error \d+\)/, "");
+  // A status code in front of it, `403: …`, says nothing on its own.
+  const first = text.replace(/^\d{3}:\s+/, "").split(/:\s/)[0].replace(/\s*\(os error \d+\)/, "");
   const short = first.length <= LONG ? first : `${first.slice(0, LONG - 1).trimEnd()}…`;
   return /[.?!…]$/.test(short) ? short : `${short}.`;
 }

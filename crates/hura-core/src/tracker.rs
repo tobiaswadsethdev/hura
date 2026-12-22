@@ -1773,7 +1773,7 @@ fn answer(body: &str, code: u16) -> Result<serde_json::Value, String> {
         .unwrap_or_else(|| first_line(body));
 
     Err(match code {
-        401 | 403 => format!("{code}: {said} (is the stored credential still valid?)"),
+        401 => format!("{code}: {said} (is the stored credential still valid?)"),
         404 => format!("404: {said} (check the org, project or site in the config file)"),
         0 => format!("no status came back: {said}"),
         _ => format!("{code}: {said}"),

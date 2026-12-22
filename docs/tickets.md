@@ -429,6 +429,14 @@ was read, the forge refuses. While checks or reviews still hold it back,
 itself once they pass, and the card says it is set, by whom and how. A token
 that may not merge it says *This account can't merge it*.
 
+**In one of GitHub's own stacks**, merging a pull request merges every open one
+below it as well, all into the stack's base. hura asks first and names them,
+and refuses if another has joined below since the page was read. GitHub does
+this in the background, so the merge can take a few seconds; after fifteen hura
+stops waiting and says it is still going. GitHub has no auto-merge for a stack,
+so there the card says *GitHub has no auto-merge for a stack* in place of
+**Enable Auto-Merge**.
+
 **A stacked pull request shows its stack.** For one in a stack, as the list
 draws it, the column beside the overview has **Stack of 3** (or however many):
 every pull request in it from the bottom, which merges first, set in under the
@@ -436,7 +444,8 @@ one each is opened onto, with this one marked and the others a click away. The
 merge card of one stacked on a pull request that is still open says so, as in
 *Stacked on #231, which merges first*, and that merged now it goes into that
 one's branch rather than into the branch the bottom of the stack merges into,
-because that is where the forge would put it. Below the width that has room
+because that is where the forge would put it. In one of GitHub's own stacks it
+says *Stacked on #231, which GitHub merges with it* instead. Below the width that has room
 for the column, the column, stack and all, is under the conversation.
 The phone shows the same: see [ios.md](ios.md#inbox).
 
@@ -467,7 +476,7 @@ agent that may be busy with something else.
 | rewriting, deleting yours | `PATCH`, `DELETE` on `…/issues/comments/{id}` or `…/pulls/comments/{id}` | `PATCH`, `DELETE …/threads/{t}/comments/{c}` |
 | resolving a thread | `resolveReviewThread` and `unresolveReviewThread` | `PATCH …/threads/{id}`, as *fixed* or *active* |
 | a review, a vote | `POST /repos/{repo}/pulls/{n}/reviews` | `PUT …/reviewers/{you}` |
-| merging | `PUT /repos/{repo}/pulls/{n}/merge`, naming the commit | `PATCH` the pull request to *completed*, naming the commit |
+| merging | `PUT /repos/{repo}/pulls/{n}/merge`, naming the commit; in a stack, one GraphQL query for it, then `PUT …/merge-async`, and `GET …/merge-async/{uuid}` until it is done | `PATCH` the pull request to *completed*, naming the commit |
 | merging once it can | `enablePullRequestAutoMerge` and `disablePullRequestAutoMerge` | `PATCH` its `autoCompleteSetBy` |
 
 The conversation is the newest hundred comments and the newest hundred threads;
