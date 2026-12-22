@@ -262,6 +262,10 @@ memory, no CPU and no execs. Opening its terminal or chat wakes it -- the
 sandbox is started again, and the agent continues its last
 conversation -- and it goes back to sleep three minutes after it is closed
 again, still settled. Unsettling or pinning it wakes it for good.</p>
+<p><strong>A worktree session that has slept for an hour has its build output cleared</strong>,
+which is most of what it takes on disk and none of its work; see
+<a href="worktrees.html#what-a-sleeping-worktree-keeps">Worktree sessions</a>. A sandbox keeps
+its whole disk until it is removed.</p>
 <h2 id="what-this-costs">What this costs<a class="anchor" href="#what-this-costs" aria-label="Link to this section">#</a></h2>
 <p><strong>An authenticated client can create sandboxes, which are microVMs, on the
 server's host, which makes a token equivalent to a login to that machine.</strong>

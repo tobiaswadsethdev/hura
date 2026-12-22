@@ -290,6 +290,11 @@ sandbox is started again, and the agent continues its last
 conversation -- and it goes back to sleep three minutes after it is closed
 again, still settled. Unsettling or pinning it wakes it for good.
 
+**A worktree session that has slept for an hour has its build output cleared**,
+which is most of what it takes on disk and none of its work; see
+[worktrees.md](worktrees.md#what-a-sleeping-worktree-keeps). A sandbox keeps
+its whole disk until it is removed.
+
 ## What this costs
 
 **An authenticated client can create sandboxes, which are microVMs, on the

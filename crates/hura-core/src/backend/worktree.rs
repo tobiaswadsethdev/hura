@@ -924,6 +924,13 @@ fi
         Ok(())
     }
 
+    /// By way of a directory beside the worktree, so the move is a rename.
+    fn clear_builds(&self, session: &Session, stop: &dyn Fn() -> bool) -> Result<usize> {
+        let dir = self.dir(session);
+        let aside = dir.with_file_name(format!(".clearing-{}", session.name));
+        crate::builds::clear(&dir, &aside, stop).map_err(Error::local)
+    }
+
     fn tear_down(&self, name: &str, session: Option<&Session>) -> Result<Torn> {
         if let Some(session) = session {
             self.kill_tmux(session);

@@ -108,12 +108,28 @@ settled worktree session whose agent has been neither working nor waiting
 for three minutes has its agent and shells ended, and the worktree is left
 as it is. Both apps mark it with a moon. Opening its terminal or chat starts
 the agent again, resumed.</li>
+<li><strong>One that has slept for an hour is cleared of its builds.</strong> See
+<a href="#what-a-sleeping-worktree-keeps">below</a>.</li>
 <li><strong>Removing</strong> one stops its tmux sessions and removes the worktree. Its
 branch is deleted only when there is nothing on it; a branch carrying
 commits is left in the checkout.</li>
 </ul>
 <p><code>hurad doctor</code> checks for <code>git</code>, <code>tmux</code>, <code>claude</code>, <code>node</code> and <code>npm</code> when
 worktrees are on.</p>
+<h2 id="what-a-sleeping-worktree-keeps">What a sleeping worktree keeps<a class="anchor" href="#what-a-sleeping-worktree-keeps" aria-label="Link to this section">#</a></h2>
+<p>A worktree that has been built is mostly build output: on a .NET repository,
+20 GB of 21. Once a settled worktree session has been asleep for an hour,
+<code>hurad serve</code> deletes what a build would make again:</p>
+<div class="table"><table><tbody><tr><td><code>node_modules</code></td><td>wherever it is</td></tr><tr><td><code>target</code></td><td>Cargo's, known by the <code>CACHEDIR.TAG</code> in it</td></tr><tr><td><code>bin</code> and <code>obj</code></td><td>beside a <code>.csproj</code>, <code>.fsproj</code> or <code>.vbproj</code></td></tr></tbody></table></div>
+<p>Each goes only if git ignores it and tracks nothing in it. Everything else
+stays: the source, the commits, changes not committed, files git does not know
+about, and ignored files such as a <code>.env</code>. The project's own checkout is never
+cleared.</p>
+<p>Nothing brings the output back when the session wakes. The next build makes it
+again, so it takes as long as a first one, and <code>node_modules</code> needs its
+install run, which may need the network. A session opened within the hour
+keeps its builds, and the hour starts again when it next goes to sleep. The
+server's log says what was cleared.</p>
 <h2 id="on-windows">On Windows<a class="anchor" href="#on-windows" aria-label="Link to this section">#</a></h2>
 <p>A server <a href="install.html#running-the-server-on-windows">on Windows</a> makes worktree
 sessions too, for the work that has to happen on Windows. The scripts are the
@@ -139,7 +155,7 @@ and <code>jq</code> there.</p>
     </main>
 
     <aside class="docs-toc" aria-label="On this page">
-      <p class="toc-title">On this page</p><ul><li class="toc-2"><a href="#what-you-give-up">What you give up</a></li><li class="toc-2"><a href="#how-it-works">How it works</a></li><li class="toc-2"><a href="#on-windows">On Windows</a></li></ul>
+      <p class="toc-title">On this page</p><ul><li class="toc-2"><a href="#what-you-give-up">What you give up</a></li><li class="toc-2"><a href="#how-it-works">How it works</a></li><li class="toc-2"><a href="#what-a-sleeping-worktree-keeps">What a sleeping worktree keeps</a></li><li class="toc-2"><a href="#on-windows">On Windows</a></li></ul>
     </aside>
   </div>
 

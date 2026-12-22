@@ -6,6 +6,10 @@
 //! ([`ops::hibernate`]): its sandbox stopped, or a worktree's processes ended,
 //! with everything on disk kept.
 //!
+//! **What a build left does not stay for good.** A worktree that has slept for
+//! [`CLEAR_AFTER`] has its build output cleared, which is most of its size and
+//! none of its work: see [`hura_core::builds`].
+//!
 //! **Asleep is not gone.** Opening its terminal, its chat or a preview wakes
 //! it first and keeps it awake while open ([`hold`]); it stays on the shelf,
 //! and goes back to sleep [`GRACE`] after the last of those closes. Unsettling
@@ -37,6 +41,11 @@ const GRACE: Duration = Duration::from_secs(3 * 60);
 /// after, but only if the runtime has forgotten it was kept running. Asking
 /// again now and then costs nothing when it is already stopped.
 const RESTOP: Duration = Duration::from_secs(10 * 60);
+
+/// How long a session sleeps before what its builds left is cleared. Longer
+/// than [`GRACE`], because a session settled by mistake, or looked at once
+/// more, should not cost a build.
+const CLEAR_AFTER: Duration = Duration::from_secs(60 * 60);
 
 /// How many channels have each session open.
 fn held() -> &'static Mutex<BTreeMap<String, usize>> {
@@ -97,14 +106,42 @@ struct Memory {
     /// Since when each settled, awake session has been quiet.
     quiet_since: HashMap<String, Instant>,
     restopped: Instant,
+    /// The sleeping sessions whose builds were cleared, and since when each
+    /// had slept: one woken and put to sleep again may have built again.
+    cleared: HashMap<String, u64>,
+}
+
+impl Memory {
+    fn new() -> Self {
+        Memory {
+            quiet_since: HashMap::new(),
+            restopped: Instant::now(),
+            cleared: HashMap::new(),
+        }
+    }
+}
+
+/// Whether a session asleep since `since` is due to have its builds cleared.
+fn due(since: u64, now: u64, cleared: Option<u64>) -> bool {
+    cleared != Some(since) && now.saturating_sub(since) >= CLEAR_AFTER.as_secs()
+}
+
+/// Clear what builds left in a sleeping session, unless it is opened first.
+fn clear(backends: &Backends, s: &Session) {
+    let opened = || is_held(&s.name) || !hura_core::store::is_hibernated(&s.name);
+    match backends.for_session(s).clear_builds(s, &opened) {
+        Ok(0) => {}
+        Ok(n) => eprintln!(
+            "hurad: `{}` is asleep; cleared {n} directories its builds left",
+            s.name
+        ),
+        Err(e) => eprintln!("hurad: `{}` kept what its builds left: {e}", s.name),
+    }
 }
 
 /// Look at the sessions until the process ends.
 pub async fn run() {
-    let mut memory = Some(Memory {
-        quiet_since: HashMap::new(),
-        restopped: Instant::now(),
-    });
+    let mut memory = Some(Memory::new());
     loop {
         tokio::time::sleep(EVERY).await;
         let Some(mut m) = memory.take() else { break };
@@ -117,10 +154,7 @@ pub async fn run() {
             Ok(m) => memory = Some(m),
             Err(e) => {
                 eprintln!("hurad: settled sessions were not looked at this time: {e}");
-                memory = Some(Memory {
-                    quiet_since: HashMap::new(),
-                    restopped: Instant::now(),
-                });
+                memory = Some(Memory::new());
             }
         }
     }
@@ -143,8 +177,20 @@ fn tick(m: &mut Memory) {
         m.restopped = now;
     }
     let mut settled = HashSet::new();
+    let mut asleep = HashSet::new();
+    let mut clearing = None;
 
     for s in store.list() {
+        if let Some(since) = s.hibernated {
+            asleep.insert(s.name.clone());
+            if clearing.is_none()
+                && s.backend == Kind::Worktree
+                && !is_held(&s.name)
+                && due(since, session::now_epoch(), m.cleared.get(&s.name).copied())
+            {
+                clearing = Some((s, since));
+            }
+        }
         match (s.triage.settled.is_some(), s.hibernated.is_some()) {
             // Unsettled while asleep, and the wake that should have followed
             // did not happen or did not work.
@@ -200,11 +246,30 @@ fn tick(m: &mut Memory) {
         }
     }
     m.quiet_since.retain(|name, _| settled.contains(name));
+    m.cleared.retain(|name, _| asleep.contains(name));
+
+    // One a look, and last: a server that has just learnt to do this may have
+    // a hundred to go through, and sleeping and waking should not wait for
+    // them.
+    if let Some((s, since)) = clearing {
+        m.cleared.insert(s.name.clone(), since);
+        clear(&backends, s);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn builds_are_cleared_once_a_sleep_and_not_at_once() {
+        let hour = CLEAR_AFTER.as_secs();
+        assert!(!due(1_000, 1_000 + hour - 1, None));
+        assert!(due(1_000, 1_000 + hour, None));
+        assert!(!due(1_000, 1_000 + 2 * hour, Some(1_000)));
+        // Woken since, and asleep again.
+        assert!(due(5_000, 5_000 + hour, Some(1_000)));
+    }
 
     #[test]
     fn a_session_is_held_while_any_channel_has_it_open() {

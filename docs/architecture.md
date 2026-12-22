@@ -89,6 +89,7 @@ Everything is in `hura-core` unless the second column says otherwise.
 | `main.rs` | *(hurad)* the clap CLI, and dispatch into `ops` |
 | `ops.rs` | the operations the CLI and the window both need, so neither reimplements the other. Everything here takes a `Backend` rather than a runtime client |
 | `backend.rs` | *where* a session runs, as a trait, so the scripts never name the runtime. `backend/sandboxed.rs` is the one this tool exists for: making a sandbox, its rules, its secrets, finding hura's among the runtime's. `backend/worktree.rs` is the other, a plain `git worktree` on the server with no isolation, for work a Linux VM cannot do; it was removed once, and came back off by default, behind `worktrees = true` in the config file. See [worktrees.md](worktrees.md) |
+| `builds.rs` | what a build leaves in a worktree (`node_modules`, Cargo's `target`, .NET's `bin` and `obj`), and clearing it from a session that sleeps |
 | `session.rs` | what a session *is*: identity, the derived branch and sandbox names, and the metadata record written inside the sandbox |
 | `agent_auth.rs` | the Claude and ChatGPT accounts the server is signed in to: their tokens, the default, the models each Claude account offers, and running `claude` as one |
 | `chatgpt.rs` | a ChatGPT login for Codex, kept on the server and refreshed there, so a sandbox only ever has its access token's placeholder |
@@ -153,7 +154,7 @@ Everything is in `hura-core` unless the second column says otherwise.
 | `push.rs` | *(hurad)* notifications on a phone through the relay: `push/watch.rs` decides what is worth one, `push/crypto.rs` encrypts its text end to end. See [notifications.md](notifications.md) |
 | `forward.rs`, `relay.rs` | *(hurad)* previews: a port inside a sandbox carried to a client's loopback, through a `socat` in the sandbox that `hurad relay` starts |
 | `share.rs` | *(hurad)* a preview at an address a browser can open, served by `hurad` over HTTPS, for a phone to hand to Safari |
-| `hibernate.rs` | *(hurad)* putting settled sessions to sleep once their agent has stopped, and waking them |
+| `hibernate.rs` | *(hurad)* putting settled sessions to sleep once their agent has stopped, and waking them; and clearing the builds of a worktree that has slept for an hour |
 | `signin.rs` | *(hurad)* signing the server in for a client: `claude setup-token`, or `codex login --device-auth`, under a pty of its own |
 | `restart.rs` | *(hurad)* restarting the server because a client asked, by itself rather than through whatever supervises it |
 | `access.rs` | *(hurad)* on a Mac, what macOS lets `hurad` do, and `hurad grant` asking for more |

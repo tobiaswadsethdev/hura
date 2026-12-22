@@ -1208,7 +1208,8 @@ impl Sbx for CliClient {
     }
 
     fn remove_template(&self, tag: &str) -> Result<()> {
-        self.run_checked(&strings(&["template", "rm", tag]), None)?;
+        // `--force`: without a terminal to confirm on, it refuses otherwise.
+        self.run_checked(&strings(&["template", "rm", "--force", tag]), None)?;
         Ok(())
     }
 }

@@ -1066,11 +1066,27 @@ fn step_back(fresh: &str, tag: &str) -> Option<&'static str> {
 /// would otherwise keep every one: a digest tag is never loaded over. A
 /// sandbox made from one keeps the runtime's own `sandbox-kit-assembled`
 /// template of it, so removing the tag takes nothing from a session.
+///
+/// The runtime is asked what it holds rather than told what Docker lost: one
+/// whose removal there failed has already gone from Docker, and would
+/// otherwise never be tried again.
 fn remove_obsolete() -> Vec<String> {
     let runtime = sbx_client::CliClient::new();
     let mut removed = Vec::new();
-    for tag in obsolete_variants() {
-        let _ = runtime.remove_template(&tag);
+    let obsolete = obsolete_variants();
+    let current: Vec<String> = variants()
+        .into_iter()
+        .filter(|tag| !obsolete.contains(tag))
+        .collect();
+    // Without the base there is no telling which variants are current.
+    if exists() {
+        for tag in left_in_runtime(&runtime.templates().unwrap_or_default(), &current) {
+            if let Err(e) = runtime.remove_template(&tag) {
+                eprintln!("hura: {tag} was not removed from the sandbox runtime: {e}");
+            }
+        }
+    }
+    for tag in obsolete {
         let gone = crate::host::command("docker")
             .args(["image", "rm", &tag])
             .stdout(Stdio::null())
@@ -1082,6 +1098,17 @@ fn remove_obsolete() -> Vec<String> {
         }
     }
     removed
+}
+
+/// The variants the sandbox runtime holds that are not among `current`, the
+/// ones Docker has on the base here now.
+fn left_in_runtime(held: &[sbx_client::Template], current: &[String]) -> Vec<String> {
+    let name = IMAGE.split(':').next().unwrap_or(IMAGE);
+    held.iter()
+        .filter(|t| t.repository == name || t.repository == format!("docker.io/library/{name}"))
+        .map(|t| format!("{name}:{}", t.tag))
+        .filter(|tag| tag != IMAGE && !tag.ends_with(":<none>") && !current.contains(tag))
+        .collect()
 }
 
 /// Remove every build of a hura image that has lost its name and that no
@@ -1171,6 +1198,25 @@ mod tests {
         assert!(!newer(night, night));
         assert!(!newer(None, before));
         assert!(!newer(night, None));
+    }
+
+    /// Whatever Docker lost track of goes too; the base, the sandboxes' own
+    /// templates and other people's images do not.
+    #[test]
+    fn the_runtime_loses_every_variant_docker_does_not_have() {
+        let held: Vec<sbx_client::Template> = serde_json::from_value(serde_json::json!([
+            {"id": "sha256:1", "repository": "docker.io/library/hura-sandbox", "tag": "latest"},
+            {"id": "sha256:2", "repository": "docker.io/library/hura-sandbox", "tag": "node-new"},
+            {"id": "sha256:3", "repository": "docker.io/library/hura-sandbox", "tag": "node-old"},
+            {"id": "sha256:4", "repository": "hura-sandbox", "tag": "dotnet"},
+            {"id": "sha256:5", "repository": "docker.io/library/sandbox-kit-assembled", "tag": "a1"},
+            {"id": "sha256:6", "repository": "docker.io/somebody/hura-sandbox", "tag": "x"},
+        ]))
+        .unwrap();
+        assert_eq!(
+            left_in_runtime(&held, &["hura-sandbox:node-new".to_string()]),
+            ["hura-sandbox:node-old", "hura-sandbox:dotnet"]
+        );
     }
 
     #[test]
