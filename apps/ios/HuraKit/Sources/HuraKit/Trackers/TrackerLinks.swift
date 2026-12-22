@@ -86,7 +86,9 @@ extension TrackerLink {
             sessionName: "", branch: "", repo: nil,
             relation: mine(issue.assignee) ? "assigned" : mine(issue.reporter) ? "created" : "matched",
             filters: [], updated: issue.updated, comments: issue.commentsTotal, lastCommenter: nil,
-            lastCommentMine: false)
+            lastCommentMine: false,
+            // Only Jira's is read, and there the key is the id.
+            parent: issue.kind == "jira" ? issue.parent?.key : nil)
     }
 
     /// A pull request a link opened, as the inbox's row for it would be.

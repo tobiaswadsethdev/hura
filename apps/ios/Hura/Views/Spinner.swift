@@ -81,6 +81,13 @@ private struct Shine: ViewModifier {
 /// fully grown for someone who asked for less motion.
 struct Sprout: View {
     var size: CGFloat = 14
+    /// A section of a screen still being read: a row of a form or a list, a
+    /// diff under its file's name.
+    static let section: CGFloat = 22
+    /// The whole screen still being read. Large because it has the screen to
+    /// itself, and a fourteen-point mark in the middle of a phone reads as a
+    /// speck rather than as a wait.
+    static let screen: CGFloat = 40
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -99,7 +106,9 @@ struct Sprout: View {
     private static func draw(_ g: inout GraphicsContext, in box: CGSize, at t: Double) {
         let k = min(box.width, box.height) / 24
         g.scaleBy(x: k, y: k)
-        let line = StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round)
+        // Two units of the box up to twenty points, and no heavier past it, so
+        // a large one is the same mark drawn bigger rather than a bold one.
+        let line = StrokeStyle(lineWidth: 2 * min(1, 20 / (24 * k)), lineCap: .round, lineJoin: .round)
 
         var soil = Path()
         soil.move(to: CGPoint(x: 6, y: 21))

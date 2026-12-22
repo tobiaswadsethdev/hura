@@ -118,6 +118,26 @@ struct SelectableText: UIViewRepresentable {
             if let link = run.link { attributes[.link] = link }
             out.append(NSAttributedString(string: String(text[run.range].characters), attributes: attributes))
         }
+        boxes(in: out, font: font, color: color)
         return out
+    }
+
+    /// A task list's ballot boxes (`MarkdownText.ticked`) drawn as one pair of
+    /// symbols, at the size of the text: the font's two characters for them
+    /// are of different sizes.
+    private static func boxes(in text: NSMutableAttributedString, font: UIFont, color: UIColor) {
+        let symbols = [("\u{2611}\u{FE0E}", "checkmark.square"), ("\u{2610}", "square")]
+        for (character, symbol) in symbols {
+            var at = (text.string as NSString).range(of: character)
+            while at.location != NSNotFound {
+                let image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(font: font))?
+                    .withTintColor(color, renderingMode: .alwaysOriginal)
+                let box = NSMutableAttributedString(attachment: NSTextAttachment(image: image ?? UIImage()))
+                box.addAttribute(.font, value: font, range: NSRange(location: 0, length: box.length))
+                text.replaceCharacters(in: at, with: box)
+                let from = at.location + box.length
+                at = (text.string as NSString).range(of: character, range: NSRange(location: from, length: text.length - from))
+            }
+        }
     }
 }

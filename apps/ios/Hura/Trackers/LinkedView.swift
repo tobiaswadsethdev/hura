@@ -33,7 +33,7 @@ struct LinkedView: View {
                 switch item {
                 case let .ticket(t)?: TicketView(task: t, starting: $starting)
                 case let .pull(p)?: PullView(pull: p, starting: $starting)
-                case nil: ProgressView()
+                case nil: Sprout(size: Sprout.screen).foregroundStyle(Color.dim).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             // Another in its stack, from its Stack section.

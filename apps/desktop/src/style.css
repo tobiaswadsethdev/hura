@@ -1163,9 +1163,10 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
 .inbox-row:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }
 .inbox-row.on { background: var(--row-active); border-color: var(--card-on-line); box-shadow: 0 6px 16px -10px rgb(0 0 0 / 0.5); }
 [data-theme="light"] .inbox-row.on { background: var(--card-rest); }
-/* A pull request stacked on the one above it, set in under it by a picture's
-   width, with a hairline from that one's picture down to its own: a tree, in
-   the line's colour, so the stack reads top to bottom as it merges. */
+/* A pull request stacked on the one above it, or a sub-task under its
+   parent, set in under it by a picture's width, with a hairline from that
+   one's picture down to its own: a tree, in the line's colour, so a stack
+   reads top to bottom as it merges. */
 .inbox-row.stacked { position: relative; margin-left: calc(var(--depth) * 24px); }
 .inbox-row.stacked::before {
   content: "";
@@ -2887,20 +2888,66 @@ img.zoomable { cursor: zoom-in; }
   object-fit: contain;
   border-radius: 6px;
   box-shadow: 0 8px 40px rgb(0 0 0 / 0.5);
+  cursor: zoom-in;
+  user-select: none;
 }
-.picture-close {
+/* Zoomed, it moves under a drag, and a click puts it back. */
+.picture-scrim img.zoomed { cursor: grab; }
+.picture-scrim img.zoomed:active { cursor: grabbing; }
+/* How far in it is, and the buttons to go further or back, at its foot. */
+.picture-zoom {
   position: absolute;
-  top: 12px;
-  right: 12px;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
   display: flex;
-  padding: 6px;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgb(30 30 30 / 0.8);
+  color: #fff;
+  cursor: default;
+}
+.picture-zoom button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
   border: none;
   border-radius: 999px;
-  background: rgb(255 255 255 / 0.12);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.picture-zoom button:hover:not(:disabled) { background: rgb(255 255 255 / 0.14); }
+.picture-zoom button:disabled { opacity: 0.4; cursor: default; }
+.picture-zoom-level { min-width: 52px; }
+.picture-scrim:focus { outline: none; }
+/* Put away, in the corner: the zoom's pill, as one round button, clear of
+   the window's rounded corner. */
+.picture-close {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: rgb(30 30 30 / 0.8);
   color: #fff;
   cursor: pointer;
 }
-.picture-close:hover { background: rgb(255 255 255 / 0.22); }
+.picture-close:hover { background: rgb(60 60 60 / 0.9); }
 .doc p { margin: 0 0 8px; }
 .doc :is(h3, h4, h5, h6) { margin: 14px 0 6px; font-size: 13px; font-weight: 600; }
 .doc h3 { font-size: 14px; }
@@ -3319,7 +3366,9 @@ img.zoomable { cursor: zoom-in; }
 /* Wider than the centred measure: a left-aligned fragment that wraps has a
    dangling clause under it, and these are short enough to sit on one line. */
 .panel > .empty.pane .empty-note { text-align: left; max-width: 60ch; }
-.empty.pane .spin { width: 20px; height: 20px; --spin-weight: 2px; }
+.empty.pane .spin { width: 28px; height: 28px; }
+/* The whole of a screen still being read: a pull request, a ticket. */
+.empty.page .spin { width: 44px; height: 44px; }
 
 /* The whole middle of the window: a first run, or nothing selected. `margin:
    auto` is what centres it, in a flex parent either way -- `.app` when there
@@ -5985,8 +6034,21 @@ html.broken-font-metrics .pull-tree-row { line-height: normal; }
 .pull-tree-row.added .label { color: var(--ok); }
 .pull-tree-row.viewed .label { color: var(--dim); }
 .pull-tree-viewed { flex: none; width: 13px; height: 13px; color: var(--ok); }
-.pull-diffs { flex: 1; min-width: 0; padding: 12px 24px 40vh; }
-.pull-files-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 12px; }
+/* The bar over the files sticks at the top as they go by, as GitHub's does,
+   and each file's head sticks under it: `--pull-bar` is its height, which
+   both read, and FileSection reads to know where under it is. */
+.pull-diffs { --pull-bar: 52px; flex: 1; min-width: 0; padding: 0 24px 40vh; }
+.pull-files-bar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: var(--pull-bar);
+  font-size: 12px;
+  background: var(--bg);
+}
 .pull-files-bar .hint { color: var(--dim); }
 .page-icon-button:disabled { opacity: 0.45; cursor: default; }
 .page-icon-button:disabled:hover { background: var(--control); color: var(--dim); }
@@ -6037,11 +6099,11 @@ html.broken-font-metrics .pull-tree-row { line-height: normal; }
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
   background: var(--bg);
-  scroll-margin-top: 0;
+  scroll-margin-top: var(--pull-bar);
 }
 .pull-file-section > .pull-file-head {
   position: sticky;
-  top: 0;
+  top: var(--pull-bar);
   z-index: 2;
   min-height: 42px;
   padding: 4px 10px 4px 6px;
@@ -6050,6 +6112,44 @@ html.broken-font-metrics .pull-tree-row { line-height: normal; }
 }
 .pull-file-section:has(> .monaco, > .empty, > .pull-file-waiting, > .waiting) > .pull-file-head { border-bottom: 1px solid var(--line); }
 .pull-file-section.viewed > .pull-file-head { border-radius: var(--r-md); }
+/* Where the card starts and ends, to tell when its head has stuck and when
+   the end has come up to it. */
+.pull-file-top { height: 1px; margin-bottom: -1px; }
+.pull-file-end { height: 1px; margin-top: -1px; }
+/* Stuck part way down, the head keeps the card's round top, drawn by itself:
+   its own corners would let the diff going by under it show through, so the
+   ground is laid behind them first and the head drawn over it, both over
+   the card's side edges. */
+.pull-file-section.stuck > .pull-file-head { background: none; }
+.pull-file-section.stuck > .pull-file-head::before,
+.pull-file-section.stuck > .pull-file-head::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -1px;
+  right: -1px;
+  pointer-events: none;
+}
+.pull-file-section.stuck > .pull-file-head::before { z-index: -2; height: var(--r-md); background: var(--bg); }
+.pull-file-section.stuck > .pull-file-head::after {
+  z-index: -1;
+  bottom: 0;
+  border: 1px solid var(--line-strong);
+  border-bottom: none;
+  border-radius: var(--r-md) var(--r-md) 0 0;
+  background: var(--surface);
+}
+/* Its end come up to it and pushing it away: the head is the whole card,
+   closed, drawn over the card's own last edge, as a folded one is. Two
+   pixels down: past the head's own rule under it, which an open card's head
+   has, and the card's edge under that. */
+.pull-file-section.ending > .pull-file-head { border-bottom-color: transparent; }
+.pull-file-section.ending > .pull-file-head::before { height: auto; bottom: -2px; }
+.pull-file-section.ending > .pull-file-head::after {
+  bottom: -2px;
+  border-bottom: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+}
 .pull-file-section .pull-file-head .pull-file-path { flex: 0 1 auto; font-size: 12px; }
 .pull-file-head .page-copy { margin-right: auto; }
 .pull-file-section .pull-monaco { height: auto; min-height: 40px; border: none; border-radius: 0 0 var(--r-md) var(--r-md); }
@@ -6090,6 +6190,16 @@ html.broken-font-metrics .pull-tree-row { line-height: normal; }
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E") center / 14px no-repeat;
 }
 .pull-file-section .diff-hidden-lines .center .codicon-unfold::before { content: none; }
+/* And its button to fold it again, in the gutter at the top of what was
+   opened: the chevrons turned in. */
+.pull-file-section .fold-unchanged.codicon-fold {
+  color: var(--dim);
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 20 5-5 5 5'/%3E%3Cpath d='m7 4 5 5 5-5'/%3E%3C/svg%3E") center / 14px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 20 5-5 5 5'/%3E%3Cpath d='m7 4 5 5 5-5'/%3E%3C/svg%3E") center / 14px no-repeat;
+}
+.pull-file-section .fold-unchanged.codicon-fold:hover { color: var(--text); }
+.pull-file-section .fold-unchanged.codicon-fold::before { content: none; }
 .pull-file-section > :is(.pull-line-compose, .pull-file-threads, .error, .empty, .draft-zone) { margin: 10px 12px; }
 .pull-file-waiting { border-radius: 0 0 var(--r-md) var(--r-md); }
 .viewed-tick {

@@ -60,7 +60,7 @@ struct PullChangesView: View {
             } else if let error {
                 ContentUnavailableView("Couldn't read its files", image: Glyph.diff.name, description: Text(error))
             } else {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                Sprout(size: Sprout.screen).foregroundStyle(Color.dim).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .groveCanvas()

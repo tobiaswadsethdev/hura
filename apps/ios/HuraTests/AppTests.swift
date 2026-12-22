@@ -175,6 +175,16 @@ struct MarkdownImageTests {
     }
 }
 
+/// A pull request's checklist shows its boxes, ticked or not, and anything
+/// else in brackets after a marker is left as it is.
+struct MarkdownTaskListTests {
+    @Test func aTaskListShowsItsBoxes() {
+        #expect(MarkdownText.ticked("- [x] tests pass\n  * [ ] docs\n- [X] fmt") ==
+                "\u{2611}\u{FE0E} tests pass\n  \u{2610} docs\n\u{2611}\u{FE0E} fmt")
+        #expect(MarkdownText.ticked("- [link](u)\n- plain\nnot - [x] a task") == "- [link](u)\n- plain\nnot - [x] a task")
+    }
+}
+
 /// Your messages sit where Claude read them, as on the desktop; one not yet
 /// read waits at the bottom, and one from before receipts stays where it was.
 @Test func messagesArePlacedWhereClaudeReadThem() {

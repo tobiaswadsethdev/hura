@@ -7,8 +7,12 @@
 // The list keeps its own order and grouping. A stack only changes where its
 // upper pull requests sit: each straight under the one it is on, when both
 // are in the same group, so a stack reads top to bottom as it merges.
+//
+// Tickets nest the same way, a sub-task under its parent, from the parent
+// each tracker names (`Task.parent`).
 
 import type { PullRequest as Pull } from "./gen/PullRequest";
+import type { Task } from "./gen/Task";
 
 const id = (p: Pull) => `${p.tracker}:${p.repo}:${p.id}`;
 const branchKey = (p: Pull, branch: string) => `${p.tracker}:${p.repo}:${branch}`;
@@ -54,26 +58,46 @@ export function stacks(all: Pull[]): Map<string, Stacked> {
 /// under the one it is opened onto when that one is in `rows` too, and how
 /// deep under it is. One whose parent is elsewhere keeps its place.
 export function stackOrder(rows: Pull[], info: Map<string, Stacked>): { pull: Pull; depth: number }[] {
-  const here = new Set(rows.map(id));
-  const under = new Map<string, Pull[]>();
-  const tops: Pull[] = [];
-  for (const p of rows) {
+  return nest(rows, id, (p) => {
     const parent = info.get(id(p))?.parent;
-    if (parent && here.has(id(parent))) under.set(id(parent), [...(under.get(id(parent)) ?? []), p]);
-    else tops.push(p);
+    return parent ? id(parent) : null;
+  }).map(({ row, depth }) => ({ pull: row, depth }));
+}
+
+const ticketId = (t: Task, of = t.id) => `${t.tracker}:${t.repo ?? ""}:${of}`;
+
+/// `rows` in their order, with each sub-task moved to straight under its
+/// parent when that is in `rows` too, and how deep under it is. One whose
+/// parent is elsewhere, or not in the list at all, keeps its place.
+export function ticketOrder(rows: Task[]): { task: Task; depth: number }[] {
+  return nest(rows, (t) => ticketId(t), (t) => (t.parent ? ticketId(t, t.parent) : null)).map(
+    ({ row, depth }) => ({ task: row, depth }),
+  );
+}
+
+/// `rows` in their order, each moved to under the one `up` names when that
+/// one is in `rows` too.
+function nest<T>(rows: T[], key: (row: T) => string, up: (row: T) => string | null): { row: T; depth: number }[] {
+  const here = new Set(rows.map(key));
+  const under = new Map<string, T[]>();
+  const tops: T[] = [];
+  for (const r of rows) {
+    const parent = up(r);
+    if (parent && parent !== key(r) && here.has(parent)) under.set(parent, [...(under.get(parent) ?? []), r]);
+    else tops.push(r);
   }
-  const out: { pull: Pull; depth: number }[] = [];
+  const out: { row: T; depth: number }[] = [];
   const placed = new Set<string>();
-  const walk = (p: Pull, depth: number) => {
-    if (placed.has(id(p))) return;
-    placed.add(id(p));
-    out.push({ pull: p, depth });
-    for (const c of under.get(id(p)) ?? []) walk(c, depth + 1);
+  const walk = (r: T, depth: number) => {
+    if (placed.has(key(r))) return;
+    placed.add(key(r));
+    out.push({ row: r, depth });
+    for (const c of under.get(key(r)) ?? []) walk(c, depth + 1);
   };
-  for (const p of tops) walk(p, 0);
-  // Two opened onto each other have no top to start from; they keep their
-  // places rather than vanish.
-  for (const p of rows) walk(p, 0);
+  for (const r of tops) walk(r, 0);
+  // Two under each other have no top to start from; they keep their places
+  // rather than vanish.
+  for (const r of rows) walk(r, 0);
   return out;
 }
 

@@ -162,10 +162,30 @@ struct MarkdownText: View {
     }
 
     nonisolated static func attributed(_ s: String) -> AttributedString {
-        // Headings and list markers stay as typed; inline styling, code and
-        // links are rendered.
-        (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+        // Headings and list markers stay as typed, but for a task's box;
+        // inline styling, code and links are rendered.
+        let s = ticked(s)
+        return (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
             ?? AttributedString(s)
+    }
+
+    /// A task list's items, `- [x] done` and `- [ ] not`, with their box
+    /// drawn, as GitHub shows a pull request's checklist: the marker and the
+    /// brackets become one ballot box, ticked or empty. The tick's is asked
+    /// for as text, not as the emoji it can also be.
+    nonisolated static func ticked(_ s: String) -> String {
+        s.components(separatedBy: "\n").map { line in
+            let indent = line.prefix { $0 == " " || $0 == "\t" }
+            let rest = line.dropFirst(indent.count)
+            guard let marker = rest.first, "-*+".contains(marker), rest.dropFirst().hasPrefix(" [") else { return line }
+            let box = rest.dropFirst(3)
+            guard let mark = box.first, box.dropFirst().hasPrefix("] ") else { return line }
+            switch mark {
+            case "x", "X": return indent + "\u{2611}\u{FE0E} " + box.dropFirst(3)
+            case " ": return indent + "\u{2610} " + box.dropFirst(3)
+            default: return line
+            }
+        }.joined(separator: "\n")
     }
 }
 
