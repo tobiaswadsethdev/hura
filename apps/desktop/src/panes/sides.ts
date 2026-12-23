@@ -36,6 +36,11 @@ export type Shown = {
   /// The one showing it as it was, for a pull request's comment on a line it
   /// removes; none when the file is new.
   was: monaco.editor.ICodeEditor | null;
+  /// Settled once the lines are what they will be shown as: at once for a
+  /// file on its own, and for a diff once the worker has compared the sides,
+  /// which is when the unchanged stretches fold away. Until then a diff that
+  /// folds them is drawn as both whole files, many times its height.
+  ready: Promise<void>;
   dispose: () => void;
 };
 
@@ -71,6 +76,7 @@ export function showSides(
     return {
       now: added ? editor : null,
       was: added ? null : editor,
+      ready: Promise.resolve(),
       // The editor before its model: Monaco objects to a model going while
       // an editor still shows it.
       dispose: () => {
@@ -93,10 +99,26 @@ export function showSides(
   const original = monaco.editor.createModel(sides.original, language);
   const modified = monaco.editor.createModel(sides.modified, language);
   editor.setModel({ original, modified });
+  // A worker that never answers would leave the file waiting for good, so
+  // after a while it is shown as it is.
+  let diffed: monaco.IDisposable | undefined;
+  let late: ReturnType<typeof setTimeout> | undefined;
+  const ready = new Promise<void>((settle) => {
+    const done = () => {
+      diffed?.dispose();
+      clearTimeout(late);
+      settle();
+    };
+    diffed = editor.onDidUpdateDiff(() => editor.getLineChanges() !== null && done());
+    late = setTimeout(done, 4000);
+  });
   return {
     now: editor.getModifiedEditor(),
     was: editor.getOriginalEditor(),
+    ready,
     dispose: () => {
+      diffed?.dispose();
+      clearTimeout(late);
       editor.dispose();
       original.dispose();
       modified.dispose();
