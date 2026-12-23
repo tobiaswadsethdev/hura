@@ -12,6 +12,9 @@
 //! second client watching the same session does not double the load on it.
 
 use std::collections::HashMap;
+use std::io::Write as _;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use axum::extract::ws::{Message, WebSocket};
@@ -40,6 +43,22 @@ const POLL: Duration = Duration::from_secs(2);
 /// the channel closes and says so, which is recoverable; the alternative is not.
 const BACKLOG: usize = 256;
 
+/// The least a frame weighs before it is worth deflating for a client that
+/// takes it so. Replays are megabytes; the steps of a turn are not, and those
+/// go as they are.
+const DEFLATE_FROM: usize = 32 * 1024;
+
+/// A frame's text as raw DEFLATE, for a chat channel opened with `deflate`.
+///
+/// Not the websocket's own `permessage-deflate`, which would need no word in
+/// the protocol: neither axum here nor Network.framework on the phone has it.
+fn deflated(text: &str) -> Vec<u8> {
+    let mut to = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+    // Writing to a `Vec` does not fail.
+    let _ = to.write_all(text.as_bytes());
+    to.finish().unwrap_or_default()
+}
+
 // Checked where they are written rather than in a test, because both are
 // judgements about a number and a test that folds to `assert!(true)` proves
 // nothing at run time.
@@ -67,6 +86,9 @@ pub async fn run(socket: WebSocket) {
     };
 
     let (out, mut queued) = mpsc::channel::<ServerFrame>(BACKLOG);
+    // Set once the client has said it inflates what it is sent.
+    let deflate = Arc::new(AtomicBool::new(false));
+    let deflates = deflate.clone();
 
     // One writer. Every channel produces into `out`, so nothing else ever
     // touches the socket and frames cannot interleave halfway.
@@ -76,7 +98,17 @@ pub async fn run(socket: WebSocket) {
             let Ok(text) = serde_json::to_string(&frame) else {
                 continue;
             };
-            if sink.send(Message::Text(text.into())).await.is_err() {
+            let message = if deflates.load(Ordering::Relaxed) && text.len() >= DEFLATE_FROM {
+                // Megabytes of a replay take tens of milliseconds, which is
+                // not a thing to do on a thread other connections share.
+                match tokio::task::spawn_blocking(move || deflated(&text)).await {
+                    Ok(small) => Message::Binary(small.into()),
+                    Err(_) => break,
+                }
+            } else {
+                Message::Text(text.into())
+            };
+            if sink.send(message).await.is_err() {
                 break;
             }
         }
@@ -97,6 +129,9 @@ pub async fn run(socket: WebSocket) {
 
         match frame {
             ClientFrame::Open { id, channel } => {
+                if let Channel::Chat { deflate: true, .. } = &channel {
+                    deflate.store(true, Ordering::Relaxed);
+                }
                 // Re-opening an id closes what was there. A client that has
                 // lost track is better served by the newer intent than by a
                 // silent refusal.
@@ -498,6 +533,9 @@ async fn converse(
                     // Waited for rather than dropped: a replay is one large
                     // frame, and a client still drawing the last one should
                     // slow the host down, not lose the conversation.
+                    // Slimmed for a client that fetches pictures, which is one
+                    // that knows a replay is not the whole transcript.
+                    let frame = if attach.fetch_pictures { frame.slim() } else { frame };
                     if out.send(ServerFrame::Chat { id, frame }).await.is_err() {
                         return Conversed::ClientGone;
                     }
@@ -1112,6 +1150,21 @@ fn pty_worker(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a deflated frame inflates to is the text it stands for, byte for
+    /// byte, and it is worth having done.
+    #[test]
+    fn a_deflated_frame_is_its_text_again() {
+        use std::io::Read as _;
+        let text = "{\"is\":\"chat\",\"text\":\"r\u{e4}ksm\u{f6}rg\u{e5}s\"}".repeat(4000);
+        let small = deflated(&text);
+        assert!(small.len() * 20 < text.len());
+        let mut back = String::new();
+        flate2::read::DeflateDecoder::new(&small[..])
+            .read_to_string(&mut back)
+            .unwrap();
+        assert_eq!(back, text);
+    }
 
     /// A terminal channel leaves the way a person does rather than killing its
     /// exec, which wedged the whole sandbox under OpenShell. The detach

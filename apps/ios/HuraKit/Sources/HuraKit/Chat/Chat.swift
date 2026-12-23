@@ -686,15 +686,13 @@ public final class Chat {
             "do": .string("open"), "id": .number(Self.channel),
             "channel": .object(["kind": .string("chat"), "session": .string(session),
                                 "conv": .string(conversation), "since": .number(Int(lastSeq)),
-                                "fetch_pictures": .bool(true)]),
+                                "fetch_pictures": .bool(true), "deflate": .bool(true)]),
         ]
         var opened = false
         do {
             try await socket.send(.text(JSONEncoder().encode(open)))
             while !Task.isCancelled {
-                guard case let .text(data) = try await socket.receive(),
-                      let frame = try? JSONDecoder().decode(JSONValue.self, from: data)
-                else { continue }
+                guard let frame = await ChatFrames.decode(try await socket.receive()) else { continue }
                 switch frame["is"]?.string {
                 case "opened":
                     opened = true
@@ -833,6 +831,35 @@ public final class Chat {
         if let msg = raw["ev"]?["msg"], msg["type"]?.string == "assistant",
            msg["parent_tool_use_id"]?.string == nil { streaming = "" }
         if let entry = ChatTranscript.entry(raw) { entries.append(entry) }
+    }
+}
+
+/// Reads what a server sends on a chat's connection.
+enum ChatFrames {
+    /// From this many bytes a frame is decoded away from the main thread. A
+    /// replay comes in megabytes, and decoding one there held the whole app
+    /// still while a long conversation opened; one step of a turn is quicker
+    /// decoded than handed over.
+    static let large = 32 << 10
+
+    /// A frame, or nil for what isn't one. A binary message is a large frame
+    /// deflated, which is only sent to a client that opened its channel with
+    /// `deflate`: see `Channel::Chat` in `hura-proto/src/stream.rs`.
+    static func decode(_ message: WSMessage) async -> JSONValue? {
+        switch message {
+        case let .text(data) where data.count < large:
+            return try? JSONDecoder().decode(JSONValue.self, from: data)
+        case let .text(data):
+            return await Task.detached(priority: .userInitiated) {
+                try? JSONDecoder().decode(JSONValue.self, from: data)
+            }.value
+        case let .binary(data):
+            return await Task.detached(priority: .userInitiated) {
+                // Foundation's `.zlib` is raw DEFLATE, without zlib's header.
+                guard let text = try? (data as NSData).decompressed(using: .zlib) as Data else { return nil }
+                return try? JSONDecoder().decode(JSONValue.self, from: text)
+            }.value
+        }
     }
 }
 

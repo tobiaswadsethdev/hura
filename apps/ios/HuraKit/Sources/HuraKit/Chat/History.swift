@@ -570,7 +570,7 @@ extension ChatHistory {
                 "do": .string("open"), "id": .number(i + 1),
                 "channel": .object(["kind": .string("chat"), "session": .string(session),
                                     "conv": .string(conv), "since": .number(Int(since)),
-                                    "fetch_pictures": .bool(true)]),
+                                    "fetch_pictures": .bool(true), "deflate": .bool(true)]),
             ]
             guard let data = try? JSONEncoder().encode(open), (try? await socket.send(.text(data))) != nil else { break }
             waiting[i + 1] = (c, since)
@@ -586,8 +586,7 @@ extension ChatHistory {
         while !waiting.isEmpty {
             // A closed connection, or the timer closing it, ends it.
             guard let message = try? await socket.receive() else { return }
-            guard case let .text(data) = message,
-                  let frame = try? JSONDecoder().decode(JSONValue.self, from: data),
+            guard let frame = await ChatFrames.decode(message),
                   case let .number(n)? = frame["id"], let (c, since) = waiting[Int(n)] else { continue }
             switch frame["is"]?.string {
             case "chat":

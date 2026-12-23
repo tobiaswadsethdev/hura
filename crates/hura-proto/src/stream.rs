@@ -84,6 +84,12 @@ pub enum Channel {
     /// session that takes screenshots is mostly pictures, and a conversation
     /// opens with its old turns folded shut, their pictures unseen. A client
     /// that does not say is sent them whole, as every one before it was.
+    ///
+    /// `deflate` says the client takes a large frame deflated: a binary
+    /// message whose bytes, inflated (raw DEFLATE, RFC 1951), are the text
+    /// message it stands for. A transcript is mostly words said several times
+    /// over, and comes to about a quarter. It holds for the connection from
+    /// then on.
     Chat {
         session: String,
         conv: String,
@@ -93,6 +99,9 @@ pub enum Channel {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         #[cfg_attr(feature = "ts", ts(optional, as = "Option<bool>"))]
         fetch_pictures: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[cfg_attr(feature = "ts", ts(optional, as = "Option<bool>"))]
+        deflate: bool,
     },
 }
 
@@ -264,6 +273,7 @@ mod tests {
                 conv: "agent".into(),
                 since: 0,
                 fetch_pictures: false,
+                deflate: false,
             },
         ] {
             assert_eq!(c.session(), "a");
@@ -364,18 +374,20 @@ mod tests {
                 conv: "chat-1".into(),
                 since: 0,
                 fetch_pictures: false,
+                deflate: false,
             }
         );
         // A client that fetches pictures says so, and one that does not is
         // written as it always was.
         let c: Channel = serde_json::from_str(
-            r#"{"kind":"chat","session":"s","conv":"agent","since":4,"fetch_pictures":true}"#,
+            r#"{"kind":"chat","session":"s","conv":"agent","since":4,"fetch_pictures":true,"deflate":true}"#,
         )
         .unwrap();
         assert!(matches!(
             c,
             Channel::Chat {
                 fetch_pictures: true,
+                deflate: true,
                 since: 4,
                 ..
             }
@@ -385,6 +397,7 @@ mod tests {
             conv: "agent".into(),
             since: 4,
             fetch_pictures: false,
+            deflate: false,
         };
         assert_eq!(
             serde_json::to_value(&plain).unwrap(),
