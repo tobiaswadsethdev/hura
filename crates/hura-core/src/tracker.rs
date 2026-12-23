@@ -553,6 +553,11 @@ pub struct Inbox {
     /// its tickets missing are not tickets that left it.
     #[serde(default)]
     pub filters_read: Vec<FilterRead>,
+    /// The trackers that refused, or half refused, for being asked too often
+    /// ([`rate_limited`]): for hura cloud, which leaves them alone for a
+    /// while. Their warning says so; the apps need nothing more.
+    #[serde(skip)]
+    pub limited: Vec<String>,
 }
 
 /// A JQL filter that answered: which tracker, and which of its filters.
@@ -638,6 +643,7 @@ pub fn inbox(trackers: &[Stored], branch_prefix: &str) -> Inbox {
         };
         let name = &source.name;
         let tickets = out.tasks.len();
+        let warned = out.warnings.len();
         match source.kind {
             Kind::Jira => match jira(source, token, branch_prefix) {
                 Ok(read) => {
@@ -713,6 +719,18 @@ pub fn inbox(trackers: &[Stored], branch_prefix: &str) -> Inbox {
                 }
             }
         }
+        // In plain words: GitHub's run to a paragraph, with a link to its
+        // terms of service and a request ID.
+        if out.warnings[warned..].iter().any(|w| rate_limited(w)) {
+            let these = out.warnings.split_off(warned);
+            out.warnings
+                .extend(these.into_iter().filter(|w| !rate_limited(w)));
+            out.warnings.push(format!(
+                "{name}: {} says it is being asked too often; it will be asked again later",
+                source.kind.name()
+            ));
+            out.limited.push(name.clone());
+        }
         // Here rather than in each tracker's query, so it means the same on
         // all of them. Jira also leaves them out of its JQL, and Fizzy does not
         // ask for them, which saves a request each, but this is the rule; a
@@ -724,6 +742,14 @@ pub fn inbox(trackers: &[Stored], branch_prefix: &str) -> Inbox {
         }
     }
     out
+}
+
+/// Whether a tracker's refusal asks to be asked less often: a 429 from any of
+/// them, or GitHub's 403 for a rate limit, primary or secondary, which says
+/// so only in its words. So does a GraphQL answer refused for its rate limit,
+/// which comes back 200 with the reason in its errors.
+pub fn rate_limited(error: &str) -> bool {
+    error.contains("429: ") || error.to_ascii_lowercase().contains("rate limit")
 }
 
 // ---------------------------------------------------------------- GitHub
@@ -2689,6 +2715,26 @@ mod tests {
                 ("PROJ-124", Relation::Matched, vec!["board"]),
             ]
         );
+    }
+
+    #[test]
+    fn being_asked_too_often_is_told_from_any_other_refusal() {
+        // GitHub Enterprise Server's secondary limit, as it answered.
+        let secondary = r#"{"message":"You have exceeded a secondary rate limit. Please wait a few minutes before you try again.","documentation_url":"https://docs.github.com/"}"#;
+        assert!(rate_limited(&answer(secondary, 403).unwrap_err()));
+        // Its primary one, through GraphQL: a 200 with no data.
+        let graphql = serde_json::json!({
+            "errors": [{ "type": "RATE_LIMITED", "message": "API rate limit exceeded for user ID 1." }]
+        });
+        let e = parse_github(&graphql, &source(Kind::GitHub), "hura")
+            .err()
+            .unwrap();
+        assert!(rate_limited(&e), "{e}");
+        assert!(rate_limited(&answer("Too Many Requests", 429).unwrap_err()));
+
+        let refused = r#"{"message":"Resource not accessible by personal access token"}"#;
+        assert!(!rate_limited(&answer(refused, 403).unwrap_err()));
+        assert!(!rate_limited(&answer("{}", 401).unwrap_err()));
     }
 
     #[test]

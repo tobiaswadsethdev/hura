@@ -440,6 +440,74 @@ async fn trackers_are_kept_and_their_tokens_never_shown() {
 }
 
 #[tokio::test]
+async fn a_tracker_that_asks_to_be_asked_less_often_is_left_alone_for_longer_each_time() {
+    let Some(t) = service().await else { return };
+    let me = t.sign_in("a@example.com", "Laptop").await;
+    t.pro(&me).await;
+    let at = token(&me, "access_token");
+    t.call(
+        Method::POST,
+        "/v1/trackers",
+        Some(at),
+        Some(json!({ "source": { "kind": "git-hub", "name": "gh" } })),
+    )
+    .await;
+    let account: uuid::Uuid = sqlx::query_scalar("select account_id from trackers")
+        .fetch_one(&t.state.db)
+        .await
+        .unwrap();
+    let wait = || async {
+        sqlx::query_scalar::<_, Option<f64>>(
+            "select extract(epoch from held_until - now())::float8 from trackers",
+        )
+        .fetch_one(&t.state.db)
+        .await
+        .unwrap()
+    };
+    let limited = hura_core::tracker::Inbox {
+        limited: vec!["gh".into()],
+        ..Default::default()
+    };
+
+    crate::holds::record(&t.state, account, &limited)
+        .await
+        .unwrap();
+    let first = wait().await.unwrap();
+    assert!((55.0..=60.0).contains(&first), "held for {first}s");
+    crate::holds::record(&t.state, account, &limited)
+        .await
+        .unwrap();
+    let second = wait().await.unwrap();
+    assert!((115.0..=120.0).contains(&second), "held for {second}s");
+
+    // Not asked, and said so: not the warning asking would have given.
+    let (_, inbox) = t
+        .call(
+            Method::POST,
+            "/v1/tracker",
+            Some(at),
+            Some(json!({ "op": "inbox", "prefix": "hura" })),
+        )
+        .await;
+    let warnings = inbox["ok"]["warnings"].to_string();
+    assert!(
+        warnings.contains("gh: not asked for another 2 minutes, because GitHub"),
+        "{inbox}"
+    );
+    assert!(!warnings.contains("no token"), "{inbox}");
+
+    // A read it answers lets go.
+    let answered = hura_core::tracker::Inbox {
+        read: vec!["gh".into()],
+        ..Default::default()
+    };
+    crate::holds::record(&t.state, account, &answered)
+        .await
+        .unwrap();
+    assert_eq!(wait().await, None);
+}
+
+#[tokio::test]
 async fn tracker_requests_read_the_accounts_own_trackers() {
     let Some(t) = service().await else { return };
     let me = t.sign_in("a@example.com", "iPhone").await;

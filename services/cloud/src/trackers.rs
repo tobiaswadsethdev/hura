@@ -7,8 +7,9 @@
 //!
 //! **Read with hura-core's tracker requests** (`hura_core::tracker::
 //! request`), at `POST /v1/tracker`: where a request takes a tracker, it
-//! names one of the account's, and `inbox` reads all of them -- as does
-//! `pull_check`, for an Azure Pipelines build on GitHub. The answer is
+//! names one of the account's, and `inbox` reads all of them but those
+//! being left alone ([`crate::holds`]) -- as does `pull_check`, for an Azure
+//! Pipelines build on GitHub. The answer is
 //! `{"ok": ...}` or `{"error": ...}`.
 
 use axum::Json;
@@ -204,6 +205,15 @@ pub async fn call(
     signed: Signed,
     Json(mut request): Json<Value>,
 ) -> Result<Json<Value>> {
+    // Through the holds, so a tracker that asked to be asked less often is.
+    if request["op"] == "inbox" {
+        let Some(prefix) = request["prefix"].as_str() else {
+            return Ok(Json(json!({ "error": "`inbox` needs `prefix`" })));
+        };
+        let trackers = stored(&state, signed.account).await?;
+        let (inbox, _) = crate::holds::inbox(&state, signed.account, trackers, prefix).await?;
+        return Ok(Json(json!({ "ok": inbox })));
+    }
     let answer = match prepare(&state, signed.account, &mut request).await? {
         Err(e) => Err(e),
         Ok(()) => {
@@ -219,10 +229,10 @@ pub async fn call(
 }
 
 /// Puts the account's trackers where the request names them: the one called
-/// `tracker`, and for `inbox`, all of them. `pull_check` gets all of them as
-/// well: a GitHub check that is an Azure Pipelines build is read with the
-/// account's Azure DevOps tracker for its organisation. A request that names
-/// a tracker it does not have is answered as one that failed, like any other.
+/// `tracker`, and for `pull_check`, all of them as well, because a GitHub
+/// check that is an Azure Pipelines build is read with the account's Azure
+/// DevOps tracker for its organisation. A request that names a tracker it
+/// does not have is answered as one that failed, like any other.
 async fn prepare(
     state: &Shared,
     account: Uuid,
@@ -231,9 +241,7 @@ async fn prepare(
     let Some(fields) = request.as_object_mut() else {
         return Ok(Err("a request is an object with an `op`".into()));
     };
-    let op = fields.get("op").and_then(Value::as_str);
-    let inbox = op == Some("inbox");
-    let all = inbox || op == Some("pull_check");
+    let all = fields.get("op").and_then(Value::as_str) == Some("pull_check");
     let named = match fields.get("tracker") {
         None | Some(Value::Null) => None,
         Some(Value::String(name)) => Some(name.clone()),

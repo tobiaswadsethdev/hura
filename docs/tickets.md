@@ -220,6 +220,12 @@ leaving its rows quietly missing, which would look exactly like having nothing
 assigned. An Azure DevOps token that can read work items but not code says
 that its pull requests need *Code (read)*; its tickets still show.
 
+A tracker that says it is being asked too often (GitHub's rate limits, a 429
+from any of them) is left alone for a minute, and for twice as long each time
+it says so again, up to an hour. All your devices and the notifications read
+it with the same token, so none of them asks it until the wait is over; the
+sidebar says how long is left. The first read it answers ends the wait.
+
 ## Filters
 
 **A Jira tracker can have JQL filters of its own**, each a name and a query, set

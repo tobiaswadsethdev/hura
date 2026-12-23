@@ -27,6 +27,7 @@ pub mod crypto;
 mod devices;
 mod error;
 mod fizzy_hooks;
+mod holds;
 pub mod integrations;
 pub mod jira_filters;
 mod jira_hooks;
