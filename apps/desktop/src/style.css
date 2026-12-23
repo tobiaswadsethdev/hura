@@ -6038,6 +6038,10 @@ html.broken-font-metrics .pull-tree-row { line-height: normal; }
    and each file's head sticks under it: `--pull-bar` is its height, which
    both read, and FileSection reads to know where under it is. */
 .pull-diffs { --pull-bar: 52px; flex: 1; min-width: 0; padding: 0 24px 40vh; }
+/* The browser's scroll anchoring would hold the page to one of Monaco's
+   lines, which Monaco moves and redraws; `useKeptPlace` in Pull.tsx holds it
+   to the files instead. */
+.pull-files-view { overflow-anchor: none; }
 .pull-files-bar {
   position: sticky;
   top: 0;

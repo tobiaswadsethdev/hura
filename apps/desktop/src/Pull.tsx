@@ -2203,6 +2203,9 @@ function Files({
     }
   };
 
+  const diffs = useRef<HTMLDivElement>(null);
+  useKeptPlace(scroller, diffs, shownFiles(span, part, files));
+
   const threadsOn = (path: string) =>
     detail?.conversation.filter((t) => t.path != null && bare(t.path) === bare(path)) ?? [];
   const draftsOn = (path: string) =>
@@ -2227,8 +2230,7 @@ function Files({
   }
 
   const mine = span && part && sameSpan(part.span, span) ? part : null;
-  /// What is shown: the whole pull request's files, or the commits' once read.
-  const shown = span ? (mine?.files ?? null) : files;
+  const shown = shownFiles(span, part, files);
   const listed = shown?.files ?? [];
   const narrowed = narrow.trim()
     ? listed.filter((f) => bare(f.path).toLowerCase().includes(narrow.trim().toLowerCase()))
@@ -2264,7 +2266,7 @@ function Files({
         />
       </aside>
       )}
-      <div className="pull-diffs">
+      <div className="pull-diffs" ref={diffs}>
         <div className="pull-files-bar">
           <button
             className={`page-icon-button${treeShown ? " on" : ""}`}
@@ -2719,10 +2721,17 @@ function FileSection({
     if (!jump) return;
     setNear(true);
     setShut(false);
-    if (jump.line == null) section.current?.scrollIntoView({ block: "start" });
+    if (jump.line == null) {
+      section.current?.scrollIntoView({ block: "start" });
+      section.current?.dispatchEvent(new Event(PIN, { bubbles: true }));
+    }
   }, [jump]);
 
-  const estimate = Math.min(4000, ((file.additions ?? 10) + (file.deletions ?? 0)) * 19 + 120);
+  // How tall it is taken to be until it is drawn: near enough, across this
+  // repository's own pull requests, that the files under it move little
+  // when it is. No taller than a few screens, though: until its unchanged
+  // stretches fold, the editor draws as many lines as it is tall.
+  const estimate = Math.min(8000, ((file.additions ?? 10) + (file.deletions ?? 0)) * 32 + 150);
   const unresolved = threads.filter((t) => !t.resolved).length;
   const kept = fileDrafts.filter((x) => x.state === "draft").length;
 
@@ -2786,6 +2795,7 @@ function FileSection({
             files={files}
             file={file}
             threads={threads}
+            estimate={estimate}
             line={jump?.line ?? null}
             jumpAt={jump?.n ?? 0}
             talk={talk}
@@ -2804,6 +2814,110 @@ function FileSection({
 /// How tall the bar over the files is, which their heads stick under:
 /// `--pull-bar` in style.css.
 const barHeight = (el: Element) => parseFloat(getComputedStyle(el).getPropertyValue("--pull-bar")) || 0;
+
+/// Sent from a file brought to the top of the page, to be kept there: see
+/// `useKeptPlace`.
+const PIN = "hura-pin-file";
+
+/// What the files tab shows: the whole pull request's files, or the commits'
+/// once read.
+function shownFiles(
+  span: Span | null,
+  part: { span: Span; files: PullFiles | null } | null,
+  files: PullFiles | null,
+): PullFiles | null {
+  if (!span) return files;
+  return part && sameSpan(part.span, span) ? part.files : null;
+}
+
+/// The file being read stays where it is on the screen when one above it
+/// changes height: a file coming near and being drawn, its unchanged
+/// stretches folding, a draft or a thread appearing in it.
+///
+/// Not the browser's own scroll anchoring (`overflow-anchor`), which is off
+/// over the files in style.css. It anchors on whatever is at the top of the
+/// screen, and here that is one of the lines Monaco draws, and moves and
+/// redraws as it likes: WebKit then took a file jumped to from the tree,
+/// or one folded from its stuck head, tens of thousands of pixels away.
+///
+/// The anchor is the first file not wholly above the bar, and where its top
+/// was. When something has moved the scroll since, on purpose, that place
+/// stands instead: a folded file kept under its head, a jump to a line.
+///
+/// A file jumped to from the tree is held under the bar until the page is
+/// scrolled by hand (`PIN`), however the files around it settle: near the
+/// end, the page is too short at first to bring it up there, and the file
+/// before it would be the anchor.
+function useKeptPlace(
+  scroller: React.RefObject<HTMLDivElement | null>,
+  list: React.RefObject<HTMLDivElement | null>,
+  shown: unknown,
+) {
+  useEffect(() => {
+    const scroll = scroller.current;
+    const root = list.current;
+    if (!scroll || !root) return;
+    let anchor: { el: Element; top: number; at: number } | null = null;
+    let pinned: Element | null = null;
+    const line = () => scroll.getBoundingClientRect().top + scroll.clientTop + barHeight(root);
+    const mark = () => {
+      anchor = null;
+      // Under another tab, the files are not laid out.
+      if (scroll.clientHeight === 0) return;
+      const at = line();
+      const files = root.querySelectorAll(":scope > .pull-file-section");
+      // In order down the page, so the first one past the line is found by
+      // halving. Past it by more than a rounding: a file brought to the top
+      // has the one before it ending at the line, or a fraction under it.
+      let lo = 0;
+      let hi = files.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (files[mid]!.getBoundingClientRect().bottom > at + 2) hi = mid;
+        else lo = mid + 1;
+      }
+      const el = files[lo];
+      if (el) anchor = { el, top: el.getBoundingClientRect().top, at: scroll.scrollTop };
+    };
+    const hold = () => {
+      if (pinned?.isConnected && scroll.clientHeight > 0) {
+        const off = pinned.getBoundingClientRect().top - line();
+        if (Math.abs(off) >= 1) scroll.scrollTop += off;
+        return mark();
+      }
+      if (anchor && anchor.el.isConnected && scroll.scrollTop === anchor.at && scroll.clientHeight > 0) {
+        const moved = anchor.el.getBoundingClientRect().top - anchor.top;
+        if (Math.abs(moved) >= 1) scroll.scrollTop += moved;
+      }
+      mark();
+    };
+    const sized = new ResizeObserver(hold);
+    for (const el of root.children) sized.observe(el);
+    // A file added later, as the list is read.
+    const added = new MutationObserver((changes) => {
+      for (const c of changes) for (const n of c.addedNodes) if (n instanceof Element) sized.observe(n);
+    });
+    added.observe(root, { childList: true });
+    scroll.addEventListener("scroll", mark, { passive: true });
+    const pin = (e: Event) => {
+      pinned = e.target as Element;
+    };
+    const unpin = () => {
+      pinned = null;
+    };
+    const hands = ["wheel", "pointerdown", "keydown", "touchstart"] as const;
+    root.addEventListener(PIN, pin);
+    for (const h of hands) scroll.addEventListener(h, unpin, { passive: true });
+    mark();
+    return () => {
+      sized.disconnect();
+      added.disconnect();
+      scroll.removeEventListener("scroll", mark);
+      root.removeEventListener(PIN, pin);
+      for (const h of hands) scroll.removeEventListener(h, unpin);
+    };
+  }, [scroller, list, shown]);
+}
 
 /// A diff's text as GitHub sets it on a pull request: 12px, in 24px rows.
 const GITHUB_DIFF = { fontSize: 12, lineHeight: 24 } as const;
@@ -2913,6 +3027,7 @@ function FileSides({
   files,
   file,
   threads,
+  estimate,
   line,
   jumpAt,
   talk,
@@ -2924,6 +3039,8 @@ function FileSides({
   files: PullFiles;
   file: PullFile;
   threads: PullThread[];
+  /// How tall it is taken to be until it is drawn: see `FileSection`.
+  estimate: number;
   /// One to scroll to once it is shown, and when it was asked for.
   line: number | null;
   jumpAt: number;
@@ -2944,6 +3061,8 @@ function FileSides({
   // Words picked out, which the button beside them would comment on.
   const [picked, setPicked] = useState<Spot | null>(null);
   const [draft, setDraft] = useState("");
+  /// Whether its lines are drawn as they will stay: see `Shown::ready`.
+  const [settled, setSettled] = useState(false);
   const host = useRef<HTMLDivElement>(null);
   const compose = useRef<HTMLDivElement>(null);
 
@@ -3004,15 +3123,26 @@ function FileSides({
       ...GITHUB_DIFF,
     });
     // Its height follows its content: the lines, the folds opened and shut,
-    // and the drafts drawn between the lines.
+    // and the drafts drawn between the lines. Not before the sides are
+    // compared, though: until then both whole files are drawn, every line
+    // of them, and the card would grow to their height and shrink again
+    // when the unchanged stretches fold, moving everything under it.
     const editors = [shown.now, shown.was].filter((x): x is monaco.editor.ICodeEditor => x !== null);
+    let ready = false;
     const fit = () => {
+      if (!ready) return;
       const h = Math.max(...editors.map((x) => x.getContentHeight()));
       const px = `${Math.ceil(h) + 2}px`;
       if (element.style.height !== px) element.style.height = px;
     };
     const sizes = editors.map((x) => x.onDidContentSizeChange(fit));
-    fit();
+    let live = true;
+    void shown.ready.then(() => {
+      if (!live) return;
+      ready = true;
+      fit();
+      setSettled(true);
+    });
     // Settings' code size is handed to every editor when it changes; these
     // keep GitHub's, and only take the face.
     const sized = onLook(() => editors.forEach((x) => x.updateOptions(GITHUB_DIFF)));
@@ -3054,6 +3184,8 @@ function FileSides({
     setNow(shown.now ?? shown.was);
     setWas(shown.now ? shown.was : null);
     return () => {
+      live = false;
+      setSettled(false);
       clicks.forEach((c) => c.dispose());
       sizes.forEach((c) => c.dispose());
       sized();
@@ -3063,7 +3195,7 @@ function FileSides({
       setPicked(null);
       shown.dispose();
     };
-  }, [sides, file.path, unfold, writes]);
+  }, [sides, file.path, unfold, writes, estimate]);
 
   // The threads, in the margin of the side they are counted on: the file as
   // it is now, which is where both forges put a thread unless it is on a
@@ -3101,15 +3233,16 @@ function FileSides({
     return () => collection.clear();
   }, [now, fileDrafts]);
 
-  // The page scrolls, not the editor: to the line, a little below the top.
+  // The page scrolls, not the editor: to the line, a little below the top,
+  // once the unchanged stretches above it have folded.
   useEffect(() => {
     const element = host.current;
     const scroll = element?.closest(".pull-screen-body");
-    if (!now || !line || !element || !scroll) return;
+    if (!now || !settled || !line || !element || !scroll) return;
     const at = now.getTopForLineNumber(line);
     const offset = element.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
     scroll.scrollTo({ top: scroll.scrollTop + offset + at - 160 });
-  }, [now, line, jumpAt]);
+  }, [now, settled, line, jumpAt]);
 
   // Under the line it is on, which may be at the bottom of the scroll.
   useEffect(() => {
@@ -3152,13 +3285,23 @@ function FileSides({
   };
 
   if (error) return <p className="error">{error}</p>;
-  if (!sides) return <Waiting />;
+  // As tall as it is guessed to be, as it was before it came near, so that
+  // reading it does not move what is under it twice.
+  if (!sides) {
+    return (
+      <div className="pull-file-waiting" style={{ height: estimate }}>
+        <Waiting />
+      </div>
+    );
+  }
   if (sides.binary) {
     return <Empty icon={NotText} note="Binary, or too large to show here; it is on the forge's page" />;
   }
   return (
     <>
-      <div className="monaco pull-monaco" ref={host} />
+      {/* The guess until `fit` measures it, which then keeps the height
+          it had when the editor is made again. */}
+      <div className="monaco pull-monaco" ref={host} style={{ height: estimate }} />
       {now && fileDrafts.length > 0 && (
         <DraftZones
           editor={now}
