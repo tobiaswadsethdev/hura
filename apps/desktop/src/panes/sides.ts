@@ -29,6 +29,26 @@ const COMMON = {
   scrollBeyondLastLine: false,
 } as const;
 
+/// Monaco takes typing through a hidden element of its own, which it
+/// focuses on a press in its lines -- before it has moved it to where the
+/// press was, so it is still at the last place the cursor was, or the top
+/// of the file. Focused as it is, the browser scrolls the page to show it,
+/// and in a pull request, where an editor is as tall as its file, that took
+/// the page up to the top of the file under the pointer.
+///
+/// Which element depends on the webview. In WebKit (macOS) it is a
+/// textarea, and Monaco undoes the scroll it sees, though WebKit can scroll
+/// to the field again once it has laid the page out. In WebView2 (Windows),
+/// which is Chromium and has `EditContext`, it is a `div` with a textarea
+/// beside it for input methods, and Monaco does not undo anything. The
+/// editor keeps its own place, so the page is never to move for any of them.
+function stayPut(editor: monaco.editor.ICodeEditor) {
+  for (const field of editor.getDomNode()?.querySelectorAll<HTMLElement>("textarea, .native-edit-context") ?? []) {
+    const focus = HTMLElement.prototype.focus;
+    field.focus = (options?: FocusOptions) => focus.call(field, { ...options, preventScroll: true });
+  }
+}
+
 export type Shown = {
   /// The editor showing the file as it is now, to comment on; none when the
   /// file is gone.
@@ -62,6 +82,7 @@ export function showSides(
   if (added || removed) {
     const model = monaco.editor.createModel(added ? sides.modified : sides.original, language);
     const editor = monaco.editor.create(element, { ...COMMON, ...fonts(), ...diff, model });
+    stayPut(editor);
     editor.createDecorationsCollection([
       {
         range: model.getFullModelRange(),
@@ -99,6 +120,8 @@ export function showSides(
   const original = monaco.editor.createModel(sides.original, language);
   const modified = monaco.editor.createModel(sides.modified, language);
   editor.setModel({ original, modified });
+  stayPut(editor.getModifiedEditor());
+  stayPut(editor.getOriginalEditor());
   // A worker that never answers would leave the file waiting for good, so
   // after a while it is shown as it is.
   let diffed: monaco.IDisposable | undefined;

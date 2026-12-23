@@ -2848,6 +2848,12 @@ function shownFiles(
 /// scrolled by hand (`PIN`), however the files around it settle: near the
 /// end, the page is too short at first to bring it up there, and the file
 /// before it would be the anchor.
+///
+/// And while the button is down in a file's lines, the page does not move
+/// unless the wheel moves it: a press there is for a line or for words, and
+/// the page scrolling under the pointer turned a click into a selection of
+/// everything between where it was pressed and where the page left it (see
+/// `stayPut` in panes/sides.ts for what had scrolled it).
 function useKeptPlace(
   scroller: React.RefObject<HTMLDivElement | null>,
   list: React.RefObject<HTMLDivElement | null>,
@@ -2859,6 +2865,8 @@ function useKeptPlace(
     if (!scroll || !root) return;
     let anchor: { el: Element; top: number; at: number } | null = null;
     let pinned: Element | null = null;
+    // Where the page was when the button went down in a file's lines.
+    let pressed: number | null = null;
     const line = () => scroll.getBoundingClientRect().top + scroll.clientTop + barHeight(root);
     const mark = () => {
       anchor = null;
@@ -2889,6 +2897,18 @@ function useKeptPlace(
         const moved = anchor.el.getBoundingClientRect().top - anchor.top;
         if (Math.abs(moved) >= 1) scroll.scrollTop += moved;
       }
+      // Its own correction stands, under a press as well.
+      if (pressed !== null) pressed = scroll.scrollTop;
+      mark();
+    };
+    const press = (e: PointerEvent) => {
+      pressed = (e.target as Element).closest(".pull-monaco") ? scroll.scrollTop : null;
+    };
+    const release = () => {
+      pressed = null;
+    };
+    const scrolled = () => {
+      if (pressed !== null && Math.abs(scroll.scrollTop - pressed) >= 1) scroll.scrollTop = pressed;
       mark();
     };
     const sized = new ResizeObserver(hold);
@@ -2898,7 +2918,11 @@ function useKeptPlace(
       for (const c of changes) for (const n of c.addedNodes) if (n instanceof Element) sized.observe(n);
     });
     added.observe(root, { childList: true });
-    scroll.addEventListener("scroll", mark, { passive: true });
+    scroll.addEventListener("scroll", scrolled, { passive: true });
+    scroll.addEventListener("pointerdown", press, { capture: true, passive: true });
+    scroll.addEventListener("wheel", release, { passive: true });
+    window.addEventListener("pointerup", release, true);
+    window.addEventListener("pointercancel", release, true);
     const pin = (e: Event) => {
       pinned = e.target as Element;
     };
@@ -2912,7 +2936,11 @@ function useKeptPlace(
     return () => {
       sized.disconnect();
       added.disconnect();
-      scroll.removeEventListener("scroll", mark);
+      scroll.removeEventListener("scroll", scrolled);
+      scroll.removeEventListener("pointerdown", press, true);
+      scroll.removeEventListener("wheel", release);
+      window.removeEventListener("pointerup", release, true);
+      window.removeEventListener("pointercancel", release, true);
       root.removeEventListener(PIN, pin);
       for (const h of hands) scroll.removeEventListener(h, unpin);
     };
