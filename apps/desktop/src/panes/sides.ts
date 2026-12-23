@@ -29,19 +29,24 @@ const COMMON = {
   scrollBeyondLastLine: false,
 } as const;
 
-/// Monaco takes typing through a hidden textarea, which it focuses on a press
-/// in its lines -- before it has moved it to where the press was, so it is
-/// still at the last place the cursor was, or the top of the file. Focused
-/// as it is, WebKit scrolls the page to show it, and in a pull request,
-/// where an editor is as tall as its file, that took the page up to the top
-/// of the file under the pointer. Monaco undoes the scroll it sees, but
-/// WebKit can scroll to the focused field again once it has laid the page
-/// out. The editor keeps its own place, so the page is never to move for it.
+/// Monaco takes typing through a hidden element of its own, which it
+/// focuses on a press in its lines -- before it has moved it to where the
+/// press was, so it is still at the last place the cursor was, or the top
+/// of the file. Focused as it is, the browser scrolls the page to show it,
+/// and in a pull request, where an editor is as tall as its file, that took
+/// the page up to the top of the file under the pointer.
+///
+/// Which element depends on the webview. In WebKit (macOS) it is a
+/// textarea, and Monaco undoes the scroll it sees, though WebKit can scroll
+/// to the field again once it has laid the page out. In WebView2 (Windows),
+/// which is Chromium and has `EditContext`, it is a `div` with a textarea
+/// beside it for input methods, and Monaco does not undo anything. The
+/// editor keeps its own place, so the page is never to move for any of them.
 function stayPut(editor: monaco.editor.ICodeEditor) {
-  const field = editor.getDomNode()?.querySelector("textarea");
-  if (!field) return;
-  const focus = HTMLTextAreaElement.prototype.focus;
-  field.focus = (options?: FocusOptions) => focus.call(field, { ...options, preventScroll: true });
+  for (const field of editor.getDomNode()?.querySelectorAll<HTMLElement>("textarea, .native-edit-context") ?? []) {
+    const focus = HTMLElement.prototype.focus;
+    field.focus = (options?: FocusOptions) => focus.call(field, { ...options, preventScroll: true });
+  }
 }
 
 export type Shown = {
