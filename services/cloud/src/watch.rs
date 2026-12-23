@@ -91,15 +91,11 @@ async fn watch(state: &Shared, account: Uuid) -> Result<()> {
         eprintln!("watch {account}: jira webhooks: {e:?}");
     }
     let trackers = crate::trackers::stored(state, account).await?;
-    let answered = !trackers.is_empty();
-    let inbox = if trackers.is_empty() {
-        Inbox::default()
-    } else {
-        tokio::task::spawn_blocking(move || hura_core::tracker::inbox(&trackers, "hura"))
-            .await
-            .map_err(Error::internal)?
-    };
-    let failed = answered && inbox.read.is_empty() && inbox.pulls_read.is_empty();
+    let (inbox, asked) = crate::holds::inbox(state, account, trackers, "hura").await?;
+    // One that asked to be asked less often is held on its own, so it is not
+    // a reason to read the others less often too.
+    let failed =
+        asked && inbox.read.is_empty() && inbox.pulls_read.is_empty() && inbox.limited.is_empty();
     if failed {
         eprintln!(
             "watch {account}: no tracker answered: {}",
