@@ -1997,6 +1997,7 @@ fn catch_up(
             conv: conv.clone(),
             since,
             fetch_pictures: true,
+            deflate: false,
         };
         if sink.send(ClientFrame::Open { id, channel }) {
             let c = Conversation {

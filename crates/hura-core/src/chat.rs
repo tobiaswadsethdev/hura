@@ -348,6 +348,72 @@ pub enum ChatFrame {
     },
 }
 
+impl ChatFrame {
+    /// A replay without what no client draws; any other frame as it was.
+    ///
+    /// The transcript keeps the SDK's messages whole, and about half of a long
+    /// one is Claude Code's own bookkeeping: the signature on every piece of
+    /// thinking, the tokens each message took, a tool call's input a second
+    /// time, the tools and commands listed again at the start of every turn. A
+    /// client shows nothing until the last of a replay is in, so on a phone
+    /// behind a relay all of that is time spent looking at a spinner.
+    ///
+    /// Done by the server rather than the host, since a host goes on running
+    /// the version it was started with for as long as its session does. Named
+    /// by what goes rather than by what stays, so a field a client starts to
+    /// read is not lost here first.
+    pub fn slim(mut self) -> Self {
+        if let ChatFrame::Replay { entries, .. } = &mut self {
+            for entry in entries {
+                if let ChatEvent::Sdk { msg } = &mut entry.ev {
+                    slim_message(msg);
+                }
+            }
+        }
+        self
+    }
+}
+
+/// See [`ChatFrame::slim`].
+fn slim_message(msg: &mut serde_json::Value) {
+    let Some(msg) = msg.as_object_mut() else {
+        return;
+    };
+    let is = |key: &str, value: &str| msg.get(key).and_then(|v| v.as_str()) == Some(value);
+    if is("type", "assistant") || is("type", "user") {
+        for key in [
+            "tool_use_result",
+            "wire_tool_inputs",
+            "tool_result_meta",
+            "task_description",
+            "subagent_type",
+            "session_id",
+            "request_id",
+            "timestamp",
+        ] {
+            msg.remove(key);
+        }
+        let Some(message) = msg.get_mut("message").and_then(|m| m.as_object_mut()) else {
+            return;
+        };
+        message.remove("usage");
+        let blocks = message.get_mut("content").and_then(|c| c.as_array_mut());
+        for block in blocks.into_iter().flatten() {
+            if block["type"] == "thinking"
+                && let Some(block) = block.as_object_mut()
+            {
+                block.remove("signature");
+            }
+        }
+    } else if is("type", "system") && is("subtype", "init") {
+        msg.retain(|key, _| key == "type" || key == "subtype");
+    } else if is("type", "result") {
+        for key in ["usage", "modelUsage", "result"] {
+            msg.remove(key);
+        }
+    }
+}
+
 /// One thing that happened in a conversation, as the transcript keeps it.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1284,6 +1350,73 @@ mod tests {
         assert_eq!(state.activity, ChatActivity::Waiting);
         assert_eq!(state.pending[0].tool, "Bash");
         assert!(state.pending[0].can_remember);
+    }
+
+    /// What a replay loses on its way to a client is only what none draws:
+    /// what each of these still has is read by the desktop's `transcript.ts`
+    /// or the iPhone's `Chat.swift`.
+    #[test]
+    fn a_slim_replay_keeps_what_is_drawn() {
+        let sdk = |msg: serde_json::Value| ChatEntry {
+            seq: 1,
+            at: 1,
+            ev: ChatEvent::Sdk { msg },
+        };
+        let task = serde_json::json!({"type": "system", "subtype": "task_notification",
+            "task_id": "a", "subagent_type": "fork", "usage": {"total_tokens": 9}});
+        let frame = ChatFrame::Replay {
+            seq: 5,
+            entries: vec![
+                sdk(serde_json::json!({
+                    "type": "assistant", "uuid": "u", "parent_tool_use_id": "p", "session_id": "s",
+                    "request_id": "r", "timestamp": "t", "wire_tool_inputs": {"a": "{}"},
+                    "message": {"role": "assistant", "usage": {"input_tokens": 1}, "content": [
+                        {"type": "thinking", "thinking": "hm", "signature": "long"},
+                        {"type": "tool_use", "id": "a", "name": "Sign", "input": {"signature": "mine"}},
+                    ]},
+                })),
+                sdk(serde_json::json!({
+                    "type": "user", "parent_tool_use_id": null, "tool_result_meta": {}, "tool_use_result": "x",
+                    "message": {"role": "user", "content": "text"},
+                })),
+                sdk(serde_json::json!({"type": "system", "subtype": "init", "tools": ["Bash"]})),
+                sdk(
+                    serde_json::json!({"type": "result", "subtype": "success", "is_error": false,
+                    "duration_ms": 5, "result": "said already", "usage": {}, "modelUsage": {}}),
+                ),
+                sdk(task.clone()),
+            ],
+        };
+        let ChatFrame::Replay { seq, entries } = frame.slim() else {
+            panic!("not a replay");
+        };
+        let left: Vec<_> = entries
+            .into_iter()
+            .map(|e| match e.ev {
+                ChatEvent::Sdk { msg } => msg,
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(seq, 5);
+        assert_eq!(
+            left,
+            [
+                serde_json::json!({
+                    "type": "assistant", "uuid": "u", "parent_tool_use_id": "p",
+                    "message": {"role": "assistant", "content": [
+                        {"type": "thinking", "thinking": "hm"},
+                        {"type": "tool_use", "id": "a", "name": "Sign", "input": {"signature": "mine"}},
+                    ]},
+                }),
+                serde_json::json!({
+                    "type": "user", "parent_tool_use_id": null,
+                    "message": {"role": "user", "content": "text"},
+                }),
+                serde_json::json!({"type": "system", "subtype": "init"}),
+                serde_json::json!({"type": "result", "subtype": "success", "is_error": false, "duration_ms": 5}),
+                task,
+            ]
+        );
     }
 
     /// A held picture's marker, and the answer to asking for it, as the host

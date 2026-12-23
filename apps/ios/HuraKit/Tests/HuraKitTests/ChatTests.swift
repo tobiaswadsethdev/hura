@@ -200,14 +200,18 @@ struct SlashCommandTests {
 /// A websocket that plays a script: what the server says, and when it hangs up.
 @MainActor
 final class ScriptedSocket: WebSocketTransport {
-    var incoming: [String] = []
+    var incoming: [WSMessage] = []
     var sent: [JSONValue] = []
     /// Throw once the script runs out, as a dropped connection does.
     var dropWhenDone = true
     private var waiters: [CheckedContinuation<Void, Never>] = []
 
     func say(_ frames: String...) {
-        incoming += frames
+        say(messages: frames.map { .text(Data($0.utf8)) })
+    }
+
+    func say(messages: [WSMessage]) {
+        incoming += messages
         let w = waiters
         waiters = []
         w.forEach { $0.resume() }
@@ -222,7 +226,7 @@ final class ScriptedSocket: WebSocketTransport {
             if dropWhenDone { throw TransportError.closed(1006) }
             await withCheckedContinuation { waiters.append($0) }
         }
-        return .text(Data(incoming.removeFirst().utf8))
+        return incoming.removeFirst()
     }
 
     func sendPing() async throws {}
@@ -255,6 +259,33 @@ struct ChatTests {
 
         socket.say(#"{"is":"chat","id":1,"frame":{"t":"state","state":{"activity":"idle"}}}"#)
         try await until { chat.loaded }
+    }
+
+    /// A large frame comes deflated, as a binary message, to a client that
+    /// said it takes one; and frames keep their order whichever way they came.
+    @Test func readsADeflatedReplay() async throws {
+        let words = String(repeating: "a long conversation ", count: 4000)
+        // One entry saying them, deflated by zlib rather than by Foundation: it
+        // is Rust's deflate this has to read.
+        let small = try #require(Data(base64Encoded: """
+            7cwxTsNAFEXRrVi/dhFabwVRjJIBRiS2sScRyPLeGVNkFac9V+9tUdYY4vyZavRRLjG89PG+pFuOYYva0pLna/ptcc3f/zWPdSm5\
+            rV63p7X1cGrpcay+yth+Yl6m23y81vxzHKXuOo0f3XkaH3lZUy3T2DHGGGOMMcYYY4wxxhhjjDHGGGOMMcYYY4wxxhhjjDHGGGOM\
+            McYYY4wxxhhjjDHGGGOMMcYYY4wxxhhjjDHGGGOMMcYYY4wxxhhjjDHGGGOMMcYYY4wxxhhjjDHGGGOMMcYYY4wxxhhjjDHGGGOM\
+            McYYY4wxxhhjjDHGGGOMMcYYY4wxxhhjjDHGGGOMMcYYY4wxxhhjjDHGGGOMMcYYY4wxxhhjjDHGGGOMMcYYY4wxxhhjjDHGGGOM\
+            McYYY4wxxhhj0cf9Xi4xRIp9f9v3Pw==
+            """))
+        let socket = ScriptedSocket()
+        socket.dropWhenDone = false
+        socket.say(messages: [.text(Data(#"{"is":"opened","id":1}"#.utf8)), .binary(small),
+                              .binary(Data("not deflated".utf8)), .text(Data(Self.entry(2, words).utf8))])
+        socket.say(Self.entry(3, "three"), #"{"is":"chat","id":1,"frame":{"t":"state","state":{"activity":"idle"}}}"#)
+        let chat = Chat(record: Self.record, session: "fix-tests", transport: { _ in socket })
+        chat.start()
+        defer { chat.stop() }
+        try await until { chat.loaded }
+        #expect(socket.sent.first?["channel"]?["deflate"] == .bool(true))
+        #expect(chat.entries.map(\.seq) == [1, 2, 3])
+        #expect(chat.entries.first?.blocks?.last?.text == words)
     }
 
     @Test func replaysThenFollowsAndResumesWhereItLeftOff() async throws {

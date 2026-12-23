@@ -39,6 +39,9 @@ sha2 = "0.11"
 subtle = "2"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 base64 = "0.22"
+# A long chat's replay, for a client that takes it deflated (`stream.rs`). The
+# Rust backend, so nothing here needs a C compiler or a system zlib.
+flate2 = "1"
 ring = "0.17"
 qrcode = { version = "0.14.1", default-features = false }
 # `hurad new --at 02:00`: a time of day is this machine's local time.
