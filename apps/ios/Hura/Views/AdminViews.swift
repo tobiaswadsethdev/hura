@@ -705,13 +705,16 @@ private struct ServerUpdateSection: View {
             }
         }
         .task { await check() }
-        .confirmationDialog(confirming.map { title(for: $0) } ?? "",
-                            isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
-                            titleVisibility: .visible) {
-            if let version = confirming {
-                Button(version == running ? "Restart" : "Update & Restart") {
-                    Task { await go(to: version) }
-                }
+    }
+
+    /// Asks before restarting as `version`, on the button that asked, so the
+    /// dialog opens over it rather than at the top of the screen.
+    private func confirmsRestart(_ button: some View, as version: String) -> some View {
+        button.confirmationDialog(title(for: version),
+                                  isPresented: Binding(get: { confirming == version }, set: { if !$0 { confirming = nil } }),
+                                  titleVisibility: .visible) {
+            Button(version == running ? "Restart" : "Update & Restart") {
+                Task { await go(to: version) }
             }
         }
     }
@@ -744,15 +747,14 @@ private struct ServerUpdateSection: View {
         case let .shown(u):
             if let next = u.staged ?? (u.newer ? u.latest : nil) {
                 LabeledContent(u.staged != nil ? "Downloaded" : "Available", value: next)
-                Button("Update & Restart") { confirming = next }
-                    .fontWeight(.semibold)
+                confirmsRestart(Button("Update & Restart") { confirming = next }.fontWeight(.semibold), as: next)
             } else if let error = u.error {
                 Text(error).foregroundStyle(.dim).font(.callout)
                 Button("Check Again") { Task { await check() } }
             } else {
                 LabeledContent("Up to date", value: u.running)
             }
-            Button("Restart Server") { confirming = u.running }
+            confirmsRestart(Button("Restart Server") { confirming = u.running }, as: u.running)
         }
     }
 

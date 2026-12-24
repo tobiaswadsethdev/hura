@@ -52,16 +52,6 @@ struct GitPane: View {
         }
         .refreshable { await load() }
         .task { await load() }
-        .confirmationDialog("Throw away your changes?", isPresented: .constant(discarding != nil),
-                            titleVisibility: .visible, presenting: discarding) { path in
-            Button("Discard Changes", role: .destructive) {
-                discarding = nil
-                run("discard", [.discard(path)])
-            }
-            Button("Cancel", role: .cancel) { discarding = nil }
-        } message: { path in
-            Text("\(path) goes back to what it was, and the agent may be part-way through writing it.")
-        }
         .failure($failed)
     }
 
@@ -155,6 +145,19 @@ struct GitPane: View {
                                 discarding = f.path
                             }
                         }
+                    }
+                    // On the row, not the list, so it opens over the file it
+                    // is about.
+                    .confirmationDialog("Throw away your changes?", isPresented: Binding(
+                        get: { against == .worktree && discarding == f.path },
+                        set: { if !$0 { discarding = nil } }
+                    ), titleVisibility: .visible) {
+                        Button("Discard Changes", role: .destructive) {
+                            discarding = nil
+                            run("discard", [.discard(f.path)])
+                        }
+                    } message: {
+                        Text("\(f.path) goes back to what it was, and the agent may be part-way through writing it.")
                     }
                 }
             } header: {

@@ -96,7 +96,8 @@ func barePath(_ path: String) -> String {
 }
 
 extension View {
-    /// The sheets for replying, rewriting and deleting, and what went wrong.
+    /// The sheets for replying and rewriting, and what went wrong. Deleting
+    /// asks on the comment itself (`PullEntryRow`), so the dialog opens over it.
     func pullWriting(_ writing: PullWriting, store: PullStore) -> some View {
         modifier(PullWritingSheets(writing: writing, store: store))
     }
@@ -133,18 +134,6 @@ private struct PullWritingSheets: ViewModifier {
                         try await TrackerCore.pullEditComment($0, repo: $1.repo, id: $1.id, comment: id, body: text)
                     }
                 }
-            }
-            .confirmationDialog("Delete your comment?", isPresented: Binding(get: { writing.deleting != nil },
-                                                                             set: { if !$0 { writing.deleting = nil } }),
-                                titleVisibility: .visible, presenting: writing.deleting) { c in
-                Button("Delete", role: .destructive) {
-                    guard let id = c.id else { return }
-                    writing.run(store, id) {
-                        try await TrackerCore.pullDeleteComment($0, repo: $1.repo, id: $1.id, comment: id)
-                    }
-                }
-            } message: { _ in
-                Text("It goes from the forge, for everybody. There is no undo.")
             }
             .failure($writing.failed)
     }
@@ -320,29 +309,6 @@ struct PullView: View {
                 }
             }
         }
-        .confirmationDialog(detail.map { "\(MergeWords(kind: $0.kind).cancel)?" } ?? "", isPresented: $cancelling,
-                            titleVisibility: .visible) {
-            Button(detail.map { MergeWords(kind: $0.kind).cancel } ?? "Cancel", role: .destructive) {
-                change("merge") {
-                    try await TrackerCore.pullAutoMerge($0, repo: pull.repo, id: pull.id, how: nil, deleteBranch: false)
-                }
-            }
-        } message: {
-            Text("It stays open, and merges only when someone merges it.")
-        }
-        .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
-                            titleVisibility: .visible, presenting: confirming) { how in
-            if let m = detail?.merging {
-                Button(detail.map { MergeWords(kind: $0.kind).method(how) } ?? "Merge") {
-                    merge(.now, how: how, deleteBranch: m.deletesBranch ?? true, m)
-                }
-            }
-        } message: { _ in
-            if let m = detail?.merging {
-                Text([m.deletesBranch == false ? "The branch is kept." : "The branch is deleted after merging.", m.stackSaid]
-                    .compactMap { $0 }.joined(separator: " "))
-            }
-        }
         .sheet(isPresented: $voting) {
             if let d = detail {
                 VoteSheet(offers: d.offers, mine: d.myVote) { verdict, body in
@@ -354,11 +320,6 @@ struct PullView: View {
         .alert(told ?? "", isPresented: Binding(get: { told != nil }, set: { if !$0 { told = nil } })) {
             Button("OK") {}
         }
-    }
-
-    private var confirmTitle: String {
-        guard let d = detail else { return "" }
-        return "\(MergeWords(kind: d.kind).now) into \(d.base)?"
     }
 
     // MARK: What it is
@@ -640,6 +601,18 @@ struct PullView: View {
                     Text(words.method(first)).frame(maxWidth: .infinity)
                 }
                 .prominentButton()
+                // On the button, so it opens over it rather than at the top
+                // of the screen.
+                .confirmationDialog("\(words.now) into \(d.base)?",
+                                    isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+                                    titleVisibility: .visible, presenting: confirming) { how in
+                    Button(words.method(how)) {
+                        merge(.now, how: how, deleteBranch: m.deletesBranch ?? true, m)
+                    }
+                } message: { _ in
+                    Text([m.deletesBranch == false ? "The branch is kept." : "The branch is deleted after merging.", m.stackSaid]
+                        .compactMap { $0 }.joined(separator: " "))
+                }
                 Button { merging = .now } label: {
                     Image(systemName: "gearshape")
                 }
@@ -653,6 +626,15 @@ struct PullView: View {
                 Button(words.cancel, systemImage: "xmark.circle", role: .destructive) { cancelling = true }
                     .padding(.leading, 34)
                     .disabled(busy != nil)
+                    .confirmationDialog("\(words.cancel)?", isPresented: $cancelling, titleVisibility: .visible) {
+                        Button(words.cancel, role: .destructive) {
+                            change("merge") {
+                                try await TrackerCore.pullAutoMerge($0, repo: pull.repo, id: pull.id, how: nil, deleteBranch: false)
+                            }
+                        }
+                    } message: {
+                        Text("It stays open, and merges only when someone merges it.")
+                    }
             } else if m.canAuto {
                 Button(words.auto, glyph: .autoMerge) { merging = .auto }
                     .padding(.leading, 34)
@@ -1003,6 +985,20 @@ struct PullEntryRow: View {
             if c.deletable, c.id != nil {
                 Button("Delete", systemImage: "trash", role: .destructive) { writing.deleting = c }.disabled(busy)
             }
+        }
+        // On the comment, not the screen, so it opens over the one it is about.
+        .confirmationDialog("Delete your comment?", isPresented: Binding(
+            get: { c.id != nil && writing.deleting?.id == c.id },
+            set: { if !$0 { writing.deleting = nil } }
+        ), titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                guard let id = c.id else { return }
+                writing.run(store, id) {
+                    try await TrackerCore.pullDeleteComment($0, repo: $1.repo, id: $1.id, comment: id)
+                }
+            }
+        } message: {
+            Text("It goes from the forge, for everybody. There is no undo.")
         }
     }
 
