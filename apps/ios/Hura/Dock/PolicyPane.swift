@@ -11,8 +11,10 @@ struct PolicyPane: View {
     @State private var error: String?
     @State private var failed: String?
     @State private var busy: String?
+    /// The host whose row asked, rather than its endpoint, which two rows
+    /// can share.
     @State private var blocking: String?
-    @State private var removing: (rule: PolicyRule, others: [String])?
+    @State private var removing: (rule: PolicyRule, host: String, others: [String])?
 
     var body: some View {
         Loaded(value: view, error: error, canvas: false) { view in
@@ -52,26 +54,6 @@ struct PolicyPane: View {
         }
         .refreshable { await load() }
         .task { await load() }
-        .confirmationDialog("Block \(blocking ?? "")?", isPresented: .constant(blocking != nil), titleVisibility: .visible,
-                            presenting: blocking) { endpoint in
-            Button("Block", role: .destructive) {
-                blocking = nil
-                change(endpoint) { try await server.api.block(name, endpoint: endpoint, everywhere: false) }
-            }
-            Button("Cancel", role: .cancel) { blocking = nil }
-        } message: { endpoint in
-            Text("\(endpoint) is denied to everything in this sandbox, whatever opens it, and anything that depends on it stops working.")
-        }
-        .confirmationDialog("Remove this rule?", isPresented: .constant(removing != nil), titleVisibility: .visible,
-                            presenting: removing) { r in
-            Button("Remove", role: .destructive) {
-                removing = nil
-                change(r.rule.id) { try await server.api.removeRule(name, id: r.rule.id) }
-            }
-            Button("Cancel", role: .cancel) { removing = nil }
-        } message: { r in
-            Text("It also names \(r.others.joined(separator: ", ")), which lose it too.")
-        }
         .failure($failed)
     }
 
@@ -84,7 +66,7 @@ struct PolicyPane: View {
         // as right-clicking does on the desktop.
         Menu {
             if !readOnly, !denied {
-                Button("Block…", glyph: .block, role: .destructive) { blocking = endpoint }
+                Button("Block…", glyph: .block, role: .destructive) { blocking = host }
             }
             if !readOnly {
                 ForEach(rules) { r in
@@ -119,8 +101,32 @@ struct PolicyPane: View {
                 Button("Remove", systemImage: "trash", role: .destructive) { remove(r, host: host) }
             }
             if !readOnly, !denied {
-                Button("Block", systemImage: "nosign") { blocking = endpoint }.tint(Color.bad)
+                Button("Block", systemImage: "nosign") { blocking = host }.tint(Color.bad)
             }
+        }
+        // On the host's row, not the list, so they open over the host they
+        // are about.
+        .confirmationDialog("Block \(endpoint)?", isPresented: Binding(
+            get: { !readOnly && blocking == host },
+            set: { if !$0 { blocking = nil } }
+        ), titleVisibility: .visible) {
+            Button("Block", role: .destructive) {
+                blocking = nil
+                change(endpoint) { try await server.api.block(name, endpoint: endpoint, everywhere: false) }
+            }
+        } message: {
+            Text("\(endpoint) is denied to everything in this sandbox, whatever opens it, and anything that depends on it stops working.")
+        }
+        .confirmationDialog("Remove this rule?", isPresented: Binding(
+            get: { !readOnly && removing?.host == host },
+            set: { if !$0 { removing = nil } }
+        ), titleVisibility: .visible, presenting: removing) { r in
+            Button("Remove", role: .destructive) {
+                removing = nil
+                change(r.rule.id) { try await server.api.removeRule(name, id: r.rule.id) }
+            }
+        } message: { r in
+            Text("It also names \(r.others.joined(separator: ", ")), which lose it too.")
         }
     }
 
@@ -196,7 +202,7 @@ struct PolicyPane: View {
         if others.isEmpty {
             change(rule.id) { try await server.api.removeRule(name, id: rule.id) }
         } else {
-            removing = (rule, others)
+            removing = (rule, host, others)
         }
     }
 

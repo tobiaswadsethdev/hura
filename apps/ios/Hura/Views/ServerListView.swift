@@ -18,10 +18,29 @@ struct ServerListView: View {
                         // Behind the row, so the list draws no chevron, as
                         // a server's own list has it.
                         .background { NavigationLink(value: Route.server(s.id)) { EmptyView() }.opacity(0) }
-                        // Asks first, in the dialog on the list.
+                        // Asks first, in the dialog on the row below.
                         .cardSwipe(trailing: [
                             CardAction(label: "Remove", systemImage: "trash", tint: .bad) { removing = s },
                         ])
+                        // On the row, not the list, so it opens over the
+                        // server it is about.
+                        .confirmationDialog("Remove \(s.record.name)?", isPresented: Binding(
+                            get: { removing?.id == s.id },
+                            set: { if !$0 { removing = nil } }
+                        ), titleVisibility: .visible) {
+                            Button("Remove", role: .destructive) {
+                                removing = nil
+                                Task {
+                                    do {
+                                        try await model.remove(s)
+                                    } catch {
+                                        self.error = error.userMessage
+                                    }
+                                }
+                            }
+                        } message: {
+                            Text("The token is deleted from this phone's Keychain. To stop the server accepting it, run `hurad revoke` there.")
+                        }
                         .canvasRow(.row)
                 }
             }
@@ -89,22 +108,6 @@ struct ServerListView: View {
             }
             .onChange(of: pairing) { _, open in
                 if !open { pendingPairURL = nil }
-            }
-            .confirmationDialog("Remove \(removing?.record.name ?? "")?", isPresented: .constant(removing != nil),
-                                titleVisibility: .visible, presenting: removing) { s in
-                Button("Remove", role: .destructive) {
-                    removing = nil
-                    Task {
-                        do {
-                            try await model.remove(s)
-                        } catch {
-                            self.error = error.userMessage
-                        }
-                    }
-                }
-                Button("Cancel", role: .cancel) { removing = nil }
-            } message: { _ in
-                Text("The token is deleted from this phone's Keychain. To stop the server accepting it, run `hurad revoke` there.")
             }
             .alert("Couldn't remove it", isPresented: .constant(error != nil)) {
                 Button("OK") { error = nil }

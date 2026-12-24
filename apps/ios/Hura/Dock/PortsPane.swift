@@ -91,6 +91,19 @@ struct PortsPane: View {
                                     Button("Stop", systemImage: "stop.circle") { killingProcess = p }.tint(Color.bad)
                                 }
                             }
+                            // On the row, not the list, so it opens over the
+                            // process it is about.
+                            .confirmationDialog("Stop \(short(p.command))?", isPresented: Binding(
+                                get: { killingProcess?.id == p.id },
+                                set: { if !$0 { killingProcess = nil } }
+                            ), titleVisibility: .visible) {
+                                Button("Stop It", role: .destructive) {
+                                    killingProcess = nil
+                                    act(-p.pid) { try await server.api.killProcess(name, pid: p.pid) }
+                                }
+                            } message: {
+                                Text("\(p.command) (pid \(p.pid)) is sent TERM, then KILL if it's still there two seconds later.")
+                            }
                         }
                     }
                 }
@@ -111,26 +124,6 @@ struct PortsPane: View {
         .refreshable { await load() }
         .sheet(item: $browsing) { url in
             SafariView(url: url).ignoresSafeArea()
-        }
-        .confirmationDialog("Stop the process on \(killing?.port ?? 0)?", isPresented: .constant(killing != nil),
-                            titleVisibility: .visible, presenting: killing) { row in
-            Button("Stop It", role: .destructive) {
-                killing = nil
-                act(row.port) { try await server.api.killPort(name, port: row.port) }
-            }
-            Button("Cancel", role: .cancel) { killing = nil }
-        } message: { row in
-            Text("\(row.owner?.command ?? "The process") is sent TERM, then KILL if it's still there two seconds later.\(row.owner?.certain == false ? " It was picked because its command line names \(row.port)." : "") If the agent started it, the agent will see it exit.")
-        }
-        .confirmationDialog("Stop \(killingProcess.map { short($0.command) } ?? "")?", isPresented: .constant(killingProcess != nil),
-                            titleVisibility: .visible, presenting: killingProcess) { p in
-            Button("Stop It", role: .destructive) {
-                killingProcess = nil
-                act(-p.pid) { try await server.api.killProcess(name, pid: p.pid) }
-            }
-            Button("Cancel", role: .cancel) { killingProcess = nil }
-        } message: { p in
-            Text("\(p.command) (pid \(p.pid)) is sent TERM, then KILL if it's still there two seconds later.")
         }
         .failure($failed)
     }
@@ -184,6 +177,18 @@ struct PortsPane: View {
         .swipeActions {
             if live { Button("Stop", systemImage: "stop.circle") { stopPreview(row.port) }.tint(Color.warn) }
             if row.owner != nil { Button("Kill", systemImage: "xmark.octagon") { killing = row }.tint(Color.bad) }
+        }
+        // On the row, not the list, so it opens over the port it is about.
+        .confirmationDialog("Stop the process on \(row.port)?", isPresented: Binding(
+            get: { killing?.id == row.id },
+            set: { if !$0 { killing = nil } }
+        ), titleVisibility: .visible) {
+            Button("Stop It", role: .destructive) {
+                killing = nil
+                act(row.port) { try await server.api.killPort(name, port: row.port) }
+            }
+        } message: {
+            Text("\(row.owner?.command ?? "The process") is sent TERM, then KILL if it's still there two seconds later.\(row.owner?.certain == false ? " It was picked because its command line names \(row.port)." : "") If the agent started it, the agent will see it exit.")
         }
     }
 

@@ -246,16 +246,6 @@ struct ServerView: View {
                 model.pendingRoute = [.server(on.id), .session(serverID: on.id, name: name)]
             }
         }
-        .confirmationDialog("Forget \(forgetting?.name ?? "")?", isPresented: .constant(forgetting != nil),
-                            titleVisibility: .visible, presenting: forgetting) { p in
-            Button("Forget Project", role: .destructive) {
-                forgetting = nil
-                act { try await server.forgetProject(p.name) }
-            }
-            Button("Cancel", role: .cancel) { forgetting = nil }
-        } message: { _ in
-            Text("Its worktrees keep running. The checkout on the server isn't touched.")
-        }
         .alert("Couldn't do that", isPresented: .constant(error != nil)) {
             Button("OK") { error = nil }
         } message: {
@@ -382,6 +372,19 @@ struct ServerView: View {
                           defaults: { show(.defaults(project: project.name)) },
                           forget: { forgetting = project })
                 .canvasRow(.folder)
+                // On its header, not the list, so it opens over the project
+                // it is about.
+                .confirmationDialog("Forget \(project.name)?", isPresented: Binding(
+                    get: { forgetting?.name == project.name },
+                    set: { if !$0 { forgetting = nil } }
+                ), titleVisibility: .visible) {
+                    Button("Forget Project", role: .destructive) {
+                        forgetting = nil
+                        act { try await server.forgetProject(project.name) }
+                    }
+                } message: {
+                    Text("Its worktrees keep running. The checkout on the server isn't touched.")
+                }
             if open {
                 // The project's groups first, as a folder's folders are, then
                 // the worktrees in none.

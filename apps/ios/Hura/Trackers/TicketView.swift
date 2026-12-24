@@ -70,14 +70,6 @@ struct TicketView: View {
                 change("comment:\(c.id)") { try await TrackerCore.editComment($0, key: task.key, id: c.id, markdown: text) }
             }
         }
-        .confirmationDialog("Delete your comment?", isPresented: .constant(deleting != nil), titleVisibility: .visible,
-                            presenting: deleting) { c in
-            Button("Delete", role: .destructive) {
-                deleting = nil
-                change("comment:\(c.id)") { try await TrackerCore.deleteComment($0, key: task.key, id: c.id) }
-            }
-            Button("Cancel", role: .cancel) { deleting = nil }
-        }
         .failure($failed)
     }
 
@@ -150,6 +142,17 @@ struct TicketView: View {
                         if c.author?.me == true {
                             Button("Edit", systemImage: "pencil") { rewriting = c }
                             Button("Delete", systemImage: "trash", role: .destructive) { deleting = c }
+                        }
+                    }
+                    // On the comment, not the screen, so it opens over the
+                    // one it is about.
+                    .confirmationDialog("Delete your comment?", isPresented: Binding(
+                        get: { deleting?.id == c.id },
+                        set: { if !$0 { deleting = nil } }
+                    ), titleVisibility: .visible) {
+                        Button("Delete", role: .destructive) {
+                            deleting = nil
+                            change("comment:\(c.id)") { try await TrackerCore.deleteComment($0, key: task.key, id: c.id) }
                         }
                     }
                 }
