@@ -2046,6 +2046,22 @@ const sidesSeen = new Remembered<FileDiff>(200);
 /// between, the same one for a single commit.
 type Span = { from: string; to: string };
 const sameSpan = (a: Span | null, b: Span | null) => a?.from === b?.from && a?.to === b?.to;
+/// The commits pushed since your last review, as GitHub's picker offers
+/// them: `span` the run from the one after the commit you reviewed at to the
+/// newest, null when nothing has come since. No offer at all where you have
+/// not reviewed it, or the commit you reviewed at is no longer on the branch.
+type SinceReview = { at: string; span: Span | null; count: number };
+function sinceReview(commits: PullCommit[] | null, reviewed: string | null | undefined): SinceReview | null {
+  if (!commits || !reviewed) return null;
+  const at = commits.findIndex((c) => c.sha === reviewed);
+  if (at < 0) return null;
+  const after = commits.slice(at + 1);
+  return {
+    at: reviewed,
+    span: after.length ? { from: after[0]!.sha, to: after[after.length - 1]!.sha } : null,
+    count: after.length,
+  };
+}
 /// What each run of commits changes, which never changes either.
 const commitFilesSeen = new Remembered<PullFiles>(50);
 const commitFilesKey = (pull: Pick<Pull, "tracker" | "repo">, span: Span) =>
@@ -2276,7 +2292,7 @@ function Files({
           >
             <SidebarToggle aria-hidden />
           </button>
-          <CommitPicker commits={commits} chosen={span} onChoose={choose} />
+          <CommitPicker commits={commits} chosen={span} since={sinceReview(commits, detail?.reviewed)} onChoose={choose} />
           {single && commits && (
             <span className="pull-commit-steps">
               <button
@@ -2347,15 +2363,18 @@ function Files({
 
 /// GitHub's commit picker over a pull request's files: all of its commits,
 /// one of them, or a run of them, oldest first as the Commits tab lists
-/// them. A click picks one; a shift-click picks every commit from the one
-/// picked before to this one.
+/// them, or those since your last review. A click picks one; a shift-click
+/// picks every commit from the one picked before to this one.
 function CommitPicker({
   commits,
   chosen,
+  since,
   onChoose,
 }: {
   commits: PullCommit[] | null;
   chosen: Span | null;
+  /// What has come since your last review; null where there is no offer.
+  since: SinceReview | null;
   onChoose: (span: Span | null) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -2420,13 +2439,14 @@ function CommitPicker({
     }
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     e.preventDefault();
-    const rows = [...(list.current?.querySelectorAll<HTMLElement>(".commit-pick") ?? [])];
+    const rows = [...(list.current?.querySelectorAll<HTMLElement>(".commit-pick:not(:disabled)") ?? [])];
     const at = rows.indexOf(document.activeElement as HTMLElement);
     const next = e.key === "ArrowDown" ? Math.min(rows.length - 1, at + 1) : Math.max(0, at - 1);
     rows[next]?.focus();
   };
 
   const count = first >= 0 && last >= 0 ? last - first + 1 : null;
+  const sinceChosen = since?.span != null && sameSpan(chosen, since.span);
   return (
     <span className="popover-anchor" ref={anchor}>
       <button
@@ -2440,6 +2460,8 @@ function CommitPicker({
         <Commit aria-hidden />
         {chosen === null ? (
           "All Commits"
+        ) : sinceChosen ? (
+          <span className="commit-picker-title">Since Your Last Review</span>
         ) : single ? (
           <>
             <span className="commit-picker-title">{one?.title ?? "Commit"}</span>
@@ -2471,6 +2493,26 @@ function CommitPicker({
               </span>
             </span>
           </button>
+          {since && (
+            <button
+              role="menuitemradio"
+              aria-checked={sinceChosen}
+              className="commit-pick"
+              disabled={!since.span}
+              onClick={() => since.span && pick(since.span)}
+            >
+              <span className="commit-pick-mark">{sinceChosen && <Chosen aria-hidden />}</span>
+              <span className="commit-pick-words">
+                <strong>Changes Since Your Last Review</strong>
+                <span className="hint">
+                  {since.span
+                    ? `${since.count} ${since.count === 1 ? "commit" : "commits"} since you reviewed it at`
+                    : "Nothing new since you reviewed it at"}
+                  <code>{since.at.slice(0, 7)}</code>
+                </span>
+              </span>
+            </button>
+          )}
           <div className="commit-pick-sep" role="separator" />
           <div className="commit-pick-list">
             {commits.map((c, i) => (

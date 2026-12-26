@@ -481,7 +481,7 @@ function TicketRow({
 
   return (
     <li
-      className={`inbox-row${on ? " on" : ""}${depth > 0 ? " stacked" : ""}`}
+      className={`inbox-row${on ? " on" : ""}${depth > 0 ? " stacked" : ""}${depth > 3 ? " deep" : ""}`}
       style={depth > 0 ? ({ "--depth": Math.min(depth, 3) } as React.CSSProperties) : undefined}
       tabIndex={0}
       aria-current={on ? "true" : undefined}
@@ -638,7 +638,7 @@ function PullRow({
 
   return (
     <li
-      className={`inbox-row pull${on ? " on" : ""}${depth > 0 ? " stacked" : ""}`}
+      className={`inbox-row pull${on ? " on" : ""}${depth > 0 ? " stacked" : ""}${depth > 3 ? " deep" : ""}`}
       style={depth > 0 ? ({ "--depth": Math.min(depth, 3) } as React.CSSProperties) : undefined}
       tabIndex={0}
       aria-current={on ? "true" : undefined}

@@ -674,6 +674,7 @@ mod tests {
             older: 0,
             offers: Vec::new(),
             my_vote: None,
+            reviewed: None,
             mine: true,
             merging: None,
             warnings: Vec::new(),

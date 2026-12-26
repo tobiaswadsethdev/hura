@@ -1180,6 +1180,18 @@ main[data-inbox] > :not(.inbox) { --window-controls: 0px; }
   border-bottom-left-radius: 6px;
   pointer-events: none;
 }
+/* Past the third step a row is set in no further, so the one it is on is
+   straight above it: the line runs straight down from that one's picture to
+   its own, and a long stack goes on as one line. */
+.inbox-row.stacked.deep::before {
+  left: 23px;
+  top: -22px;
+  width: 0;
+  height: 34px;
+  border-bottom: none;
+  border-radius: 0;
+  transform: translateX(-50%);
+}
 
 /* The lead: a pull request's author with the forge's mark on their picture,
    or a ticket's mark ringed in the colour of where it stands. */
@@ -6084,7 +6096,9 @@ html.broken-font-metrics .pull-tree-row { line-height: normal; }
   text-align: left;
   cursor: pointer;
 }
-.commit-pick:hover, .commit-pick:focus-visible { background: rgb(var(--fg) / 0.08); outline: none; }
+.commit-pick:not(:disabled):hover, .commit-pick:focus-visible { background: rgb(var(--fg) / 0.08); outline: none; }
+.commit-pick:disabled { cursor: default; }
+.commit-pick:disabled strong { color: var(--dim); }
 .commit-pick-mark { flex: none; width: 16px; display: inline-flex; justify-content: center; color: var(--text); }
 .commit-pick-mark .lucide { width: 14px; height: 14px; }
 .commit-pick-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }

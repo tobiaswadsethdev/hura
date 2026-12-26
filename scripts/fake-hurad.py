@@ -1324,7 +1324,7 @@ def pull_detail(n):
                              {"id": "t2", "path": "src/cart.ts", "line": 42, "resolved": True, "outdated": False, "verdict": None,
                               "author": sam, "at": iso(4), "can_reply": True,
                               "resolve": "PRRT_2", "comments": [{"id": "c3", "author": sam, "body": "Nit: `Math.round` here, not `toFixed`.", "created": iso(4)}]}],
-            "older": 0, "offers": [] if mine else ["approved", "changes-requested", "commented"], "my_vote": None, "mine": mine,
+            "older": 0, "offers": [] if mine else ["approved", "changes-requested", "commented"], "my_vote": None, "reviewed": None if mine else "1" * 40, "mine": mine,
             "merging": {"methods": ["squash", "merge"], "auto": None, "can_auto": True, "deletes_branch": True, "head": "4f1c2ab9"},
             "warnings": []}
 pull_files = {"repo": "acme/storefront", "base": "main", "head": "4f1c2ab9", "truncated": False,

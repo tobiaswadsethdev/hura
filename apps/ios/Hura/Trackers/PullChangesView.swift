@@ -6,7 +6,8 @@ import SwiftUI
 /// its diff is read, and folds the file shut when tapped. A tap on a line
 /// starts a thread there, as on a file's own screen; the threads and the
 /// review's drafts are under the lines they are on. The review is finished
-/// from the button over the diffs.
+/// from the button over the diffs. A file marked as viewed is folded and
+/// counted, as on the desktop: see `PullViewed`.
 ///
 /// Narrowed to one commit, as GitHub's commit picker does, it shows what
 /// that commit changes; threads, drafts and commenting on a line are the
@@ -23,6 +24,8 @@ struct PullChangesView: View {
     @State private var error: String?
     /// The files folded shut, by path.
     @State private var collapsed: Set<String> = []
+    /// The files marked as viewed, by path, once the branch's head is known.
+    @State private var viewed: Set<String> = []
     @State private var choosing = false
     /// A file to bring to the top, chosen from the list of them.
     @State private var jump: String?
@@ -73,8 +76,11 @@ struct PullChangesView: View {
                     if let commit {
                         Text(commit.sha.prefix(7)).font(.caption.monospaced()).foregroundStyle(.dim)
                     } else if let d = store.detail, let a = d.additions, let r = d.deletions {
-                        (Text("+\(a)").foregroundStyle(Color.ok) + Text(" −\(r)").foregroundStyle(Color.bad))
+                        (Text("+\(a)").foregroundStyle(Color.ok) + Text(" −\(r)").foregroundStyle(Color.bad)
+                            + Text(seen.map { " · \($0)" } ?? "").foregroundStyle(Color.dim))
                             .font(.caption.monospacedDigit())
+                    } else if let seen {
+                        Text(seen).font(.caption.monospacedDigit()).foregroundStyle(.dim)
                     } else if let n = store.fileCount {
                         Text(n == 1 ? "1 file" : "\(n) files").font(.caption).foregroundStyle(.dim)
                     }
@@ -156,6 +162,13 @@ struct PullChangesView: View {
         }
         .pullWriting(writing, store: store)
         .failure($failed)
+        // What you had viewed, folded, as the files open; forgotten once the
+        // branch has moved.
+        .task(id: store.files?.head) {
+            guard let head = store.files?.head else { return }
+            viewed = PullViewed.read(pull, head: head)
+            if commit == nil { collapsed.formUnion(viewed) }
+        }
         .task(id: commit?.sha) {
             error = nil
             if let commit {
@@ -173,6 +186,27 @@ struct PullChangesView: View {
                 self.error = error.userMessage
             }
         }
+    }
+
+    /// How many of the files you have viewed, as the desktop's bar says it:
+    /// only over the whole pull request's, and once one is.
+    private var seen: String? {
+        guard commit == nil, let files = store.files, !viewed.isEmpty else { return nil }
+        let n = files.files.filter { viewed.contains(barePath($0.path)) }.count
+        return "\(n)/\(files.files.count) viewed"
+    }
+
+    /// Marked as viewed, which folds it; unmarked, it opens again.
+    private func toggleViewed(_ f: PullFile) {
+        guard let head = store.files?.head else { return }
+        let path = barePath(f.path)
+        if viewed.remove(path) == nil {
+            viewed.insert(path)
+            collapsed.insert(f.path)
+        } else {
+            collapsed.remove(f.path)
+        }
+        PullViewed.write(viewed, for: pull, head: head)
     }
 
     /// All Commits or one of them, as GitHub's commit picker has it, with
@@ -205,7 +239,9 @@ struct PullChangesView: View {
         let shut = collapsed.contains(f.path)
         let threads = commit == nil ? store.threads(on: f.path) : []
         let open = threads.filter { !$0.resolved }.count
-        return DiffFileHeader(path: f.path, shut: shut, additions: f.additions, deletions: f.deletions) {
+        return DiffFileHeader(path: f.path, shut: shut, additions: f.additions, deletions: f.deletions,
+                              viewed: commit == nil ? viewed.contains(barePath(f.path)) : nil,
+                              onViewed: { toggleViewed(f) }) {
             if shut { collapsed.remove(f.path) } else { collapsed.insert(f.path) }
         } extras: {
             if !threads.isEmpty {
@@ -242,6 +278,35 @@ struct PullChangesView: View {
                             drafts: drafts) { listing = f }
             }
         }
+    }
+}
+
+/// Which of a pull request's files you have marked as viewed, as GitHub
+/// keeps them: per pull request, on this phone, and forgotten when its branch
+/// moves, since a new commit can change any of them. The desktop keeps its
+/// own the same way, on its computer.
+enum PullViewed {
+    private struct Kept: Codable {
+        var head: String
+        var paths: [String]
+    }
+
+    /// Not the desktop's NUL between the parts: a preferences key with one
+    /// in it is not kept.
+    private static func key(_ pull: PullRequestSummary) -> String {
+        "hura.viewed.\(pull.tracker)\n\(pull.repo)\n\(pull.id)"
+    }
+
+    static func read(_ pull: PullRequestSummary, head: String) -> Set<String> {
+        guard let data = UserDefaults.standard.data(forKey: key(pull)),
+              let kept = try? JSONDecoder().decode(Kept.self, from: data), kept.head == head
+        else { return [] }
+        return Set(kept.paths)
+    }
+
+    static func write(_ paths: Set<String>, for pull: PullRequestSummary, head: String) {
+        let data = try? JSONEncoder().encode(Kept(head: head, paths: paths.sorted()))
+        UserDefaults.standard.set(data, forKey: key(pull))
     }
 }
 
