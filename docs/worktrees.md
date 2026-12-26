@@ -29,15 +29,16 @@ on its row and in its facts, on the desktop and on the phone.
 * **No policy.** The agent reaches whatever the server's network reaches.
   There are no events and no policy pane, because nothing is deciding anything.
 * **The server user's credentials.** It pushes with their git credentials,
-  signs in to Claude as they have, and reads their files. There is no
-  credential to choose.
+  signs in to Claude, or to Codex, as they have, and reads their files. There
+  is no credential to choose, and the accounts under **Settings → ChatGPT
+  accounts** are not used.
 * **The server user's tools.** No toolchains: what is installed on the server
   is what it has. Skills and MCP servers are not installed for it; the ones in
-  the server user's own `~/.claude` apply, as they do to any `claude` they run.
+  the server user's own `~/.claude` apply, as they do to any `claude` they run,
+  and for Codex the ones in their `~/.codex`.
 * **No previews.** Its ports are the server's own, so the ports pane is not
   shown. A dev server it starts is on the server's loopback.
-* **Claude Code only.** [Codex](codex.md) runs in a sandbox, so the agent menu
-  offers it only for one.
+* **Codex is the server's own.** See [Codex in a worktree](#codex-in-a-worktree).
 
 Turn it on for a machine that is yours and whose user is the one you would
 run Claude Code as anyway.
@@ -73,6 +74,30 @@ run Claude Code as anyway.
 
 `hurad doctor` checks for `git`, `tmux`, `claude`, `node` and `npm` when
 worktrees are on.
+
+## Codex in a worktree
+
+A worktree session can run [Codex](codex.md) as well as Claude Code. It runs
+the server's own `codex`, so the agent menu offers Codex for a worktree only
+when the server has one (`npm install -g @openai/codex`); without it the menu
+says **Codex isn't installed on the server**, and `hurad new --worktree
+--agent codex` refuses. A sandbox needs none of this: its image carries Codex.
+
+* **It signs in as the server user has**, with whatever `codex login` left in
+  their `~/.codex`, and reads its configuration from there: the model, the
+  approval policy, Codex's own sandbox, its MCP servers. hura writes nothing
+  into that directory. Sign the server user in before starting one, or the
+  first thing it shows is Codex's sign-in.
+* **A terminal** runs `codex --no-daemon` in tmux with the task, and carries on
+  with `codex resume --last` after it has slept. Codex asks whether to trust a
+  new folder, as Claude Code does; answer it in the terminal. It has **no
+  hooks**: they would have to be written into the server user's `~/.codex`,
+  so the list reads what it is doing from its screen alone.
+* **A chat** is the same chat host, running the server's `codex app-server`,
+  and needs no Agent SDK. It runs **with Codex's own sandbox off**, as it does
+  in a sandbox, where the microVM is the boundary. Here there is none: the
+  approval policy the mode menu sets is all that stands between the agent and
+  the server user's files and network.
 
 ## What a sleeping worktree keeps
 

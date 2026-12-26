@@ -132,7 +132,8 @@ struct NewWorktreeView: View {
             // says the base and the toolchains, and the project its own
             // defaults.
             .task(id: "\(server.id)/\(current?.name ?? "")") { await load() }
-            // Codex runs in a sandbox: choosing a worktree goes back to Claude Code.
+            // A worktree runs the server's own Codex: choosing one on a server
+            // without it goes back to Claude Code.
             .onChange(of: codexRefused) {
                 if codexRefused != nil, agent == "codex", let options { chooseAgent("claude", in: options) }
             }
@@ -669,10 +670,10 @@ struct NewWorktreeView: View {
         }
     }
 
-    /// Why Codex can't be chosen here, when it can't: it runs in a sandbox,
-    /// and a review is Claude Code's.
+    /// Why Codex can't be chosen here, when it can't: a worktree runs the
+    /// server's own, which it may not have, and a review is Claude Code's.
     private var codexRefused: String? {
-        if worktree && !chat { return "A worktree session runs Claude Code" }
+        if worktree && !chat && options?.codexWorktrees != true { return "Codex isn't installed on the server" }
         if case .pull(_, true)? = origin { return "A review runs on Claude Code" }
         return nil
     }

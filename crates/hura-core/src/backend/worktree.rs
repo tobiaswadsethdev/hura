@@ -45,6 +45,18 @@
 //! host's Agent SDK is installed beside them the first time a chat session
 //! needs it. Claude Code itself, `node` and `tmux` are the server's own.
 //!
+//! ## Codex
+//!
+//! A session running Codex runs the server's own `codex`, signed in and
+//! configured as the server user left it in `~/.codex`, as Claude Code runs on
+//! their `~/.claude`. Nothing of the image's Codex setup is written there: not
+//! its sign-in, which is a placeholder for a proxy there is not here, and not
+//! its hooks, which Codex reads only from that directory and runs only once
+//! they are recorded as trusted in its `config.toml`. So a terminal Codex
+//! here has no hooks, and the list reads what it is doing from its screen
+//! alone. A chat is the same host, with `hura-codex.mjs` beside it, and needs
+//! no Agent SDK.
+//!
 //! ## On Windows
 //!
 //! The same scripts, run by Git Bash, with psmux as the tmux. Git for Windows
@@ -84,6 +96,7 @@ use crate::store;
 
 /// The files the sandbox image carries for an agent, built into this binary.
 const HURA_AGENT: &str = include_str!("../../../../hurad/images/hura-base/hura-agent.mjs");
+const HURA_CODEX: &str = include_str!("../../../../hurad/images/hura-base/hura-codex.mjs");
 const HURA_STATUS: &str = include_str!("../../../../hurad/images/hura-base/hura-status");
 const HURA_USAGE: &str = include_str!("../../../../hurad/images/hura-base/hura-usage");
 
@@ -205,6 +218,7 @@ impl Worktree {
             std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
             for (name, text, exec) in [
                 ("hura-agent.mjs", HURA_AGENT, false),
+                ("hura-codex.mjs", HURA_CODEX, false),
                 ("hura-status", HURA_STATUS, true),
                 ("hura-usage", HURA_USAGE, true),
                 ("settings.json", &settings(d), false),
@@ -637,8 +651,12 @@ impl Backend for Worktree {
     }
 
     /// The record's agent, told where its state goes and given the hooks
-    /// that write it.
+    /// that write it. Codex as it is: its hooks would have to be written into
+    /// the server user's own `~/.codex` (see the module comment).
     fn agent_command(&self, session: &Session) -> String {
+        if crate::session::is_codex(&session.agent) {
+            return crate::codex::command(&session.agent);
+        }
         format!(
             "HURA_DIR={dir} {agent} --settings {settings}",
             dir = sh_quote(&slash(&self.record_dir(&session.name))),
@@ -649,11 +667,17 @@ impl Backend for Worktree {
 
     fn hura_agent(&self, session: &Session) -> String {
         format!(
-            "HURA_DIR={dir} HURA_AGENT_PORT={port} HURA_CLAUDE={claude}{bash} {node} \
+            "HURA_DIR={dir} HURA_AGENT_PORT={port} {agent}{bash} {node} \
              --disable-warning=UNDICI-EHPA {script}",
             dir = sh_quote(&slash(&self.record_dir(&session.name))),
             port = crate::chat::port(session),
-            claude = sh_quote(&tool("claude")),
+            // The agent the host runs, by the path a service's `PATH` may
+            // not have.
+            agent = if crate::session::is_codex(&session.agent) {
+                format!("HURA_CODEX={}", sh_quote(&tool("codex")))
+            } else {
+                format!("HURA_CLAUDE={}", sh_quote(&tool("claude")))
+            },
             // The shell a `!` line runs in. Unset on Unix, where `bash` on the
             // `PATH` is it; on Windows that one is WSL's.
             bash = host::posix_shell()
@@ -860,7 +884,10 @@ impl Backend for Worktree {
             Some(b) => b.clone(),
             None => String::new(),
         };
-        let sdk = if session.interface == crate::chat::Interface::Chat {
+        // Codex's half of the host needs no SDK.
+        let sdk = if session.interface == crate::chat::Interface::Chat
+            && !crate::session::is_codex(&session.agent)
+        {
             self.sdk_script()
         } else {
             String::new()
@@ -1286,6 +1313,36 @@ mod tests {
         } else {
             assert!(hook.ends_with("hura-status' waiting"), "{hook}");
         }
+    }
+
+    /// Codex is the server user's own: started plain, carrying on with
+    /// `resume`, and a chat host told where it is rather than where `claude`
+    /// is, with no Agent SDK to install for it.
+    #[test]
+    fn a_codex_session_runs_the_servers_own_codex() {
+        let tmp = scratch("codex");
+        let b = backend(&tmp);
+        let mut s = session("alpha", &tmp);
+        s.agent = "codex".into();
+        assert_eq!(b.agent_command(&s), "codex --no-daemon");
+        let resume = crate::seed::launch_agent_script(&b, &s, true);
+        assert!(
+            resume.contains("codex resume --last --no-daemon"),
+            "{resume}"
+        );
+
+        s.interface = crate::chat::Interface::Chat;
+        s.agent_port = Some(47_802);
+        let host = b.hura_agent(&s);
+        assert!(host.contains("HURA_CODEX="), "{host}");
+        assert!(!host.contains("HURA_CLAUDE="), "{host}");
+        let start = crate::chat::start_script(&b, &s);
+        assert!(start.contains("HURA_AGENT_KIND=codex"), "{start}");
+        assert!(!b.fetch_script(&s).contains("claude-agent-sdk"));
+
+        // Nothing written into a `~/.codex`: the seeder has no Codex step.
+        let seed = crate::seed::detached_script(&b, &s, true, &crate::effort::Effort::default());
+        assert!(!seed.contains("step codex"), "{seed}");
     }
 
     /// Git Bash cuts an argument off at about 8 KiB, so a script longer than

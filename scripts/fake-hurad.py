@@ -823,7 +823,8 @@ def answer(req):
                                         model("haiku", "Haiku 5.5", "Fastest for quick answers")]},
                 "task_files": True,
                 "agents": ["claude", "codex"],
-                "codex_models": CODEX_MODELS}
+                "codex_models": CODEX_MODELS,
+                "codex_worktrees": True}
     if op == "inspect":
         # The server's preselection: the forge's, and the default Claude account.
         picked = ["github"] + [a["name"] for a in claude_auth["accounts"] if a["default"]]

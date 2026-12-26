@@ -73,15 +73,16 @@ on its row and in its facts, on the desktop and on the phone.</p>
 <li><strong>No policy.</strong> The agent reaches whatever the server's network reaches.
 There are no events and no policy pane, because nothing is deciding anything.</li>
 <li><strong>The server user's credentials.</strong> It pushes with their git credentials,
-signs in to Claude as they have, and reads their files. There is no
-credential to choose.</li>
+signs in to Claude, or to Codex, as they have, and reads their files. There
+is no credential to choose, and the accounts under <strong>Settings → ChatGPT
+accounts</strong> are not used.</li>
 <li><strong>The server user's tools.</strong> No toolchains: what is installed on the server
 is what it has. Skills and MCP servers are not installed for it; the ones in
-the server user's own <code>~/.claude</code> apply, as they do to any <code>claude</code> they run.</li>
+the server user's own <code>~/.claude</code> apply, as they do to any <code>claude</code> they run,
+and for Codex the ones in their <code>~/.codex</code>.</li>
 <li><strong>No previews.</strong> Its ports are the server's own, so the ports pane is not
 shown. A dev server it starts is on the server's loopback.</li>
-<li><strong>Claude Code only.</strong> <a href="codex.html">Codex</a> runs in a sandbox, so the agent menu
-offers it only for one.</li>
+<li><strong>Codex is the server's own.</strong> See <a href="#codex-in-a-worktree">Codex in a worktree</a>.</li>
 </ul>
 <p>Turn it on for a machine that is yours and whose user is the one you would
 run Claude Code as anyway.</p>
@@ -116,6 +117,28 @@ commits is left in the checkout.</li>
 </ul>
 <p><code>hurad doctor</code> checks for <code>git</code>, <code>tmux</code>, <code>claude</code>, <code>node</code> and <code>npm</code> when
 worktrees are on.</p>
+<h2 id="codex-in-a-worktree">Codex in a worktree<a class="anchor" href="#codex-in-a-worktree" aria-label="Link to this section">#</a></h2>
+<p>A worktree session can run <a href="codex.html">Codex</a> as well as Claude Code. It runs
+the server's own <code>codex</code>, so the agent menu offers Codex for a worktree only
+when the server has one (<code>npm install -g @openai/codex</code>); without it the menu
+says <strong>Codex isn't installed on the server</strong>, and <code>hurad new --worktree --agent codex</code> refuses. A sandbox needs none of this: its image carries Codex.</p>
+<ul>
+<li><strong>It signs in as the server user has</strong>, with whatever <code>codex login</code> left in
+their <code>~/.codex</code>, and reads its configuration from there: the model, the
+approval policy, Codex's own sandbox, its MCP servers. hura writes nothing
+into that directory. Sign the server user in before starting one, or the
+first thing it shows is Codex's sign-in.</li>
+<li><strong>A terminal</strong> runs <code>codex --no-daemon</code> in tmux with the task, and carries on
+with <code>codex resume --last</code> after it has slept. Codex asks whether to trust a
+new folder, as Claude Code does; answer it in the terminal. It has <strong>no
+hooks</strong>: they would have to be written into the server user's <code>~/.codex</code>,
+so the list reads what it is doing from its screen alone.</li>
+<li><strong>A chat</strong> is the same chat host, running the server's <code>codex app-server</code>,
+and needs no Agent SDK. It runs <strong>with Codex's own sandbox off</strong>, as it does
+in a sandbox, where the microVM is the boundary. Here there is none: the
+approval policy the mode menu sets is all that stands between the agent and
+the server user's files and network.</li>
+</ul>
 <h2 id="what-a-sleeping-worktree-keeps">What a sleeping worktree keeps<a class="anchor" href="#what-a-sleeping-worktree-keeps" aria-label="Link to this section">#</a></h2>
 <p>A worktree that has been built is mostly build output: on a .NET repository,
 20 GB of 21. Once a settled worktree session has been asleep for an hour,
@@ -155,7 +178,7 @@ and <code>jq</code> there.</p>
     </main>
 
     <aside class="docs-toc" aria-label="On this page">
-      <p class="toc-title">On this page</p><ul><li class="toc-2"><a href="#what-you-give-up">What you give up</a></li><li class="toc-2"><a href="#how-it-works">How it works</a></li><li class="toc-2"><a href="#what-a-sleeping-worktree-keeps">What a sleeping worktree keeps</a></li><li class="toc-2"><a href="#on-windows">On Windows</a></li></ul>
+      <p class="toc-title">On this page</p><ul><li class="toc-2"><a href="#what-you-give-up">What you give up</a></li><li class="toc-2"><a href="#how-it-works">How it works</a></li><li class="toc-2"><a href="#codex-in-a-worktree">Codex in a worktree</a></li><li class="toc-2"><a href="#what-a-sleeping-worktree-keeps">What a sleeping worktree keeps</a></li><li class="toc-2"><a href="#on-windows">On Windows</a></li></ul>
     </aside>
   </div>
 

@@ -375,6 +375,11 @@ pub struct NewOptions {
     /// a form offering Codex's default alone.
     #[serde(default)]
     pub codex_models: Vec<ModelChoice>,
+    /// Whether a worktree session can run Codex: the server has `codex` of
+    /// its own, which is the one a worktree runs. No from a server from
+    /// before it could, which ran Codex in a sandbox only.
+    #[serde(default)]
+    pub codex_worktrees: bool,
 }
 
 /// The templates, with a configured YAML path in front of them when there is
@@ -450,6 +455,7 @@ pub fn new_options(backends: &Backends, cfg: &crate::config::Config) -> NewOptio
         task_files: true,
         agents: session::AGENTS.map(String::from).to_vec(),
         codex_models: crate::codex::models(),
+        codex_worktrees: cfg.worktrees && crate::agent_auth::codex().is_some(),
     }
 }
 
@@ -844,8 +850,8 @@ impl NewSession {
             );
         }
         let agent = session::agent_named(self.agent.as_deref())?;
-        if session::is_codex(&agent) && self.worktree {
-            return Err("a worktree session runs Claude Code; Codex runs in a sandbox".to_string());
+        if session::is_codex(&agent) && self.worktree && crate::agent_auth::codex().is_none() {
+            return Err(crate::codex::NOT_ON_SERVER.to_string());
         }
         let interface = self.interface.unwrap_or_else(|| cfg.interface());
         if session::is_codex(&agent)

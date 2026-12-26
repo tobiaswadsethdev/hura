@@ -915,8 +915,11 @@ fn cmd_new(backends: &Backends, args: NewArgs, cfg: &Config) -> Fallible {
         args.providers
     };
     let agent = hura_core::session::agent_named(args.agent.as_deref())?;
-    if hura_core::session::is_codex(&agent) && args.worktree {
-        return Err("a worktree session runs Claude Code; Codex runs in a sandbox".into());
+    if hura_core::session::is_codex(&agent)
+        && args.worktree
+        && hura_core::agent_auth::codex().is_none()
+    {
+        return Err(hura_core::codex::NOT_ON_SERVER.into());
     }
     let (name, title) = match args.name {
         Some(n) => (n, None),
