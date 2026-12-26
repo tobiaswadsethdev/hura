@@ -71,6 +71,12 @@ pub struct PullDetail {
     pub offers: Vec<PullVerdict>,
     /// Where your own review stands.
     pub my_vote: Option<PullVerdict>,
+    /// The commit the branch was at when you last reviewed it, which the
+    /// files tab offers the changes since: on GitHub your last review's, of
+    /// any verdict; on Azure DevOps the push before your last vote. `None`
+    /// where you have not reviewed it, and from a hura cloud that predates it.
+    #[serde(default)]
+    pub reviewed: Option<String>,
     /// Whether you opened it.
     pub mine: bool,
     /// How it can be merged from here, and whether it is set to merge itself.
@@ -507,6 +513,20 @@ pub fn pull(stored: &Stored, repo: &str, id: &str) -> Result<PullDetail, String>
                     "its checks could not all be read: {}",
                     warnings.join("; ")
                 ));
+            }
+            // A vote names no commit, so it is the push it came after: a
+            // request of its own, made only for someone who has voted, and
+            // nothing lost but the offer when it fails.
+            let voted = detail
+                .conversation
+                .iter()
+                .filter(|t| t.verdict.is_some() && t.author.as_ref().is_some_and(|a| a.me))
+                .filter_map(|t| t.at.clone())
+                .max();
+            if let Some(voted) = voted
+                && let Ok(iterations) = get(&at.pull_url(id, "iterations", ""), &auth, &[])
+            {
+                detail.reviewed = azure_reviewed(&iterations, &voted);
             }
             Ok(detail)
         }
@@ -2008,7 +2028,7 @@ const GITHUB_PULL: &str = r#"query($owner: String!, $name: String!, $number: Int
         ... on StatusContext { context state targetUrl description isRequired(pullRequestNumber: $number) }
       } } } } } }
       comments(last: 100) { totalCount nodes { databaseId author { login avatarUrl(size: 64) ... on User { name } } body bodyHTML createdAt lastEditedAt viewerCanUpdate viewerCanDelete } }
-      reviews(last: 100) { totalCount nodes { databaseId state body bodyHTML submittedAt lastEditedAt viewerCanUpdate author { login avatarUrl(size: 64) ... on User { name } } } }
+      reviews(last: 100) { totalCount nodes { databaseId state body bodyHTML submittedAt lastEditedAt viewerCanUpdate commit { oid } author { login avatarUrl(size: 64) ... on User { name } } } }
       reviewThreads(last: 100) { totalCount nodes { id isResolved isOutdated path line originalLine viewerCanReply viewerCanResolve viewerCanUnresolve
         comments(first: 50) { nodes { databaseId author { login avatarUrl(size: 64) ... on User { name } } body bodyHTML createdAt lastEditedAt viewerCanUpdate viewerCanDelete } } } }
     }
@@ -2345,6 +2365,18 @@ fn parse_github(data: &Value, source: &Source) -> Result<PullDetail, String> {
             deletable: mine && can(c, "viewerCanDelete"),
         }
     };
+    // Oldest first, so the last of yours is the one GitHub measures "since
+    // your last review" from.
+    let reviewed = nodes(p, "reviews")
+        .iter()
+        .filter(|r| github_verdict(&string(r, "state")).is_some())
+        .filter(|r| {
+            r.get("author")
+                .and_then(|a| github_person(a, &viewer))
+                .is_some_and(|a| a.me)
+        })
+        .filter_map(|r| r.get("commit").map(|c| string(c, "oid")))
+        .rfind(|oid| is_sha(oid));
     let mut conversation: Vec<PullThread> = Vec::new();
     for c in nodes(p, "comments") {
         let c = comment("c", c);
@@ -2483,6 +2515,7 @@ fn parse_github(data: &Value, source: &Source) -> Result<PullDetail, String> {
             Vec::new()
         },
         my_vote,
+        reviewed,
         mine,
         merging: open.then(|| github_merging(p, &viewer)),
         warnings: Vec::new(),
@@ -3200,6 +3233,19 @@ fn azure_merging(
     }
 }
 
+/// The commit the branch was at when you voted at `voted`: the last push
+/// made before it, out of `GET …/iterations`, which lists them oldest first.
+fn azure_reviewed(iterations: &Value, voted: &str) -> Option<String> {
+    iterations
+        .get("value")
+        .and_then(Value::as_array)?
+        .iter()
+        // RFC 3339 in UTC, so the text sorts as the time does.
+        .filter(|i| text_of(i, "createdDate").is_some_and(|at| at.as_str() <= voted))
+        .filter_map(|i| i.get("sourceRefCommit").map(|c| string(c, "commitId")))
+        .rfind(|c| is_sha(c))
+}
+
 fn azure_verdict(vote: i64) -> PullVerdict {
     match vote {
         v if v >= 10 => PullVerdict::Approved,
@@ -3371,6 +3417,7 @@ fn parse_azure(
             Vec::new()
         },
         my_vote,
+        reviewed: None,
         mine,
         merging: open.then(|| azure_merging(pr, evaluations, draft, me)),
         warnings: Vec::new(),
@@ -3794,8 +3841,10 @@ mod tests {
           { "databaseId": 900, "author": { "login": "tobias", "name": "Tobias" }, "body": "Looks close.", "createdAt": "2026-10-02T09:00:00Z",
             "lastEditedAt": "2026-10-02T09:05:00Z", "viewerCanUpdate": true, "viewerCanDelete": true }
         ] },
-        "reviews": { "totalCount": 3, "nodes": [
+        "reviews": { "totalCount": 4, "nodes": [
           { "state": "COMMENTED", "body": "", "submittedAt": "2026-10-01T12:00:00Z", "author": { "login": "ada", "name": "Ada Lovelace" } },
+          { "state": "COMMENTED", "body": "", "submittedAt": "2026-10-01T13:00:00Z", "commit": { "oid": "1111111111111111111111111111111111111111" }, "author": { "login": "tobias" } },
+          { "state": "PENDING", "body": "", "commit": { "oid": "2222222222222222222222222222222222222222" }, "author": { "login": "tobias" } },
           { "databaseId": 77, "state": "CHANGES_REQUESTED", "body": "One thing first.", "submittedAt": "2026-10-02T12:00:00Z", "author": { "login": "ada", "name": "Ada Lovelace" } }
         ] },
         "reviewThreads": { "totalCount": 1, "nodes": [
@@ -4128,6 +4177,30 @@ mod tests {
             d.offers,
             [PullVerdict::Approved, PullVerdict::ChangesRequested]
         );
+    }
+
+    #[test]
+    fn your_last_github_review_is_at_its_commit_and_one_being_written_is_not() {
+        let d = github_detail();
+        assert_eq!(
+            d.reviewed.as_deref(),
+            Some("1111111111111111111111111111111111111111")
+        );
+    }
+
+    #[test]
+    fn an_azure_vote_is_at_the_push_before_it() {
+        let push = |at: &str, sha: char| json!({ "createdDate": at, "sourceRefCommit": { "commitId": sha.to_string().repeat(40) } });
+        let iterations = json!({ "value": [
+            push("2026-10-01T10:00:00Z", 'a'),
+            push("2026-10-02T10:00:00Z", 'b'),
+            push("2026-10-03T10:00:00Z", 'c'),
+        ] });
+        assert_eq!(
+            azure_reviewed(&iterations, "2026-10-02T15:00:00Z"),
+            Some("b".repeat(40))
+        );
+        assert_eq!(azure_reviewed(&iterations, "2026-09-30T00:00:00Z"), None);
     }
 
     #[test]

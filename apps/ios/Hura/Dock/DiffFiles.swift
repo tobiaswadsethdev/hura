@@ -31,6 +31,11 @@ final class DiffSides {
 /// The scroll the files are in. `content` is a file's diff, given the
 /// screen's width for a wrapped one to be as wide as; `jump` brings a file to
 /// the top, opening it if it was folded.
+///
+/// A file folded from its header while the header is stuck at the top, part
+/// way down a long diff, would leave the scroll where it was: somewhere in
+/// the files after it, with its header far above. It is kept where it was
+/// instead, with the next file straight under it, as on the desktop.
 struct DiffFilesScroll<Header: View, Content: View, Footer: View>: View {
     let paths: [String]
     @Binding var collapsed: Set<String>
@@ -38,6 +43,25 @@ struct DiffFilesScroll<Header: View, Content: View, Footer: View>: View {
     @ViewBuilder var header: (String) -> Header
     @ViewBuilder var content: (String, CGFloat) -> Content
     @ViewBuilder var footer: Footer
+    @State private var places = Places()
+    @State private var position = ScrollPosition()
+
+    /// Where each header ends and each diff starts in the scroll, and how far
+    /// it is scrolled, as last laid out: a diff that starts above the end of
+    /// its header has gone that far under it, and the header is stuck. Not
+    /// observed, as nothing is drawn from it.
+    private final class Places {
+        var headerEnds: [String: CGFloat] = [:]
+        var diffStarts: [String: CGFloat] = [:]
+        var offset: CGFloat = 0
+
+        /// How far the file's diff has gone under its stuck header; nil when
+        /// it has not.
+        func under(_ path: String) -> CGFloat? {
+            guard let end = headerEnds[path], let start = diffStarts[path], start < end - 1 else { return nil }
+            return end - start
+        }
+    }
 
     var body: some View {
         GeometryReader { box in
@@ -46,15 +70,39 @@ struct DiffFilesScroll<Header: View, Content: View, Footer: View>: View {
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                         ForEach(paths, id: \.self) { path in
                             Section {
-                                if !collapsed.contains(path) { content(path, box.size.width) }
+                                if !collapsed.contains(path) {
+                                    content(path, box.size.width)
+                                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.space)).minY } action: {
+                                            places.diffStarts[path] = $0
+                                        }
+                                }
                             } header: {
-                                header(path).id(path)
+                                header(path)
+                                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.space)).maxY } action: {
+                                        places.headerEnds[path] = $0
+                                    }
+                                    .id(path)
                             }
                         }
                         footer
                     }
                     // Room to read the last lines past what floats over them.
                     .padding(.bottom, 80)
+                }
+                .coordinateSpace(name: Self.space)
+                .scrollPosition($position)
+                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in
+                    places.offset = y
+                }
+                // Back by as far as the diff had gone under its header, which
+                // puts the header where it would be with the diff folded.
+                // Not `scrollTo` its id: a stuck header is always at the top,
+                // and asking for it there lays the stack out without end.
+                .onChange(of: collapsed) { before, now in
+                    let folded = now.subtracting(before)
+                    let under = paths.lazy.filter { folded.contains($0) }.compactMap { places.under($0) }.first
+                    for path in folded { places.diffStarts[path] = nil }
+                    if let under { position.scrollTo(y: places.offset - under) }
                 }
                 .onChange(of: jump, initial: true) { _, path in
                     guard let path else { return }
@@ -72,6 +120,10 @@ struct DiffFilesScroll<Header: View, Content: View, Footer: View>: View {
     }
 }
 
+extension DiffFilesScroll {
+    private static var space: String { "diff-files" }
+}
+
 extension DiffFilesScroll where Footer == EmptyView {
     init(paths: [String], collapsed: Binding<Set<String>>, jump: Binding<String?>,
          @ViewBuilder header: @escaping (String) -> Header,
@@ -82,13 +134,19 @@ extension DiffFilesScroll where Footer == EmptyView {
 
 /// A file's header: folds it when tapped, says how much it changes, and has
 /// the rest in its menu. `extras` goes before the counts: a pull request's
-/// threads on the file.
+/// threads on the file. A path too long for the width scrolls sideways, as
+/// in GitHub's app, opened at its end, where the file's name is.
+///
+/// `viewed`, where it is given, is GitHub's tick: a circle at the end that
+/// marks the file as read, which folds it.
 struct DiffFileHeader<Extras: View, Actions: View>: View {
     let path: String
     let shut: Bool
     var additions: Int?
     var deletions: Int?
     var fill: Color = .surface
+    var viewed: Bool? = nil
+    var onViewed: () -> Void = {}
     let toggle: () -> Void
     @ViewBuilder var extras: Extras
     @ViewBuilder var actions: Actions
@@ -100,13 +158,18 @@ struct DiffFileHeader<Extras: View, Actions: View>: View {
                 .rotationEffect(.degrees(shut ? -90 : 0))
                 .foregroundStyle(.dim)
                 .frame(width: 16)
-            // The new path alone: an old one in front would be cut to "…".
-            Text(barePath(path))
-                .font(.footnote.monospaced())
-                .foregroundStyle(.ink)
-                .lineLimit(1)
-                .truncationMode(.head)
-            Spacer(minLength: 4)
+            // The new path alone: an old one in front would push its name
+            // out of sight.
+            ScrollView(.horizontal, showsIndicators: false) {
+                Text(barePath(path))
+                    .font(.footnote.monospaced())
+                    .foregroundStyle(.ink)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .defaultScrollAnchor(.trailing, for: .initialOffset)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .frame(maxWidth: .infinity, alignment: .leading)
             extras
             if let a = additions, let d = deletions {
                 (Text("+\(a)").foregroundStyle(Color.ok) + Text(" −\(d)").foregroundStyle(Color.bad))
@@ -122,6 +185,18 @@ struct DiffFileHeader<Extras: View, Actions: View>: View {
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("More")
+            if let viewed {
+                Button(action: onViewed) {
+                    Image(systemName: viewed ? "checkmark.circle.fill" : "circle")
+                        .font(.body)
+                        .foregroundStyle(viewed ? Color.ok : Color.dim)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Viewed")
+                .accessibilityAddTraits(viewed ? .isSelected : [])
+            }
         }
         .padding(.leading, 14)
         .padding(.trailing, 8)

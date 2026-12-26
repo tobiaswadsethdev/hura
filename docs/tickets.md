@@ -33,7 +33,9 @@ never a notification.
 **Stacked pull requests are drawn as a stack.** One opened onto another pull
 request's branch, rather than onto the repository's own, merges after that
 one, so it is set in under it with a line from its picture, and the next one
-up under that, in whatever order the list is sorted. Its line says **on #231**
+up under that, in whatever order the list is sorted. Past the third step a
+pull request is set in no further: it lines up under the one it is on, and the
+line runs straight down from picture to picture. Its line says **on #231**
 for the one it is opened onto, which a click opens, and the bottom of the
 stack says how many are stacked on it, as in **2 stacked on it**. Neither forge
 says a pull request is stacked; it is worked out from each one's branch and
@@ -413,11 +415,20 @@ of the way while the files are read. The tabs:
   where the branch left its base, the way the forge's own page measures it, so
   what landed on the base since is not shown as this pull request's. **All
   Commits** narrows to one commit, or with a shift-click to a run of them,
-  with arrows to the one before and after. A **Viewed** box on each file folds
-  it and is counted; it is kept on this computer and forgotten when the branch
-  moves. The bar over the files, and each file's name, stay at the top as
+  with arrows to the one before and after. Once you have reviewed it, it also
+  offers **Changes Since Your Last Review**: the commits pushed after the one
+  your last review was given at, as GitHub's own picker does. On GitHub that
+  is your last review of any verdict; Azure DevOps records no commit with a
+  vote, so there it is the last push before your last vote. It is not offered
+  when the commit you reviewed is no longer on the branch, after a force-push.
+  A **Viewed** box on each file folds it and is counted; it is kept on this
+  computer and forgotten when the branch moves. The iPhone app has the same
+  as a circle on each file's header, kept on the phone: see
+  [ios.md](ios.md#inbox). The bar over the files, and each file's name, stay at the top as
   its diff goes by; folding a file part way down its diff leaves its name
   where it was, with the next file straight under it.
+
+![The Files Changed tab's commit picker open over the diffs: All Commits, the whole pull request, picked; under it Changes Since Your Last Review, two commits since you reviewed it at 1111111; then each of its three commits](images/pull-commits.png)
 
 **From here you can do what a reviewer does.** Comment on the pull request;
 on a line by clicking its number in a diff, or on several by dragging down the
@@ -481,7 +492,7 @@ agent that may be busy with something else.
 
 | What | GitHub | Azure DevOps |
 | --- | --- | --- |
-| the pull request, its checks, reviewers and conversation | one GraphQL query | `connectionData`, then `GET _apis/git/pullrequests/{id}`, its `threads` and `statuses`, and `_apis/policy/evaluations` for the branch policies |
+| the pull request, its checks, reviewers and conversation | one GraphQL query | `connectionData`, then `GET _apis/git/pullrequests/{id}`, its `threads` and `statuses`, and `_apis/policy/evaluations` for the branch policies; its `iterations` too once you have voted, for the commit you voted at |
 | a check's steps | one GraphQL query for its check run | `GET _apis/build/builds/{id}/timeline` |
 | the commits | `GET /repos/{repo}/pulls/{n}/commits` | its `commits` |
 | the files | `GET /repos/{repo}/pulls/{n}`, then `compare/{base}...{head}` | the last of its `iterations`, and that one's `changes` |

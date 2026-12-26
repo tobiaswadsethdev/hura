@@ -53,6 +53,13 @@ offers: Array<PullVerdict>,
  */
 my_vote: PullVerdict | null, 
 /**
+ * The commit the branch was at when you last reviewed it, which the
+ * files tab offers the changes since: on GitHub your last review's, of
+ * any verdict; on Azure DevOps the push before your last vote. `None`
+ * where you have not reviewed it, and from a hura cloud that predates it.
+ */
+reviewed: string | null, 
+/**
  * Whether you opened it.
  */
 mine: boolean, 

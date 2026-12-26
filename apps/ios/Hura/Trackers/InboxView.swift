@@ -285,8 +285,8 @@ struct TicketRow: View {
 
     var body: some View {
         line
-            .padding(.leading, CGFloat(min(depth, 3)) * StackLines.step)
-            .background { lines.drawn(depth: min(depth, 3)) }
+            .padding(.leading, CGFloat(min(depth, StackLines.deepest)) * StackLines.step)
+            .background { lines.drawn(depth: min(depth, StackLines.deepest)) }
     }
 
     @ViewBuilder
@@ -373,8 +373,8 @@ struct PullRow: View {
 
     var body: some View {
         line
-            .padding(.leading, CGFloat(min(depth, 3)) * StackLines.step)
-            .background { lines.drawn(depth: min(depth, 3)) }
+            .padding(.leading, CGFloat(min(depth, StackLines.deepest)) * StackLines.step)
+            .background { lines.drawn(depth: min(depth, StackLines.deepest)) }
     }
 
     private var line: some View {
@@ -445,20 +445,32 @@ struct PullRow: View {
 /// request, or sub-task, set in by a picture's width, with a hairline from
 /// the picture of the one it is on down to its own. Each row draws its own
 /// piece of them, so they run on from row to row.
+///
+/// Set in no further than `deepest`: one stacked deeper is drawn at the same
+/// depth as the one it is on, and the line runs straight down from that one's
+/// picture to its own, so a long stack goes on as one line rather than
+/// turning in from a step it is not on.
 struct StackLines {
     /// The line goes on down from this row's picture, to one stacked on it.
     var stub = false
-    /// The line comes in from above to this row's picture.
+    /// The line comes in from above to this row's picture, turning in from
+    /// the step before.
     var elbow = false
+    /// The line comes straight down to this row's picture, from one drawn at
+    /// the same depth.
+    var straight = false
     /// Depths whose line passes straight through this row, on its way to one
     /// further down.
     var rails: Set<Int> = []
 
     /// How far each step of a stack is set in.
     static let step: CGFloat = 24
+    /// The most steps a row is set in.
+    static let deepest = 3
     /// Where a row's picture is: its centre across at depth 0, and down.
     private static let across: CGFloat = 21
     private static let centre: CGFloat = 26
+    private static let top: CGFloat = 9
     private static let bottom: CGFloat = 43
 
     /// Each row's piece, from the rows' depths in the order they are drawn.
@@ -467,9 +479,10 @@ struct StackLines {
         for (i, depth) in depths.enumerated() where depth > 0 {
             // The one it is drawn under: the nearest above it, one shallower.
             guard let j = depths[..<i].lastIndex(where: { $0 == depth - 1 }) else { continue }
+            let on = min(depth - 1, deepest)
             out[j].stub = true
-            out[i].elbow = true
-            for k in (j + 1)..<i { out[k].rails.insert(min(depth - 1, 2)) }
+            if on == min(depth, deepest) { out[i].straight = true } else { out[i].elbow = true }
+            for k in (j + 1)..<i { out[k].rails.insert(on) }
         }
         return out
     }
@@ -485,6 +498,10 @@ struct StackLines {
             for d in rails {
                 path.move(to: CGPoint(x: x(d), y: 0))
                 path.addLine(to: CGPoint(x: x(d), y: size.height))
+            }
+            if straight {
+                path.move(to: CGPoint(x: x(depth), y: 0))
+                path.addLine(to: CGPoint(x: x(depth), y: Self.top))
             }
             if elbow, depth > 0 {
                 let from = x(depth - 1)

@@ -182,6 +182,24 @@ export const scenes = {
     },
   },
 
+  // The files tab's commit picker, open, offering the commits since your
+  // last review.
+  "pull-commits": {
+    out: ["docs/images/pull-commits.png"],
+    crop: { x: 450, y: 170, w: 540, h: 400 },
+    async run(h) {
+      await open(h, "relay-tls");
+      await inbox(h, "Pull Requests");
+      h.click(h.find("Search: debounce the filter input"));
+      await h.sleep(1200);
+      h.click(h.$$("[role=tab], button").find((b) => b.textContent.trim().startsWith("Files Changed")));
+      await h.until(() => h.$(".commit-picker-button:not(:disabled)"));
+      h.click(h.$(".commit-picker-button"));
+      await h.until(() => h.find("Changes Since Your Last Review"));
+      await h.sleep(400);
+    },
+  },
+
   // The middle of a stack of three: its merge card, and the stack beside it
   // with the tickets column shut to make room.
   "pull-request-stack": {

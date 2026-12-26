@@ -255,6 +255,16 @@ now puts it into that one's branch, or, in one of GitHub's own stacks, that
 GitHub merges that one with it. A sub-task is set in under its parent in the
 Tickets list the same way.
 
+A pull request's **Files Changed** is every file's diff in one scroll, as in
+GitHub's app. Each file's header stays at the top while its diff goes by, and
+a tap on it folds the file; folding one part way down its diff leaves its
+header where it was, with the next file straight under it. A path too long for
+the header scrolls sideways, and opens at its end, where the file's name is.
+The circle at the end of a header marks the file as viewed, which folds it and
+is counted under the title, as **1/6 viewed**. Like the desktop's **Viewed**
+box it is kept on the device, apart from the desktop's, and forgotten when the
+branch moves.
+
 All of it is in [tickets.md](tickets.md). A link to a ticket or pull request
 one of your trackers reads opens in the app, from anywhere in it.
 

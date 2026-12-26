@@ -964,7 +964,7 @@ conversation, newest first, filtered to all of it, what is unresolved, or yours.
 A check opens to its steps, read from GitHub Actions or Azure Pipelines and
 read again while it runs. The files open to their diffs in the same Monaco
 editor the panel's diff tabs use, narrowed to some of the commits when you pick
-them. From here you can comment on it or on a line, reply to a thread and
+them, or to those since your last review. From here you can comment on it or on a line, reply to a thread and
 resolve it, change or delete what you said, approve, ask for changes, and merge
 it, now or once it can (GitHub's auto-merge, Azure DevOps' auto-complete), with
 the branch deleted after if you choose. People's pictures are shown throughout.
