@@ -228,6 +228,9 @@ public struct NewOptions: Codable, Equatable, Sendable {
     /// has said its own, which `accountModels` then has. Empty with no
     /// `codex` on the server, which leaves Codex's default.
     public var codexModels: [ModelChoice]?
+    /// Whether a worktree can run Codex: the server has a `codex` of its own.
+    /// nil from a server from before it could, which means no.
+    public var codexWorktrees: Bool?
 
     /// The models a session on the Claude credential `account` can start on.
     public func models(for account: String?) -> [ModelChoice] {
@@ -263,6 +266,7 @@ public struct NewOptions: Codable, Equatable, Sendable {
         case taskFiles = "task_files"
         case agents
         case codexModels = "codex_models"
+        case codexWorktrees = "codex_worktrees"
         case providersError = "providers_error"
         case defaultPolicy = "default_policy"
         case defaultProviders = "default_providers"

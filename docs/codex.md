@@ -115,8 +115,11 @@ over the screen.
 * **The reasoning effort** a new sandbox starts at is Claude Code's, copied
   from your settings; Codex starts at its own default, and a chat's effort is
   chosen beside its model.
-* **A worktree session runs Claude Code.** Codex needs the sandbox, so the agent
-  menu offers it only for a sandbox. See [worktrees.md](worktrees.md).
+* **A worktree session runs the server's own `codex`**, signed in and
+  configured as the server user left it, rather than the image's: none of
+  this page's sign-in, network or hooks apply, and the agent menu offers Codex
+  for a worktree only when the server has `codex` installed. See
+  [worktrees.md](worktrees.md#codex-in-a-worktree).
 * **Naming** a worktree from its task is still done by Claude Haiku, through a
   signed-in Claude account, when there is one; otherwise by the slug rules.
 

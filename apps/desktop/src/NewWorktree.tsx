@@ -358,8 +358,14 @@ function Form({
     setAgent(next);
     setModel(null);
   };
-  // Codex runs in a sandbox, and a review is Claude Code's.
-  const codexRefused = worktree ? "A worktree session runs Claude Code" : fromPull?.mode === "review" ? "A review runs on Claude Code" : null;
+  // A worktree runs the server's own Codex, which it may not have, and a
+  // review is Claude Code's.
+  const codexRefused =
+    worktree && !options?.codex_worktrees
+      ? "Codex isn't installed on the server"
+      : fromPull?.mode === "review"
+        ? "A review runs on Claude Code"
+        : null;
   useEffect(() => {
     if (codexRefused && agent === "codex") chooseAgent("claude");
     // eslint-disable-next-line react-hooks/exhaustive-deps

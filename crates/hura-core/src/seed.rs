@@ -321,8 +321,12 @@ pub fn detached_script(
     // ordinary session's script is exactly what it was.
     // Codex's sign-in, MCP servers and skills, in its own step: see
     // `crate::codex`. Its MCP servers are registered there rather than by
-    // the step below, which speaks Claude Code's command.
-    let codex = if crate::session::is_codex(&session.agent) {
+    // the step below, which speaks Claude Code's command. Not for a worktree,
+    // whose Codex is the server user's own, signed in and configured as they
+    // left it.
+    let codex = if crate::session::is_codex(&session.agent)
+        && backend.kind() == crate::session::Kind::Sandbox
+    {
         format!("step codex\n{}", crate::codex::setup_script(&session.mcp))
     } else {
         String::new()

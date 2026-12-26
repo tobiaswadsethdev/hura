@@ -91,4 +91,10 @@ agents: Array<string>,
  * until it has been asked, or with no `codex` on the server, which leaves
  * a form offering Codex's default alone.
  */
-codex_models: Array<ModelChoice>, };
+codex_models: Array<ModelChoice>, 
+/**
+ * Whether a worktree session can run Codex: the server has `codex` of
+ * its own, which is the one a worktree runs. No from a server from
+ * before it could, which ran Codex in a sandbox only.
+ */
+codex_worktrees: boolean, };

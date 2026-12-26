@@ -28,6 +28,12 @@ pub const HOME: &str = "/home/agent/.codex";
 /// the image records them as trusted (`codex-trust.mjs`).
 pub const EMBEDDED: &str = "--no-daemon";
 
+/// Why a worktree session cannot run Codex on this server. A worktree runs
+/// the server's own `codex`, as it runs the server's own `claude`, where a
+/// sandbox runs the image's.
+pub const NOT_ON_SERVER: &str = "a worktree session runs the server's own `codex`, and it is not \
+     installed here: `npm install -g @openai/codex` on the server, or start it in a sandbox";
+
 /// The name of the model provider a ChatGPT plan is reached through.
 const PROVIDER: &str = "hura-chatgpt";
 
