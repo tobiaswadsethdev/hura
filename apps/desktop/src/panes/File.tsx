@@ -22,6 +22,12 @@ import * as monaco from "monaco-editor/editor/editor.api";
 // Still one worker: it is what computes a diff, and the diff view is half the
 // reason for an editor here at all.
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
+// What `editor.api` leaves out and a reader wants: the cursor on a name, or a
+// name selected, marks the name everywhere else it is in the file. By its
+// text, with no language service, so it is every word spelt the same and
+// not only the same symbol. Without `multicursor`, whose selection highlight
+// would bring Monaco's own find along to answer the window's ⌘F.
+import "monaco-editor/editor/contrib/wordHighlighter/browser/wordHighlighter";
 
 import { api, messageOf } from "../api";
 import { download } from "../Download";
@@ -59,8 +65,20 @@ export const THEME = "hura";
 /// deleted.
 let defined = false;
 function define(): void {
-  const { surface } = palette({ surface: ["--sunken", "#0a0a0a"] });
+  const { surface, accent } = palette({ surface: ["--sunken", "#0a0a0a"], accent: ["--accent", "#e9d6b0"] });
   const dark = scheme() === "dark";
+  // The other uses of the name under the cursor, in the window's accent: the
+  // base themes' grey is lost on a diff's green and red lines. Alpha appended
+  // by hand, since `--accent` is opaque and Monaco takes only hex.
+  const mark = /^#[0-9a-f]{6}$/i.test(accent) ? { fill: `${accent}38`, edge: `${accent}99` } : null;
+  const marks = mark
+    ? Object.fromEntries(
+        ["editor.wordHighlight", "editor.wordHighlightStrong", "editor.wordHighlightText"].flatMap((key) => [
+          [`${key}Background`, mark.fill],
+          [`${key}Border`, mark.edge],
+        ]),
+      )
+    : {};
   monaco.editor.defineTheme(THEME, {
     base: dark ? "vs-dark" : "vs",
     inherit: true,
@@ -69,7 +87,7 @@ function define(): void {
       { token: "deleted.diff", foreground: dark ? "C74E39" : "AD0707" },
       { token: "meta.diff", fontStyle: "bold" },
     ],
-    colors: { "editor.background": surface, "editorGutter.background": surface },
+    colors: { "editor.background": surface, "editorGutter.background": surface, ...marks },
   });
 }
 export function ensureTheme(): void {

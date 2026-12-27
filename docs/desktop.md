@@ -1245,6 +1245,13 @@ hour ago would be a tree of what used to be there.
 shared lock is how a file ends up with half of each. What you want here is to
 see what it did and say something about it, which is what the review is for.
 
+**A name is marked wherever else it is used.** Click in a method, a parameter
+or a variable, or select one, in a file, a diff or a pull request's **Files
+Changed**, and every other place it is spelt the same in that file is marked
+in the accent colour. It goes by the text, not by what the code means: another
+variable with the same name, or the word in a comment, is marked too. In a diff
+it marks the side you clicked in, not the other.
+
 Paths are checked on the server rather than trusted, by component rather than by
 looking for `..` in the string -- `a/../b` is fine and `..config` is a real
 filename, and a component that *is* `..` is the one case that escapes. Contents
@@ -1306,6 +1313,11 @@ JSON -- which is four more workers and takes the bundle to 15MB, to power
 completions in a viewer that cannot be typed into. The editor API plus
 `basic-languages`, which is the tokenising on its own, is 4MB and keeps the one
 worker that computes diffs.
+
+The one feature taken back from the editor's own is the word highlighter
+(`contrib/wordHighlighter`), which marks a name's other uses by its text and
+needs no language service. Not `multicursor`, whose selection highlight would
+bring Monaco's find with it, to answer ⌘F where the window has its own.
 
 ## Git
 
