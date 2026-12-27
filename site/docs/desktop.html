@@ -1089,6 +1089,12 @@ hour ago would be a tree of what used to be there.</p>
 <p><strong>Read-only, because the agent owns the working copy.</strong> Two writers with no
 shared lock is how a file ends up with half of each. What you want here is to
 see what it did and say something about it, which is what the review is for.</p>
+<p><strong>A name is marked wherever else it is used.</strong> Click in a method, a parameter
+or a variable, or select one, in a file, a diff or a pull request's <strong>Files
+Changed</strong>, and every other place it is spelt the same in that file is marked
+in the accent colour. It goes by the text, not by what the code means: another
+variable with the same name, or the word in a comment, is marked too. In a diff
+it marks the side you clicked in, not the other.</p>
 <p>Paths are checked on the server rather than trusted, by component rather than by
 looking for <code>..</code> in the string -- <code>a/../b</code> is fine and <code>..config</code> is a real
 filename, and a component that <em>is</em> <code>..</code> is the one case that escapes. Contents
@@ -1144,6 +1150,10 @@ JSON -- which is four more workers and takes the bundle to 15MB, to power
 completions in a viewer that cannot be typed into. The editor API plus
 <code>basic-languages</code>, which is the tokenising on its own, is 4MB and keeps the one
 worker that computes diffs.</p>
+<p>The one feature taken back from the editor's own is the word highlighter
+(<code>contrib/wordHighlighter</code>), which marks a name's other uses by its text and
+needs no language service. Not <code>multicursor</code>, whose selection highlight would
+bring Monaco's find with it, to answer ⌘F where the window has its own.</p>
 <h2 id="git">Git<a class="anchor" href="#git" aria-label="Link to this section">#</a></h2>
 <p>The panel's <strong>Git</strong> tab is the working copy as git describes it. At its head,
 the branch, with fetch, pull, push and re-read beside it; under that, the
