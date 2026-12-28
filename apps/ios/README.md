@@ -108,26 +108,36 @@ of its own whose `APNS_TOPIC` matches it.
 
 ## TestFlight
 
-Builds go to TestFlight's internal group from a Mac, not from CI:
+Builds go to TestFlight's internal group. A release does it from CI: the
+**Tag a release** workflow with component `ios` tags `ios-vX.Y.Z`, and the
+tag starts `.github/workflows/release-ios.yml`, which uploads a build of it.
+Between releases, a build of `main` goes up from a Mac:
 
 ```sh
 git switch main && git pull
 apps/ios/Tools/testflight.sh
 ```
 
-The script regenerates the project, archives a
+The workflow runs the same script. It regenerates the project, archives a
 Release build and uploads it with `Config/ExportOptions.plist`. It refuses a
 branch other than `main` or a checkout with uncommitted changes
-(`HURA_TESTFLIGHT_ANY_BRANCH=1` overrides both).
+(`HURA_TESTFLIGHT_ANY_BRANCH=1` overrides both); a tag's checkout counts as
+`main` when the tagged commit is on `origin/main`.
 
-- **Signing** is automatic, with the team in `Config/Hura.xcconfig`. Xcode has
-  to be signed in to an account on that team (Xcode > Settings > Accounts);
-  the archive and the upload both use it.
+- **Signing** is automatic, with the team in `Config/Hura.xcconfig`. From a
+  Mac, Xcode has to be signed in to an account on that team (Xcode > Settings
+  > Accounts); the archive and the upload both use it. In CI they use the App
+  Store Connect API key in the `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` and
+  `APPLE_API_KEY` secrets, the one the desktop and hurad releases notarise
+  with, which the workflow hands the script as `HURA_ASC_KEY_PATH`,
+  `HURA_ASC_KEY_ID` and `HURA_ASC_ISSUER`. Signing with it needs the key to
+  have the Admin role.
 - **The version** testers see is `MARKETING_VERSION` in
   `Config/Version.xcconfig`. It is the app's own, separate from hurad's and the
   desktop app's: the three agree on the protocol, not on a number. Move it with
   the **Tag a release** workflow (component `ios`), which commits the new
-  version and tags `ios-vX.Y.Z`; the next upload from `main` carries it.
+  version and tags `ios-vX.Y.Z`, and the tag's upload carries it. The release
+  workflow refuses a tag whose version `Version.xcconfig` does not carry.
 - **The build number** is the commit count of what was archived (`git
   rev-list --count HEAD`), set by the script, so it rises with every merge and
   names a commit. App Store Connect is told to keep it

@@ -1,0 +1,109 @@
+name: Release iOS
+
+# Tag `ios-vX.Y.Z` and this uploads a build of it to TestFlight, for the
+# internal group, as `apps/ios/Tools/testflight.sh` does from a Mac -- it runs
+# that script, so the two cannot drift apart.
+#
+# The tag is normally not made by hand: `tag.yml`, with `component: ios`,
+# bumps `MARKETING_VERSION`, tags the commit that holds it and pushes the tag,
+# which starts this. The short way still works --
+#
+#     git tag ios-v0.29.0 && git push origin ios-v0.29.0
+#
+# -- but then remember the bump: the version testers see is the one in
+# `apps/ios/Config/Version.xcconfig`, not the tag's.
+#
+# The build number is the commit count of the tag, and the upload is tagged
+# `ios-vX.Y.Z+N`, as from a Mac. Those tags are not releases and are left out
+# below; this pushes its one with `GITHUB_TOKEN`, which starts no workflow
+# anyway, but one pushed from a Mac would.
+#
+# The secrets are the App Store Connect API key the desktop and hurad releases
+# notarise with (see the macos job in release-desktop.yml):
+#   APPLE_API_KEY_ID, APPLE_API_ISSUER, APPLE_API_KEY
+#                               its id, the issuer, and the .p8's contents
+# Here it also signs: xcodebuild's automatic signing uses it to fetch the
+# profiles and the distribution certificate, which needs a key with the Admin
+# role. Without the key this fails, rather than skip: an iOS release that
+# uploads nothing has done nothing.
+on:
+  push:
+    tags:
+      - "ios-v*"
+      - '!ios-v*\+*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build and upload, e.g. ios-v0.29.0"
+        required: true
+
+permissions:
+  contents: write # the `ios-vX.Y.Z+N` tag
+
+# One upload at a time. Two at once would race for the same build number, and
+# App Store Connect takes a number only once.
+concurrency:
+  group: release-ios
+  cancel-in-progress: false
+
+env:
+  # As in release-hurad.yml: on a dispatch `github.ref_name` is the branch.
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  testflight:
+    name: testflight
+    runs-on: macos-latest
+    steps:
+      # The tag, explicitly, and every commit: the build number is the commit
+      # count, which a shallow clone gets wrong and the script refuses. The
+      # whole history also brings `origin/main`, which the script checks the
+      # tag is on.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+
+      - name: Check the tag looks like a version
+        run: |
+          set -eu
+          case "$TAG" in
+            *+*) echo "$TAG is an upload's tag, not a release's"; exit 1 ;;
+            ios-v[0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "TAG=$TAG is not an ios-vX.Y.Z tag"; exit 1 ;;
+          esac
+          # The tag names a version and the tree carries one; a tag pushed
+          # without its bump would upload the last version under a new name.
+          version=$(sed -n 's/^MARKETING_VERSION = \(.*\)$/\1/p' apps/ios/Config/Version.xcconfig)
+          if [ "$version" != "${TAG#ios-v}" ]; then
+            echo "::error::$TAG, but Version.xcconfig says $version"
+            exit 1
+          fi
+          echo "uploading $TAG"
+
+      - run: xcodebuild -version && swift --version
+      - run: brew install xcodegen
+
+      - name: Archive and upload
+        env:
+          ASC_KEY: ${{ secrets.APPLE_API_KEY }}
+          HURA_ASC_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          HURA_ASC_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -eu
+          if [ -z "$ASC_KEY" ] || [ -z "$HURA_ASC_KEY_ID" ] || [ -z "$HURA_ASC_ISSUER" ]; then
+            echo "::error::no App Store Connect key (APPLE_API_KEY, APPLE_API_KEY_ID, APPLE_API_ISSUER)"
+            exit 1
+          fi
+          export HURA_ASC_KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
+          printf '%s' "$ASC_KEY" > "$HURA_ASC_KEY_PATH"
+          # The tag the script pushes is annotated, which wants an author.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          apps/ios/Tools/testflight.sh
+
+      - name: Say what happened
+        run: |
+          set -eu
+          build=$(git rev-list --count HEAD)
+          echo "uploaded $TAG as build $build (tagged ${TAG}+${build}); internal testers get it once App Store Connect has processed it" >> "$GITHUB_STEP_SUMMARY"

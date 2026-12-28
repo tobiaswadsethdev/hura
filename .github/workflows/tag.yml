@@ -6,9 +6,8 @@ name: Tag a release
 #
 #   hurad    tag `hurad-vX.Y.Z`, which starts `release-hurad.yml`
 #   desktop  tag `desktop-vX.Y.Z`, which starts `release-desktop.yml`
-#   ios      tag `ios-vX.Y.Z`, which starts nothing: the iPhone app goes to
-#            TestFlight from a Mac (apps/ios/Tools/testflight.sh), and this
-#            only moves the version testers see
+#   ios      tag `ios-vX.Y.Z`, which starts `release-ios.yml`: a TestFlight
+#            upload of it
 #
 # Up to v0.54.0 the three shared one version, tagged `v...`. Each has its own
 # now, and what they have to agree on is the protocol (`hura_proto::VERSION`),
@@ -260,7 +259,7 @@ jobs:
           case "$COMPONENT" in
             hurad) next="[release-hurad.yml](${{ github.server_url }}/${{ github.repository }}/actions/workflows/release-hurad.yml) starts from the tag" ;;
             desktop) next="[release-desktop.yml](${{ github.server_url }}/${{ github.repository }}/actions/workflows/release-desktop.yml) starts from the tag" ;;
-            ios) next="run apps/ios/Tools/testflight.sh from main to upload a build of it" ;;
+            ios) next="[release-ios.yml](${{ github.server_url }}/${{ github.repository }}/actions/workflows/release-ios.yml) starts from the tag and uploads it to TestFlight" ;;
           esac
           echo "pushed $TAG; $next" >> "$GITHUB_STEP_SUMMARY"
 

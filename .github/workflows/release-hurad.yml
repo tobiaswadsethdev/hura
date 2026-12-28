@@ -15,7 +15,7 @@ name: Release hurad
 # Up to v0.54.0 this repository had one version and one release, tagged
 # `v...`, carrying the server and the desktop app together. They release on
 # their own now: the desktop app is `release-desktop.yml` and the iPhone app
-# goes to TestFlight from a Mac (apps/ios/README.md). What they share with this
+# goes to TestFlight with `release-ios.yml`. What they share with this
 # is the protocol (`hura_proto::VERSION`), not the release number.
 #
 # hurad's releases are the ones marked "latest" on GitHub, because that is what

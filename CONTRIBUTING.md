@@ -112,7 +112,7 @@ than one of them.
 | --- | --- | --- | --- |
 | hurad | `hurad-vX.Y.Z` | `Cargo.toml`, `Cargo.lock` (and the desktop app's lockfile, for the shared crates) | `release-hurad.yml` |
 | desktop app | `desktop-vX.Y.Z` | `apps/desktop/package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json` | `release-desktop.yml` |
-| iPhone app | `ios-vX.Y.Z` | `apps/ios/Config/Version.xcconfig` | `apps/ios/Tools/testflight.sh`, from a Mac |
+| iPhone app | `ios-vX.Y.Z` | `apps/ios/Config/Version.xcconfig` | `release-ios.yml`, to TestFlight |
 
 Cutting any of them is a dispatch of **Tag a release**
 (`.github/workflows/tag.yml`) from the Actions tab: pick the component and
@@ -121,9 +121,9 @@ point. It works out the next version from that component's own files, rewrites
 them, commits that as `Release <tag>`, tags it and pushes both; the tag starts
 the release workflow. `dry_run` does everything except the pushing and prints
 the diff, which is the cheap way to check a bump before it is permanent. For
-the iPhone app the tag only moves the version; the next
-`apps/ios/Tools/testflight.sh` from `main` uploads a build of it (see
-[apps/ios](apps/ios/README.md#testflight)).
+the iPhone app the workflow uploads a build of the tag to TestFlight's internal
+group; `apps/ios/Tools/testflight.sh` from `main` on a Mac uploads one between
+releases (see [apps/ios](apps/ios/README.md#testflight)).
 
 Bumping by hand is the reason this is a workflow. `v0.3.0` was tagged with
 every file still reading `0.2.0`, and `hurad update` refuses a release whose

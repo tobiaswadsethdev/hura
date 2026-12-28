@@ -42,7 +42,8 @@ tasks:
     options:
       os: 'macos'
 
-  # A TestFlight upload; see README.md. Never from CI.
+  # A TestFlight upload from a Mac; see README.md. Not a CI task: the
+  # release's upload is .github/workflows/release-ios.yml, which runs the script.
   testflight:
     command: './Tools/testflight.sh'
     options:

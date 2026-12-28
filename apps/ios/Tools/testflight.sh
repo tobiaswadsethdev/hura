@@ -16,6 +16,13 @@
 # pushed. Once App Store Connect has processed it (a few minutes; it mails when
 # it is done), the internal testers get it without anything more being done.
 #
+# Normally this runs in CI rather than on a Mac: tagging `ios-vX.Y.Z` (the
+# "Tag a release" workflow does) starts .github/workflows/release-ios.yml, which
+# runs this on the tag. There it signs and uploads with an App Store Connect
+# API key instead of an Xcode account, given as HURA_ASC_KEY_PATH (the .p8),
+# HURA_ASC_KEY_ID and HURA_ASC_ISSUER; a checkout of a commit on origin/main
+# with no branch checked out, which is what a tag checkout is, counts as main.
+#
 # HURA_TESTFLIGHT_ANY_BRANCH=1 uploads from a branch other than main, or with
 # uncommitted changes, for the rare build that has to go out first. That build
 # is not tagged, and its number is its branch's commit count: a later main
@@ -27,6 +34,10 @@ ios=$(pwd)
 
 if [ "${HURA_TESTFLIGHT_ANY_BRANCH:-}" != 1 ]; then
   branch=$(git rev-parse --abbrev-ref HEAD)
+  # `HEAD` is a detached checkout, a tag's in CI: main's if main has it.
+  if [ "$branch" = HEAD ] && git merge-base --is-ancestor HEAD origin/main 2>/dev/null; then
+    branch=main
+  fi
   if [ "$branch" != main ]; then
     echo "on $branch, not main; HURA_TESTFLIGHT_ANY_BRANCH=1 to upload it anyway" >&2
     exit 1
@@ -51,6 +62,20 @@ if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
   exit 1
 fi
 
+# With an API key, xcodebuild signs and uploads as the key rather than as an
+# account signed in to Xcode, which a CI runner does not have. All three or
+# none: a key without its issuer is a mistake to stop on, not to fall back from.
+set --
+if [ -n "${HURA_ASC_KEY_PATH:-}${HURA_ASC_KEY_ID:-}${HURA_ASC_ISSUER:-}" ]; then
+  if [ -z "${HURA_ASC_KEY_PATH:-}" ] || [ -z "${HURA_ASC_KEY_ID:-}" ] || [ -z "${HURA_ASC_ISSUER:-}" ]; then
+    echo "HURA_ASC_KEY_PATH, HURA_ASC_KEY_ID and HURA_ASC_ISSUER go together" >&2
+    exit 1
+  fi
+  set -- -authenticationKeyPath "$HURA_ASC_KEY_PATH" \
+    -authenticationKeyID "$HURA_ASC_KEY_ID" \
+    -authenticationKeyIssuerID "$HURA_ASC_ISSUER"
+fi
+
 xcodegen --quiet
 
 work=$(mktemp -d)
@@ -62,6 +87,7 @@ xcodebuild archive \
   -destination generic/platform=iOS \
   -archivePath "$work/Hura.xcarchive" \
   -allowProvisioningUpdates -skipPackagePluginValidation \
+  "$@" \
   CURRENT_PROJECT_VERSION="$build" \
   >"$work/archive.log" 2>&1 || {
   tail -40 "$work/archive.log" >&2
@@ -74,6 +100,7 @@ xcodebuild -exportArchive \
   -exportOptionsPlist "$ios/Config/ExportOptions.plist" \
   -exportPath "$work/export" \
   -allowProvisioningUpdates \
+  "$@" \
   >"$work/export.log" 2>&1 || {
   tail -40 "$work/export.log" >&2
   exit 1
