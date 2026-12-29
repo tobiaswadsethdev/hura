@@ -130,8 +130,14 @@ branch other than `main` or a checkout with uncommitted changes
   Store Connect API key in the `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` and
   `APPLE_API_KEY` secrets, the one the desktop and hurad releases notarise
   with, which the workflow hands the script as `HURA_ASC_KEY_PATH`,
-  `HURA_ASC_KEY_ID` and `HURA_ASC_ISSUER`. Signing with it needs the key to
-  have the Admin role.
+  `HURA_ASC_KEY_ID` and `HURA_ASC_ISSUER`. Fetching profiles with it needs
+  the key to have the Admin role. The certificates are not Apple's
+  cloud-managed ones but the team's own, exported from Keychain Access as one
+  `.p12` (the Apple Distribution certificate, and an Apple Development one for
+  the archive) into `IOS_SIGNING_CERTIFICATE`, base64, and
+  `IOS_SIGNING_CERTIFICATE_PASSWORD`. Cloud signing writes the "Ö" in the
+  team's name differently from the certificate, and App Store Connect refuses
+  such a build as an invalid signature (90035).
 - **The version** testers see is `MARKETING_VERSION` in
   `Config/Version.xcconfig`. It is the app's own, separate from hurad's and the
   desktop app's: the three agree on the protocol, not on a number. Move it with
