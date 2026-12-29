@@ -22,9 +22,23 @@ name: Release iOS
 # notarise with (see the macos job in release-desktop.yml):
 #   APPLE_API_KEY_ID, APPLE_API_ISSUER, APPLE_API_KEY
 #                               its id, the issuer, and the .p8's contents
-# Here it also signs: xcodebuild's automatic signing uses it to fetch the
-# profiles and the distribution certificate, which needs a key with the Admin
-# role. Without the key this fails, rather than skip: an iOS release that
+# Here it also signs in: xcodebuild's automatic signing uses it to fetch the
+# provisioning profiles, which needs a key with the Admin role. And the
+# certificates to sign with, which are not Apple's cloud-managed ones:
+#   IOS_SIGNING_CERTIFICATE     the team's "Apple Distribution" certificate and
+#                               its key, and optionally an "Apple Development"
+#                               one, exported together as .p12, base64
+#   IOS_SIGNING_CERTIFICATE_PASSWORD
+#                               the .p12's password
+# Cloud signing (Xcode 26.6) writes the certificate's name into each binary's
+# designated requirement decomposed, so the "Ö" in the team's name reads
+# O + U+0308 there and U+00D6 in the certificate, and App Store Connect
+# refuses the upload (90035, "Invalid Signature"). A certificate in the
+# keychain is signed with as the Mac does, from its own bytes. The development
+# one is for the archive, which otherwise has a new "Created via API"
+# certificate made for it on every run.
+#
+# Without any of these this fails, rather than skip: an iOS release that
 # uploads nothing has done nothing.
 on:
   push:
@@ -83,6 +97,35 @@ jobs:
 
       - run: xcodebuild -version && swift --version
       - run: brew install xcodegen
+
+      # Into a keychain of the job's own, as release-desktop.yml's macos job
+      # does with its Developer ID; listed first, so xcodebuild finds these
+      # before anything the image has.
+      - name: Import the signing certificates
+        env:
+          SIGNING_CERT: ${{ secrets.IOS_SIGNING_CERTIFICATE }}
+          SIGNING_PASSWORD: ${{ secrets.IOS_SIGNING_CERTIFICATE_PASSWORD }}
+        run: |
+          set -eu
+          if [ -z "$SIGNING_CERT" ] || [ -z "$SIGNING_PASSWORD" ]; then
+            echo "::error::no signing certificate (IOS_SIGNING_CERTIFICATE, IOS_SIGNING_CERTIFICATE_PASSWORD)"
+            exit 1
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(uuidgen)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$SIGNING_CERT" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$SIGNING_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          rm "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$keychain"
+          security find-identity -v -p codesigning "$keychain" | grep -q '"Apple Distribution: ' || {
+            echo "::error::no Apple Distribution identity in IOS_SIGNING_CERTIFICATE"
+            exit 1
+          }
 
       - name: Archive and upload
         env:
