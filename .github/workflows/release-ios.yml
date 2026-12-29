@@ -15,8 +15,8 @@ name: Release iOS
 #
 # The build number is the commit count of the tag, and the upload is tagged
 # `ios-vX.Y.Z+N`, as from a Mac. Those tags are not releases and are left out
-# below; this pushes its one with `GITHUB_TOKEN`, which starts no workflow
-# anyway, but one pushed from a Mac would.
+# below, since one pushed from a Mac, or with the deploy key as here, would
+# otherwise start this again.
 #
 # The secrets are the App Store Connect API key the desktop and hurad releases
 # notarise with (see the macos job in release-desktop.yml):
@@ -52,7 +52,7 @@ on:
         required: true
 
 permissions:
-  contents: write # the `ios-vX.Y.Z+N` tag
+  contents: read # the `ios-vX.Y.Z+N` tag is pushed with the deploy key
 
 # One upload at a time. Two at once would race for the same build number, and
 # App Store Connect takes a number only once.
@@ -73,10 +73,18 @@ jobs:
       # count, which a shallow clone gets wrong and the script refuses. The
       # whole history also brings `origin/main`, which the script checks the
       # tag is on.
+      #
+      # With the release deploy key, which the script pushes its
+      # `ios-vX.Y.Z+N` tag with. `GITHUB_TOKEN` cannot: the tagged commit's
+      # `.github/workflows/` differs from `main`'s once `main` has moved on,
+      # and GitHub refuses a ref from it that would "create or update" a
+      # workflow without the `workflows` permission, which the token cannot
+      # be given.
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
           fetch-depth: 0
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
 
       - name: Check the tag looks like a version
         run: |
