@@ -16,7 +16,7 @@ thiserror.workspace = true
 # than by `sha256sum`, which Windows does not have.
 sha2 = "0.11"
 # Files sent with a new session's task, which a client sends as base64.
-base64 = "0.22"
+base64 = "0.23"
 # The next time a repeating queued session comes round, on this machine's
 # clock: a time of day is the server's local one, daylight saving and all.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
@@ -26,7 +26,7 @@ ureq = { version = "3", default-features = false, features = ["rustls"], optiona
 
 # Windows: when the machine started, for a worktree session's boot marker.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation"] }
+windows-sys = { version = "0.101", features = ["Win32_System_SystemInformation"] }
 
 [features]
 # TypeScript for the desktop application, generated from these very types so
